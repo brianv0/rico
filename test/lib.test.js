@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
 
 test('parsePrRef accepts urls and short forms', () => {
@@ -677,4 +677,46 @@ test('commitMessageParts splits the body from trailing "Key: value" trailers and
   assert.deepEqual(m.trailers.map((t) => t.key), ['Co-authored-by', 'Co-authored-by', 'Signed-off-by']);
   assert.deepEqual(commitMessageParts('Fixes: everything'), { body: 'Fixes: everything', coAuthors: [], trailers: [] }); // no blank line: body, not trailers
   assert.deepEqual(commitMessageParts(''), { body: '', coAuthors: [], trailers: [] });
+});
+
+test('parseTrailers reads the trailer blocks that say who or what helped, case-insensitively, across a squash body', () => {
+  assert.deepEqual(parseTrailers('Subject\n\nBody text.\n\nco-authored-by: Claude <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_1\nReviewed-by: Someone <s@x>'), [
+    { key: 'Co-Authored-By', value: 'Claude <noreply@anthropic.com>' },
+    { key: 'Claude-Session', value: 'https://claude.ai/code/session_1' },
+  ]);
+  const squash = 'Add login (#4)\n\n* first\n\nCo-authored-by: A <a@x>\n\n* second\n\nASSISTED-BY: Copilot\nSigned-off-by: B <b@x>';
+  assert.deepEqual(parseTrailers(squash).map((t) => t.key), ['Co-Authored-By', 'Assisted-by', 'Signed-off-by']);
+  assert.deepEqual(parseTrailers('Just a subject'), []);
+  assert.deepEqual(parseTrailers('Fix: it\n\nNote: this is prose, not a trailer\nand it goes on'), []); // a paragraph with a prose line is not a block
+  assert.deepEqual(parseTrailers(''), []);
+});
+
+test('buildReceipt: counts only what is true, in fixed line formats', () => {
+  const step = (id, label, path, o = {}) => ({ id, label, path, sub: '', ref: false, ...o });
+  const steps = [step('a', 'Spec', 'spec.md'), step('b', 'Plan', 'plan.md'), step('c', 'Tasks', 'tasks.md'), step('r', 'Constitution', 'c.md', { ref: true })];
+  const out = buildReceipt(steps, { a: 'ok', b: 'changes' }, new Set(['spec.md', 'plan.md']), [{ state: 'answered' }, { state: 'answered' }, { state: 'open' }],
+    [{ filename: 'plan.md', status: 'modified' }, { filename: 'api.yaml', status: 'added' }, { filename: 'old.ts', status: 'removed' }], { head: 'abc1234def', flowName: 'Spec Kit', opened: new Set(['a', 'b']), reviewable: new Set(['spec.md', 'plan.md', 'tasks.md']) });
+  assert.equal(out, [
+    '**Reviewed with Rico** (head abc1234, Spec Kit flow)',
+    '- Spec: looks right · Plan: needs changes · Tasks: not reviewed',
+    '- Files viewed: 2 of 3',
+    '- Never opened: Tasks',
+    '- Open questions: 2 answered, 1 open',
+    '- Not shown in Rico: 1 non-markdown file (api.yaml)',
+  ].join('\n'));
+  assert.equal(buildReceipt([], {}, new Set()), '');
+  assert.equal(buildReceipt([step('a', 'Spec', 'spec.md')]).split('\n').length, 3); // no questions, no other files: only what exists
+});
+
+test('agentSignals: lists what was found and never claims a human wrote it', () => {
+  const pr = { headRef: 'claude/login-spec', author: 'brian', authorType: 'User', commitList: [
+    { authorType: 'User', trailers: [{ key: 'Co-Authored-By', value: 'Claude <noreply@anthropic.com>' }, { key: 'Claude-Session', value: 'https://claude.ai/code/session_1' }] },
+    { authorType: 'User', trailers: [{ key: 'Signed-off-by', value: 'Brian <b@x>' }] },
+  ] };
+  const s = agentSignals(pr);
+  assert.deepEqual(s.found, ['branch claude/login-spec', '1 of 2 commits co-authored by an AI tool']);
+  assert.equal(s.link, 'https://claude.ai/code/session_1');
+  assert.deepEqual(agentSignals({ headRef: 'fix-typo', author: 'a', authorType: 'User', commitList: [] }), { found: [], link: '' });
+  assert.deepEqual(agentSignals({ kind: 'commit' }), { found: [], link: '' });
+  assert.equal(agentSignals({ headRef: 'x', author: 'dependabot[bot]', authorType: 'Bot', commitList: [] }).found[0], 'opened by the bot dependabot[bot]');
 });

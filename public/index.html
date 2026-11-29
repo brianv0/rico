@@ -60,6 +60,10 @@
         <div class="pop-head"><strong>Finish your review</strong><button id="review-close" class="btn-link" type="button" aria-label="Close">×</button></div>
         <div class="pop-body">
           <textarea id="summary" rows="4" aria-label="Review summary" placeholder="Leave a comment"></textarea>
+          <div id="receipt-box" hidden>
+            <label class="receipt-on"><input type="checkbox" id="receipt-on" checked> Add what this review covered to the summary</label>
+            <textarea id="receipt" rows="6" aria-label="Review receipt and answers (editable)"></textarea>
+          </div>
           <fieldset class="radios">
             <label><input type="radio" name="event" value="COMMENT" checked><span><b>Comment</b><small>Submit general feedback without explicit approval.</small></span></label>
             <label><input type="radio" name="event" value="APPROVE"><span><b>Approve</b><small>Submit feedback and approve merging these changes.</small></span></label>
@@ -99,6 +103,8 @@
       <button id="merge-toggle" class="linkish" type="button" aria-pressed="true" title="Show removed and inserted words together in one paragraph, like GitHub, or as separate red and green blocks">Inline word diff</button>
     </div>
     <div id="stale" class="banner" role="status" hidden><span class="msg-text"></span> <button id="stale-reload" class="btn" type="button">Reload</button></div>
+    <div id="flow-banner" class="banner" role="status" hidden></div>
+    <section id="flow-panel" class="flow-panel" hidden aria-label="Review step"></section>
     <section id="general" hidden aria-label="Comments on the pull request"></section>
     <div id="cards">
       <section class="landing" aria-labelledby="landing-h">

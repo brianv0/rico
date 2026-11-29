@@ -34,7 +34,7 @@ try {
   // ---------------------------------------------------------------- Spec Kit
   await step('a Spec Kit PR is recognised, and its unchanged neighbours (spec.md, the constitution) join as steps in reading order', async () => {
     await open('/github.com/acme/docs/8');
-    await page.waitForFunction(() => window.__rico.state.spec?.refs.length === 3 && window.__rico.state.spec.steps.length === 5, null, { timeout: 10000 });
+    await page.waitForFunction(() => window.__rico.state.spec?.refs.length === 3 && window.__rico.state.flow.steps.length === 6, null, { timeout: 10000 });
     assert.match(await page.textContent('#spec-menu summary'), /Review flow · Spec Kit/);
     const want = ['.specify/memory/constitution.md', 'specs/001-login/spec.md', 'specs/001-login/checklists/requirements.md', 'specs/001-login/plan.md', 'specs/001-login/tasks.md'];
     assert.deepEqual(await cardPaths(), want);
@@ -42,8 +42,8 @@ try {
     assert.deepEqual(collapsed, [true, true, true, false, false]); // the references wait to be opened
     assert.match(await page.textContent('#cards .file-card[data-path$="spec.md"] .file-header'), /Unchanged · for reference/);
     assert.equal(await page.locator('#cards .file-card[data-path$="spec.md"] .viewed').isHidden(), true);
-    assert.deepEqual(await R(() => [...document.querySelectorAll('#files .tree-file.step')].map((r) => r.querySelector('b').textContent)), ['Constitution', 'Spec', 'Checklist', 'Plan', 'Tasks']);
-    assert.match(await page.textContent('#spec-pos'), /Step 4 of 5 · Plan/); // it opened on the first file that changed
+    assert.deepEqual(await R(() => [...document.querySelectorAll('#files .tree-file.step')].map((r) => r.querySelector('b').textContent)), ['Open questions', 'Constitution', 'Spec', 'Checklist', 'Plan', 'Tasks']);
+    assert.match(await page.textContent('#spec-pos'), /Step 5 of 6 · Plan/); // it opened on the first file that changed
     assert.equal(await page.locator('#files .tree-file.step.ref').count(), 3);
   });
 
@@ -51,7 +51,7 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('#cards .spec-q:not(.todo)').length === 2 && document.querySelectorAll('#cards .spec-id').length >= 3, null, { timeout: 8000 });
     assert.match(await page.textContent('#spec-q'), /2 open questions/);
     await page.waitForFunction(() => document.querySelectorAll('#ticks .tick.q').length === 1, null, { timeout: 4000 }); // the reference card is collapsed, so only plan.md's question has a place on the page
-    assert.match(await page.textContent('#files .tree-file.step:nth-child(3)'), /\? 1/); // the unit header takes child 1, constitution is 2
+    assert.match(await page.textContent('#files .tree-file.step[data-path$="plan.md"]'), /\? 1/);
     const ids = await R(() => [...document.querySelectorAll('#cards .file-card[data-path$="plan.md"] .spec-id')].map((e) => e.dataset.id));
     assert.deepEqual(ids, ['FR-001', 'FR-002']);
     // T010 mentions FR-001; the line that defines T010 does not link to itself, the one that says "after T010" does
@@ -66,11 +66,11 @@ try {
   });
 
   await step('Next marks the file viewed and moves on; on the last step it opens the review dialog', async () => {
-    await page.click('#cards .file-card[data-path$="plan.md"] .file-next button');
+    await page.click('#cards .file-card[data-path$="plan.md"] .file-next button:not(.verdict-btn)');
     await page.waitForFunction(() => window.__rico.state.file?.filename === 'specs/001-login/tasks.md');
     assert.equal(await R(() => window.__rico.state.viewed.has('specs/001-login/plan.md')), true);
     assert.equal(await page.locator('#cards .file-card[data-path$="plan.md"]').evaluate((c) => c.classList.contains('collapsed')), true);
-    assert.match(await page.textContent('#spec-pos'), /Step 5 of 5 · Tasks/);
+    assert.match(await page.textContent('#spec-pos'), /Step 6 of 6 · Tasks/);
     assert.equal((await page.textContent('#spec-next')).trim(), 'Finish review');
     assert.match(await page.textContent('#cards .file-card[data-path$="tasks.md"] .file-next .hint'), /map to a task/);
     await page.click('#spec-next');

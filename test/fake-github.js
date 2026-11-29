@@ -306,7 +306,7 @@ export async function startFake() {
         if (req.method === 'DELETE') { state.commitComments = state.commitComments.filter((x) => x.id !== c.id); ops.push({ op: 'delete-commit-comment', id: c.id }); bump(); res.writeHead(204); return res.end(); }
       }
       if (u.pathname === '/repos/acme/docs/pulls/8' && req.method === 'GET') {
-        return cached('pull8', () => ({ title: 'Login spec', state: 'open', draft: false, merged: false, commits: 1, changed_files: 4, additions: 40, deletions: 0, comments: 0, review_comments: 0, created_at: '2026-11-18T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/8', user: { login: 'claude-bot', avatar_url: AVATAR }, head: { sha: SHA8, ref: 'spec/login' }, base: { ref: 'main', sha: BASE8 } }));
+        return cached('pull8', () => ({ title: 'Login spec', state: 'open', draft: false, merged: false, commits: 1, changed_files: 4, additions: 40, deletions: 0, comments: 0, review_comments: 0, created_at: '2026-11-18T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/8', user: { login: 'claude-bot', type: 'Bot', avatar_url: AVATAR }, head: { sha: SHA8, ref: 'claude/login-spec', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE8 } }));
       }
       if (u.pathname === `/repos/acme/docs/compare/${BASE8}...${SHA8}`) return json({ merge_base_commit: { sha: BASE8 } });
       if (u.pathname === '/repos/acme/docs/pulls/8/files') {
@@ -317,9 +317,14 @@ export async function startFake() {
           { filename: 'src/login.ts', status: 'added', additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+export {}' },
         ]);
       }
+      if (u.pathname === '/repos/acme/docs/pulls/8/commits') return json([{ sha: 'c8c8c8c8c8', author: { login: 'claude-bot', type: 'Bot' }, commit: { message: 'Add the login spec\n\nCo-authored-by: Claude <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_x1' } }]);
       if (u.pathname === '/repos/acme/docs/pulls/8/comments' && req.method === 'GET') return cached('rc8', () => []);
       if (u.pathname === '/repos/acme/docs/issues/8/comments' && req.method === 'GET') return cached('ic8', () => []);
       if (u.pathname === '/repos/acme/docs/pulls/8/reviews' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/pulls/7/commits') return json([
+        { sha: 'c1c1c1c1c1', author: { login: 'bob', type: 'User' }, commit: { message: 'Plan v2: first pass' } },
+        { sha: 'c2c2c2c2c2', author: { login: 'bob', type: 'User' }, commit: { message: 'Tighten the plan\n\n* wrap lines\n\nCo-authored-by: Pat <pat@example.com>\n\n* more\n\nSigned-off-by: Bob <bob@example.com>' } },
+      ]);
       if (u.pathname === '/repos/acme/docs/pulls/7/reviews' && req.method === 'GET') return json(state.reviews);
       { // directories and files at a given commit: anything a test registered, then PR 8's tree
         const cm8 = /^\/repos\/acme\/docs\/contents\/(.+)$/.exec(u.pathname);
@@ -340,7 +345,7 @@ export async function startFake() {
         }
       }
       if (u.pathname === '/repos/acme/docs/pulls/7' && req.method === 'GET') {
-        return cached('pull', () => ({ title: 'Plan v2', state: 'open', draft: false, merged: false, commits: 2, changed_files: 7, additions: 130, deletions: 9, comments: state.issueComments.length, review_comments: state.comments.length, created_at: '2026-11-18T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/7', user: { login: 'bob', avatar_url: AVATAR }, head: { sha: state.headSha, ref: 'plan' }, base: { ref: 'main', sha: BASE_SHA } }));
+        return cached('pull', () => ({ title: 'Plan v2', state: 'open', draft: false, merged: false, commits: 2, changed_files: 7, additions: 130, deletions: 9, comments: state.issueComments.length, review_comments: state.comments.length, created_at: '2026-11-18T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/7', body: 'Rewrites the plan.\n\n## Review guide\n', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: state.headSha, ref: 'plan', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE_SHA } }));
       }
       if (u.pathname === `/repos/acme/docs/compare/${BASE_SHA}...${SHA}`) return json({ merge_base_commit: { sha: MERGE_BASE } });
       if (u.pathname === '/repos/acme/docs/pulls/7/comments' && req.method === 'GET') {

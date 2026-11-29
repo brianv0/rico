@@ -6,7 +6,11 @@ import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
 import { patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups } from './lib.js';
-import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, ID_SRC, ROLE_HINT, ROLE_LABEL } from './spec.js';
+import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
+import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
+import { runOverlays, OVERLAYS } from './overlays.js';
+import { instructionKind } from './instructions.js';
+import { hasInvisible, describeInvisible } from './hidden.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
 
 const $ = (s) => document.querySelector(s);
@@ -187,7 +191,8 @@ const state = {
   dismissed: new Set(), // files GitHub ticked as viewed that have changed since
   viewedSync: false, // viewed marks are GitHub's (GraphQL answered)
   closedDirs: new Set(), // collapsed folders in the file tree
-  spec: null, // spec review: {info, on, changed, refs, refFiles, steps, ids}
+  spec: null, // the base flow: {info, on, changed, refs, refFiles, steps, ids}
+  flow: null, // the review flow: base steps plus overlays, composed: {on, steps, curId, overlays, visited, opened, verdicts}
   treeMode: 'steps', // sidebar: the review steps, or every file
   since: null, // the baseline commit the page marks changes against: {sha, kind, label} | null
   baselines: [], // the baselines on offer
@@ -257,6 +262,14 @@ async function showWho() {
       out.addEventListener('click', async () => { await fetch('/auth/logout', { method: 'POST', headers: { 'X-Rico': '1' } }); location.reload(); });
     }
   } catch { /* offline: leave it empty */ }
+}
+
+// ---------- usage events ----------
+// Which layers people switch off, and how far into a flow they get: a login and an event kind, never content (see the privacy page).
+// Best effort: the local server and a signed-out preview just ignore it.
+function sendEvent(kind, detail = '') {
+  if (!state.me || state.preview) return;
+  try { fetch('/api/event', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Rico': '1' }, body: JSON.stringify({ kind, detail: String(detail).slice(0, 40) }), keepalive: true }).catch(() => {}); } catch { /* ignore */ }
 }
 
 // ---------- persistence ----------
@@ -354,12 +367,13 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     const first = order.find((x) => x.filename === wantFile) || order[0];
     syncUrl(wantFile && first.filename === wantFile ? wantFile : '', push);
     use(views.get(first.filename)); // active before anything renders
-    const eager = [first, ...order.filter((f) => f !== first)].slice(0, state.spec?.on ? 16 : EAGER);
+    const eager = [first, ...order.filter((f) => f !== first)].slice(0, flowOn() ? 16 : EAGER);
     await Promise.all(eager.map((f) => loadView(views.get(f.filename)).catch((e) => status(e.message, true))));
     // Do NOT force the first file active again here: the user may have opened another file while these loads ran.
     if (wantFile && cur === views.get(first.filename)) scrollToCard(first.filename);
     renderFiles();
     renderSpecBar();
+    scheduleFlow();
     restoreComposer();
     schedulePoll();
     resolveRefs(); // spec review: the unchanged neighbours (spec.md beside plan.md), added as they are found
@@ -507,8 +521,8 @@ function renderFiles() {
   nav.textContent = '';
   const p = state.pr;
   if (!p) return;
-  const steps = !!state.spec?.on && state.treeMode === 'steps';
-  $('#tree-mode').hidden = !state.spec?.on;
+  const steps = flowOn() && state.treeMode === 'steps';
+  $('#tree-mode').hidden = !flowOn();
   for (const b of $('#tree-mode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tree === state.treeMode));
   if (steps) return renderSteps(nav);
   const all = p.allFiles || p.files;
@@ -708,6 +722,11 @@ async function openFile(filename) {
   const v = views.get(filename);
   if (!v) return;
   hideComposer();
+  const fl = state.flow;
+  if (fl?.on) { // keep the step if it is about this file, else the file's own step; a list step gives way to the file
+    const here = fl.steps.find((x) => x.id === fl.curId);
+    if (!here || here.path !== filename) { const st = stepForPath(fl.steps, filename, null); if (st) { fl.curId = st.id; fl.opened.add(st.id); } }
+  }
   v.card.classList.remove('collapsed');
   if (!v.loaded) {
     status('Loading file…');
@@ -719,6 +738,7 @@ async function openFile(filename) {
   scrollToCard(filename);
   renderFiles();
   renderSpecBar();
+  renderFlowPanel();
 }
 
 function setMode(v, mode) {
@@ -2570,15 +2590,38 @@ function setViewed(path, on) {
   }
 }
 
-// ---------- spec review: the artifacts of an AI spec-driven workflow, in reading order ----------
+// ---------- review flow: the artifacts of an AI spec-driven workflow, and layers on top, in reading order ----------
 // Spec Kit, OpenSpec and Superpowers all write markdown into the repo and ask a person to read it before the agent goes on.
-// spec.js recognises the workflow from the changed paths; this turns that into a stepper, the unchanged neighbours (spec.md
-// beside plan.md), and links between the ids and open questions inside the documents.
+// spec.js recognises the workflow from the changed paths (the *base* flow); overlays.js adds layers of steps on top (what the page
+// does not show, open questions, round two, agent instructions); flow.js composes them. This turns the result into a stepper, the
+// unchanged neighbours (spec.md beside plan.md), and links between the ids and open questions inside the documents.
 const specPref = () => { try { return localStorage.getItem('rico:spec') || 'auto'; } catch { return 'auto'; } };
 const setSpecPref = (v) => { try { localStorage.setItem('rico:spec', v); } catch { /* ignore */ } };
+const overlayPrefs = () => {
+  const o = {};
+  for (const ov of OVERLAYS) { try { const v = localStorage.getItem(`rico:flow:${ov.id}`); if (v === 'on' || v === 'off') o[ov.id] = v; } catch { /* ignore */ } }
+  return o;
+};
+const setOverlayPref = (id, v) => { try { localStorage.setItem(`rico:flow:${id}`, v); } catch { /* ignore */ } };
+
+const flowKey = () => `${prKey()}:flow:${state.pr.headSha}`;
+function loadFlowMarks() {
+  const f = state.flow;
+  try {
+    const m = JSON.parse(localStorage.getItem(flowKey()) || 'null') || {};
+    f.visited = new Set(m.visited || []);
+    f.opened = new Set(m.opened || []);
+    f.verdicts = m.verdicts || {};
+  } catch { /* ignore */ }
+}
+function saveFlowMarks() {
+  const f = state.flow;
+  try { localStorage.setItem(flowKey(), JSON.stringify({ visited: [...f.visited], opened: [...f.opened], verdicts: f.verdicts })); } catch { /* ignore */ }
+}
 
 function setupSpec(pr) {
   state.spec = null;
+  state.flow = { on: false, steps: [], curId: null, overlays: [], visited: new Set(), opened: new Set(), verdicts: {}, banner: null, warned: null, sig: '', baseAsked: new Set() };
   if (pr.kind === 'commit') return;
   const pref = specPref();
   const paths = (pr.allFiles || []).filter((f) => f.status !== 'removed').map((f) => f.filename);
@@ -2587,14 +2630,27 @@ function setupSpec(pr) {
   const on = !!info && (info.confidence === 'high' || pref !== 'auto'); // a guess from one stray file is offered, not imposed
   const changed = new Set(pr.files.map((f) => f.filename));
   state.spec = { pref, detected, info, on, changed, refs: [], refFiles: [], idsByUnit: new Map(), steps: buildSteps(on ? info : null, changed, []) };
+  loadFlowMarks();
+  state.flow.on = on;
+  state.flow.steps = baseSteps();
 }
 
-/** The files as cards, in the order they are read: the PR's own order, or the spec review steps. */
+/** The base flow: the framework's steps, or (with no framework) the changed files in the PR's own order. */
+function baseSteps() {
+  const s = state.spec;
+  if (s.on) return s.steps;
+  return state.pr.files.map((f) => { const i = f.filename.lastIndexOf('/'); return fileStep({ source: 'plain', path: f.filename, role: 'other', label: f.filename.slice(i + 1), sub: i < 0 ? '' : f.filename.slice(0, i) }); });
+}
+
+const flowOn = () => !!state.flow?.on;
+/** The files as cards, in the order they are read: the PR's own order, or the review flow's steps. */
 function orderedFiles() {
   const s = state.spec;
-  if (!s?.on) return state.pr.files;
+  if (!flowOn()) return state.pr.files;
   const byPath = new Map([...state.pr.files, ...s.refFiles].map((f) => [f.filename, f]));
-  return s.steps.map((st) => byPath.get(st.path)).filter(Boolean);
+  const out = stepPaths(state.flow.steps).map((p) => byPath.get(p)).filter(Boolean);
+  const seen = new Set(out.map((f) => f.filename));
+  return [...out, ...state.pr.files.filter((f) => !seen.has(f.filename))]; // a file no step names still has its card
 }
 
 const refPrKey = () => `${state.pr.owner}/${state.pr.repo}@${state.pr.headSha}`;
@@ -2633,51 +2689,160 @@ function addRefs(found) {
   for (const r of fresh) s.refFiles.push({ filename: r.path, status: 'reference', additions: 0, deletions: 0, previous: null, patch: null, ref: true, role: r.role });
   s.steps = buildSteps(s.info, s.changed, s.refs);
   for (const f of s.refFiles) if (!views.has(f.filename)) views.set(f.filename, makeView(f));
-  const host = $('#cards');
-  for (const f of orderedFiles()) { const v = views.get(f.filename); if (v) host.append(v.card); } // re-append in order: moves the cards
-  renderFiles();
-  renderSpecBar();
+  recomputeFlow(true);
   for (const r of fresh) loadView(views.get(r.path)).catch(() => {}); // their open questions and ids matter to the reading
 }
 
-const stepIndex = (path = cur?.file.filename) => (state.spec?.on ? state.spec.steps.findIndex((x) => x.path === path) : -1);
+/** Put the cards in the order of the steps (or the PR's own order when no flow is on). */
+function reorderCards() {
+  const host = $('#cards');
+  for (const f of orderedFiles()) { const v = views.get(f.filename); if (v) host.append(v.card); } // re-append in order: moves the cards
+}
+
+// ----- composing the flow -----
+let flowTimer = 0;
+const scheduleFlow = () => { if (!flowTimer) flowTimer = setTimeout(() => { flowTimer = 0; recomputeFlow(); }, 0); };
+
+/** What the overlays get to read: every file's text so far, the text at the base commit where it matters, the threads, the baseline. */
+function flowCtx() {
+  const s = state.spec;
+  const p = state.pr;
+  const all = [...p.files, ...s.refFiles];
+  const paths = p.files.map((f) => f.filename);
+  const files = all.map((f) => {
+    const v = views.get(f.filename);
+    let lines = v?.loaded ? v.lines : null;
+    let base = null;
+    if (lines && !f.ref && f.status !== 'added' && instructionKind(f.filename, paths)) { // instructions are read as a change: they need the old text
+      if (v.baseLines === undefined) {
+        v.baseLines = null;
+        origLines(f.previous || f.filename, p.baseSha).then((l) => { v.baseLines = l; scheduleFlow(); }).catch(() => { v.baseLines = false; scheduleFlow(); });
+      }
+      if (v.baseLines === null) lines = null; // wait for it
+      else base = v.baseLines || null;
+    }
+    return { path: f.filename, ref: !!f.ref, status: f.status, lines, base, added: f.status === 'added' ? null : v?.diff?.added || null };
+  });
+  let since = null;
+  if (state.since && state.since.kind === 'review') {
+    const runsByPath = new Map();
+    for (const v of views.values()) if (v.sinceLines?.sha === state.since.sha && v.sinceLines.lines && v.loaded && !v.file.ref) runsByPath.set(v.file.filename, sinceChanges(v.sinceLines.lines, v.lines).runs);
+    since = { kind: 'review', runsByPath };
+  }
+  return { pr: p, files, threads: state.threads, me: state.me, since, info: s.on ? s.info : null, md };
+}
+
+function recomputeFlow(force = false) {
+  const p = state.pr;
+  const s = state.spec;
+  const f = state.flow;
+  if (!p || !s || !f || p.kind === 'commit') return;
+  const { list, active } = runOverlays(flowCtx(), overlayPrefs());
+  const composed = composeFlow(baseSteps(), active);
+  const on = s.on || active.some((o) => o.groups.some((g) => g.steps.length));
+  const next = on ? stabilize(f.steps, composed, f.curId) : [];
+  const sig = JSON.stringify([on, next.map((x) => [x.id, x.items?.map((i) => i.state || i.cls || '').join('') || '']), list.map((o) => [o.id, o.on, o.count])]);
+  f.overlays = list;
+  f.banner = list.find((o) => o.id === 'instructions')?.result.banner || null;
+  if (sig === f.sig && !force) return;
+  const wasOn = f.on;
+  f.sig = sig;
+  f.on = on;
+  f.steps = next;
+  if (!on || wasOn !== on || force || true) reorderCards();
+  renderFiles();
+  renderSpecBar();
+  renderFlowBanner();
+  renderFlowPanel();
+  if (on) for (const o of orderedFiles().slice(0, 30)) { const v = views.get(o.filename); if (v && !v.loaded && !v.loading) loadView(v).catch(() => {}); } // overlays need the changed text
+  for (const v of views.values()) if (v.loaded && v.mode !== 'source') decorateSpec(v);
+}
+
+// ----- the steps -----
+const curStep = () => {
+  const f = state.flow;
+  if (!f?.on) return null;
+  return f.steps.find((x) => x.id === f.curId) || stepForPath(f.steps, cur?.file.filename, null);
+};
+const stepIndex = () => { const st = curStep(); return st ? state.flow.steps.indexOf(st) : -1; };
+const stepName = (st) => `${st.label}${st.sub ? ' · ' + st.sub : ''}`;
+const stepHint = (st) => st.hint || roleHint(state.spec?.info?.id, st.role) || '';
+const VERDICT_MARK = { ok: ['✓', 'Looks right'], changes: ['!', 'Needs changes'] };
 
 function renderSteps(nav) {
-  const s = state.spec;
-  const own = s.steps.filter((x) => !x.ref);
-  $('#viewed-count').textContent = `${own.filter((x) => state.viewed.has(x.path)).length} / ${own.length} files viewed`;
+  const f = state.flow;
+  const own = f.steps.filter((x) => x.path && !x.ref);
+  const paths = [...new Set(own.map((x) => x.path))];
+  $('#viewed-count').textContent = `${paths.filter((p) => state.viewed.has(p)).length} / ${paths.length} files viewed`;
   const filter = $('#tree-filter').value.trim().toLowerCase();
+  const cs = curStep();
   let unit = null;
-  s.steps.forEach((st, i) => {
-    if (filter && !st.path.toLowerCase().includes(filter)) return;
+  f.steps.forEach((st, i) => {
+    if (filter && !`${st.path || ''} ${st.label} ${st.sub}`.toLowerCase().includes(filter)) return;
     if (st.unit !== unit) { unit = st.unit; if (st.unitTitle) nav.append(el('div', 'step-unit', st.unitTitle)); }
-    const v = views.get(st.path);
-    const row = el('button', 'tree-file step' + (st.ref ? ' ref' : ''));
+    const v = st.path ? views.get(st.path) : null;
+    const row = el('button', `tree-file step ${st.kind}` + (st.ref ? ' ref' : ''));
     row.type = 'button';
-    row.dataset.path = st.path;
-    if (cur && cur.file.filename === st.path) row.setAttribute('aria-current', 'true');
-    const q = v?.markers?.filter((m) => m.kind === 'clarify').length || 0;
-    const n = state.threads.filter((t) => t.path === st.path).length;
-    row.innerHTML = `<span class="stepno">${i + 1}</span><span class="nm" title="${esc(st.path)}"><b>${esc(st.label)}</b> <small>${esc(st.sub || st.path.split('/').pop())}</small></span>`
+    if (st.path) row.dataset.path = st.path;
+    row.dataset.id = st.id;
+    if (cs && cs.id === st.id) row.setAttribute('aria-current', 'true');
+    const q = st.kind === 'file' ? v?.markers?.filter((m) => m.kind === 'clarify').length || 0 : 0;
+    const n = st.path && st.kind === 'file' ? state.threads.filter((t) => t.path === st.path).length : 0;
+    const done = st.kind === 'file' || st.kind === 'section' ? (st.path && state.viewed.has(st.path)) : f.visited.has(st.id);
+    const vd = VERDICT_MARK[f.verdicts[st.id]];
+    row.innerHTML = `<span class="stepno">${i + 1}</span><span class="nm" title="${esc(st.path || st.label)}"><b>${esc(st.label)}</b> <small>${esc(st.sub || (st.path || '').split('/').pop())}</small></span>`
       + (st.ref ? '<span class="reftag" title="Not changed in this PR">unchanged</span>' : '')
       + (q ? `<span class="qcount" title="${q} open question${q > 1 ? 's' : ''}">? ${q}</span>` : '')
-      + (state.viewed.has(st.path) ? `<span class="tick" title="Viewed">${icon('check')}</span>` : state.dismissed.has(st.path) ? '<span class="tick changed" title="Viewed before, but changed since">●</span>' : '')
+      + (vd ? `<span class="verdict v-${f.verdicts[st.id]}" title="${vd[1]}">${vd[0]}</span>` : '')
+      + (done ? `<span class="tick" title="${st.kind === 'file' ? 'Viewed' : 'Done'}">${icon('check')}</span>` : st.kind === 'file' && state.dismissed.has(st.path) ? '<span class="tick changed" title="Viewed before, but changed since">●</span>' : '')
       + (n ? `<span class="Counter" title="${n} comment${n > 1 ? 's' : ''}">${n}</span>` : '');
-    row.addEventListener('click', () => openFile(st.path));
+    row.addEventListener('click', () => openStep(st.id));
     nav.append(row);
   });
+}
+
+/** Go to a step: a file or a stretch of one opens its card; a list opens in the panel above the cards. */
+async function openStep(id) {
+  const f = state.flow;
+  const st = f.steps.find((x) => x.id === id);
+  if (!st) return;
+  f.curId = id;
+  f.warned = null;
+  f.opened.add(id);
+  saveFlowMarks();
+  if (st.kind === 'list') { renderFlowPanel(); renderFiles(); renderSpecBar(); $('#flow-panel').scrollIntoView({ block: 'start' }); return; }
+  await openFile(st.path);
+  f.curId = id; // openFile may have settled on another step of the same file
+  if (st.range) revealLines(st.path, st.range.from, st.range.to);
+  renderFlowPanel();
+  renderFiles();
+  renderSpecBar();
+}
+
+/** Scroll the rendered text to the block that holds lines from..to, and flash it. */
+function revealLines(path, from, to = from) {
+  const v = views.get(path);
+  if (!v?.doc) return false;
+  const blocks = leafBlocks(v.doc).filter((e) => !isRemoved(e));
+  const b = blocks.find((e) => overlaps(blockLines(e), from, to)) || [...blocks].reverse().find((e) => blockLines(e).e < from) || blocks[0];
+  if (!b) return false;
+  b.scrollIntoView({ block: 'center' });
+  flash(b);
+  return true;
 }
 
 function renderSpecBar() {
   const bar = $('#spec-bar');
   const s = state.spec;
+  const f = state.flow;
   bar.textContent = '';
   refreshFooters();
-  if (!s || (!s.detected && s.pref === 'auto')) { bar.hidden = true; return; }
+  const offered = f?.overlays.some((o) => o.count > 0);
+  if (!s || (!s.detected && s.pref === 'auto' && !offered && !f.on)) { bar.hidden = true; return; }
   bar.hidden = false;
   const menu = el('details', 'menu');
   menu.id = 'spec-menu';
-  const sum = el('summary', 'btn spec-pill', s.on ? `Review flow · ${s.info.name}` : s.detected && s.pref !== 'off' ? `Review flow: ${s.detected.name}?` : 'Review flow: off');
+  const sum = el('summary', 'btn spec-pill', s.on ? `Review flow · ${s.info.name}` : f.on ? 'Review flow · Files' : s.detected && s.pref !== 'off' ? `Review flow: ${s.detected.name}?` : 'Review flow: off');
   const pop = el('div', 'menu-pop spec-pop');
   const opt = (label, value, pressed, title) => {
     const b = el('button', 'menu-item', label);
@@ -2689,24 +2854,36 @@ function renderSpecBar() {
   };
   if (!s.on && s.detected) pop.append(opt(`Use the ${s.detected.name} review flow`, s.detected.id, false, 'Read the artifacts as a sequence: spec, plan, tasks'));
   pop.append(el('div', 'menu-head', 'Review flow'), opt('Auto-detect', 'auto', s.pref === 'auto'), opt('Spec Kit', 'speckit', s.pref === 'speckit'), opt('OpenSpec', 'openspec', s.pref === 'openspec'), opt('Superpowers', 'superpowers', s.pref === 'superpowers'), opt('Off: plain file list', 'off', s.pref === 'off'));
+  pop.append(el('div', 'menu-head', 'Also show'));
+  for (const o of f.overlays) {
+    const b = el('button', 'menu-item overlay-opt', `${o.name}${o.count ? ` · ${o.count}` : ''}`);
+    b.type = 'button';
+    b.dataset.overlay = o.id;
+    b.title = o.blurb;
+    b.setAttribute('aria-pressed', String(o.on));
+    b.addEventListener('click', () => { setOverlayPref(o.id, o.on ? 'off' : 'on'); if (o.on) sendEvent('overlay-off', o.id); const open = menu.open; recomputeFlow(true); const m = $('#spec-menu'); if (m) m.open = open; });
+    pop.append(b);
+  }
   menu.append(sum, pop);
   bar.append(menu);
-  if (!s.on) return;
+  if (!f.on) return;
   const i = stepIndex();
-  const total = s.steps.length;
+  const total = f.steps.length;
+  const st = f.steps[i];
   const prev = btn('‹', 'btn btn-icon', 'Previous step');
   prev.id = 'spec-prev';
   prev.disabled = i <= 0;
   prev.addEventListener('click', () => goStep(-1));
-  const st = s.steps[i];
-  const pos = el('span', 'spec-pos', i < 0 ? `${total} steps` : `Step ${i + 1} of ${total} · ${st.label}${st.sub ? ' · ' + st.sub : ''}`);
+  const pos = el('span', 'spec-pos', i < 0 ? `${total} steps` : `Step ${i + 1} of ${total} · ${stepName(st)}`);
   pos.id = 'spec-pos';
-  if (st && ROLE_HINT[st.role]) pos.title = ROLE_HINT[st.role];
-  const nx = btn(i >= 0 && i === total - 1 ? 'Finish review' : 'Next ›', 'btn btn-primary', i >= 0 && i < total - 1 ? `Mark viewed and go to ${s.steps[i + 1].label}` : 'Open the review dialog');
+  if (st && stepHint(st)) pos.title = stepHint(st);
+  const left = st?.exit === 'answered' ? st.items.filter((q) => q.state === 'open').length : 0;
+  const warn = left && f.warned === st.id;
+  const nx = btn(warn ? `${left} of ${st.items.length} open questions still unanswered · Move on anyway` : i >= 0 && i === total - 1 ? 'Finish review' : 'Next ›', 'btn btn-primary', i >= 0 && i < total - 1 ? `Mark viewed and go to ${stepName(f.steps[i + 1])}` : 'Open the review dialog');
   nx.id = 'spec-next';
   nx.addEventListener('click', () => goStep(1));
   bar.append(prev, pos, nx);
-  const qn = s.steps.reduce((a, x) => a + (views.get(x.path)?.markers?.filter((m) => m.kind === 'clarify').length || 0), 0);
+  const qn = f.steps.reduce((a, x) => a + (x.path && x.kind === 'file' ? views.get(x.path)?.markers?.filter((m) => m.kind === 'clarify').length || 0 : 0), 0);
   if (qn) {
     const q = btn(`${qn} open question${qn > 1 ? 's' : ''}`, 'linkish qlink', 'Jump to the next [NEEDS CLARIFICATION]');
     q.id = 'spec-q';
@@ -2715,32 +2892,85 @@ function renderSpecBar() {
   }
 }
 
-/** Under each card: what to look for here, and the way on to the next artifact. */
+/** Under each card: what to look for here, a verdict, and the way on to the next step. */
 function refreshFooters() {
-  const s = state.spec;
+  const f = state.flow;
   for (const v of views.values()) { v.next.textContent = ''; v.next.hidden = true; }
-  if (!s?.on) return;
-  s.steps.forEach((st, i) => {
-    const v = views.get(st.path);
-    if (!v) return;
+  if (!f?.on) return;
+  for (const path of stepPaths(f.steps)) {
+    const v = views.get(path);
+    const st = stepForPath(f.steps, path, f.curId);
+    if (!v || !st) continue;
+    const i = f.steps.indexOf(st);
     v.next.hidden = false;
-    if (ROLE_HINT[st.role]) v.next.append(el('span', 'hint', ROLE_HINT[st.role]));
-    const nx = s.steps[i + 1];
-    const b = btn(nx ? `Next: ${nx.label} · ${nx.sub || nx.path.split('/').pop()} →` : 'Finish review', 'btn');
-    b.addEventListener('click', () => goStep(1, st.path));
-    v.next.append(b);
-  });
+    const hint = stepHint(st);
+    const left = el('div', 'fn-left');
+    if (hint) left.append(el('span', 'hint', hint));
+    if (st.change?.before != null) left.append(el('span', 'effect', `${st.change.before} → ${st.change.after}`));
+    v.next.append(left);
+    const right = el('div', 'fn-right');
+    right.append(verdictButtons(st));
+    const nx = f.steps[i + 1];
+    const b = btn(nx ? `Next: ${nx.label} · ${nx.sub || (nx.path || '').split('/').pop()} →` : 'Finish review', 'btn');
+    b.addEventListener('click', () => goStep(1, st.id));
+    right.append(b);
+    v.next.append(right);
+  }
 }
 
-async function goStep(d, from = cur?.file.filename) {
-  const s = state.spec;
-  if (!s?.on) return;
-  const i = stepIndex(from);
-  if (d > 0 && i >= 0 && !s.steps[i].ref && !state.viewed.has(s.steps[i].path)) setViewed(s.steps[i].path, true);
+/** Three buttons: Looks right / Needs changes / Not reviewed. Kept per PR and head commit, like the viewed marks. */
+function verdictButtons(st) {
+  const f = state.flow;
+  const box = el('span', 'verdicts');
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', 'Your verdict on this step');
+  const cur = f.verdicts[st.id] || '';
+  for (const [value, label] of [['ok', 'Looks right'], ['changes', 'Needs changes'], ['', 'Not reviewed']]) {
+    const b = btn(label, 'btn verdict-btn' + (value ? ` v-${value}` : ''));
+    b.dataset.verdict = value || 'none';
+    b.setAttribute('aria-pressed', String(cur === value));
+    b.addEventListener('click', () => {
+      if (value) f.verdicts[st.id] = value; else delete f.verdicts[st.id];
+      saveFlowMarks();
+      renderFiles();
+      renderSpecBar();
+      renderFlowPanel();
+    });
+    box.append(b);
+  }
+  return box;
+}
+
+/** Leaving a step. A file step marks its file viewed (on GitHub too); a stretch of a file only when its last stretch is left. */
+function leaveStep(st) {
+  const f = state.flow;
+  f.visited.add(st.id);
+  saveFlowMarks();
+  if (!st.path || st.ref) return;
+  if (st.kind === 'file' && !state.viewed.has(st.path)) setViewed(st.path, true);
+  else if (st.kind === 'section' && !state.viewed.has(st.path) && !sectionsLeft(f.steps, st.path, f.visited).length) setViewed(st.path, true);
+}
+
+async function goStep(d, fromId) {
+  const f = state.flow;
+  if (!f?.on) return;
+  const from = fromId ? f.steps.find((x) => x.id === fromId) : curStep();
+  const i = from ? f.steps.indexOf(from) : -1;
+  if (d > 0 && from) {
+    const left = from.exit === 'answered' ? from.items.filter((q) => q.state === 'open').length : 0;
+    if (left && f.warned !== from.id) { // the step is closed by an answer: say what is still open, and let a second press go on
+      f.warned = from.id;
+      renderSpecBar();
+      status(`${left} of ${from.items.length} open questions still unanswered. Press Next again to move on.`);
+      return;
+    }
+    leaveStep(from);
+  }
   const j = i + d;
   if (j < 0) return;
-  if (j >= s.steps.length) { setPop(true); return; } // the last step: time to finish the review
-  await openFile(s.steps[j].path);
+  if (j >= f.steps.length) { setPop(true); return; } // the last step: time to finish the review
+  sendEvent('step', String(j));
+  await openStep(f.steps[j].id);
 }
 
 async function nextQuestion() {
@@ -2755,9 +2985,72 @@ async function nextQuestion() {
 }
 function flash(node, cls = 'spec-flash') { node.classList.add(cls); setTimeout(() => node.classList.remove(cls), 1800); }
 
+// ----- the panel above the cards: the steps that are a list, not a file -----
+function renderFlowPanel() {
+  const host = $('#flow-panel');
+  const st = curStep();
+  host.textContent = '';
+  if (!st || st.kind !== 'list') { host.hidden = true; return; }
+  host.hidden = false;
+  const f = state.flow;
+  host.append(el('h2', null, `${st.label}${st.items.length ? ` · ${st.items.length}` : ''}`));
+  if (st.hint) host.append(el('p', 'fp-hint', st.hint));
+  const goto = (path, line, source = false) => async () => {
+    await openFile(path);
+    const v = views.get(path);
+    if (source && v) {
+      setMode(v, 'source');
+      const row = v.srcRows?.find((tr) => Number(tr.dataset.new) === line);
+      if (row) { row.scrollIntoView({ block: 'center' }); flash(row); }
+    } else revealLines(path, line);
+  };
+  const row = (it) => {
+    const r = el('div', `fp-row fp-${it.cls || it.state || ''}`);
+    const where = btn(`${baseNameOf(it.path)}:${it.line}`, 'linkish fp-where', 'Go to this line');
+    where.addEventListener('click', goto(it.path, it.line));
+    r.append(where);
+    if (st.source === 'hidden') {
+      r.append(el('b', 'fp-kind', it.title), el('span', `fp-cls ${it.cls}`, { unknown: 'unknown', tool: 'tool directive', layout: 'expected' }[it.cls] || it.cls), el('code', 'fp-raw', it.visible));
+      const src = btn('Show in source diff', 'linkish fp-src');
+      src.addEventListener('click', goto(it.path, it.line, true));
+      r.append(src);
+    } else {
+      r.append(el('span', `fp-state s-${it.state}`, it.state), el('span', 'fp-text', it.text), el('span', 'fp-rule', it.ref ? `${it.rule} · unchanged file` : it.rule));
+    }
+    return r;
+  };
+  const list = el('div', 'fp-list');
+  if (st.source === 'hidden') {
+    const unknown = st.items.filter((it) => it.cls === 'unknown');
+    const rest = st.items.filter((it) => it.cls !== 'unknown');
+    for (const it of unknown) list.append(row(it));
+    if (!unknown.length) list.append(el('p', 'fp-none', 'Nothing unknown. Known tool directives and expected content are folded below.'));
+    if (rest.length) { const d = el('details', 'fp-folded'); d.append(el('summary', null, `${rest.length} known or expected`)); for (const it of rest) d.append(row(it)); list.append(d); }
+  } else for (const it of st.items) list.append(row(it));
+  host.append(list);
+  const foot = el('div', 'fp-foot');
+  foot.append(verdictButtons(st));
+  const i = f.steps.indexOf(st);
+  const nx = f.steps[i + 1];
+  const b = btn(nx ? `Next: ${nx.label} →` : 'Finish review', 'btn btn-primary');
+  b.addEventListener('click', () => goStep(1, st.id));
+  foot.append(b);
+  host.append(foot);
+}
+const baseNameOf = (p) => p.slice(p.lastIndexOf('/') + 1);
+
+function renderFlowBanner() {
+  const b = $('#flow-banner');
+  const info = state.flow?.banner;
+  b.textContent = '';
+  b.hidden = !info;
+  if (!info) return;
+  b.append(el('span', 'msg-text', info.text), ' ', el('span', 'fp-files', info.files.join(', ')));
+}
+
 // ids and open questions, drawn into the rendered text. They only wrap text nodes (the words stay the same), so selecting and
 // commenting across them works as before.
-const SPEC_SRC = `\\[NEEDS CLARIFICATION:\\s*[^\\]\\s][^\\]]*\\]|\\bTBD\\b|\\bTODO\\b|${ID_SRC}`;
+const specSrc = () => `\\[NEEDS CLARIFICATION:\\s*[^\\]\\s][^\\]]*\\]|\\bTBD\\b|\\bTODO\\b|${idPattern(state.spec?.on ? [...state.spec.idsByUnit.values()].reduce((m, t) => new Map([...m, ...t]), new Map()) : null)}`;
 function undecorateSpec(root) {
   for (const n of root.querySelectorAll('.spec-q, .spec-id')) n.replaceWith(document.createTextNode(n.textContent));
   root.normalize();
@@ -2766,23 +3059,25 @@ function decorateSpec(v) {
   const s = state.spec;
   if (!v?.doc || !v.loaded) return;
   undecorateSpec(v.doc);
-  if (!s?.on) return;
+  if (!flowOn()) return;
   v.markers = findMarkers(v.lines);
+  const SRC = specSrc();
   const skip = 'pre, code, .away, .rm, .wdel, .sdel, figure.dia, .load-more';
-  const w = document.createTreeWalker(v.doc, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && !n.parentElement.closest(skip) && new RegExp(SPEC_SRC).test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
+  const w = document.createTreeWalker(v.doc, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && !n.parentElement.closest(skip) && new RegExp(SRC).test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
   const nodes = [];
   for (let n = w.nextNode(); n; n = w.nextNode()) nodes.push(n);
   for (const n of nodes) {
     const frag = document.createDocumentFragment();
     let at = 0;
     let any = false;
-    for (const m of n.data.matchAll(new RegExp(SPEC_SRC, 'g'))) {
+    for (const m of n.data.matchAll(new RegExp(SRC, 'g'))) {
       const t = m[0];
       let node;
-      if (/^(\[|TBD$|TODO$)/.test(t)) {
+      if (/^(\[NEEDS|TBD$|TODO$)/.test(t)) {
         node = el('mark', 'spec-q' + (t.startsWith('[') ? '' : ' todo'), t);
         node.title = t.startsWith('[') ? 'An open question: someone has to settle this before the plan can go on' : 'Still to do';
       } else {
+        if (!s?.on) continue;
         const id = t.replace(/\s+/g, ' ');
         const def = idsFor(v.file.filename)?.get(id);
         if (!def) continue;
@@ -2808,12 +3103,13 @@ function afterViewLoad(v) {
   if (s?.on) {
     const count = () => [...s.idsByUnit.values()].reduce((a, m) => a + m.size, 0);
     const before = count();
-    s.idsByUnit = buildIdIndexByUnit(s.steps.map((st) => ({ path: st.path, unit: st.unit, lines: views.get(st.path)?.lines })).filter((e) => e.lines?.length));
+    s.idsByUnit = buildIdIndexByUnit(s.steps.filter((st) => st.path).map((st) => ({ path: st.path, unit: st.unit, lines: views.get(st.path)?.lines })).filter((e) => e.lines?.length), s.info.ids);
     for (const o of views.values()) if (o.loaded && (o === v || count() !== before) && o.mode !== 'source') decorateSpec(o);
     for (const r of referencesFromText(s.info, v.file.filename, v.text)) fileExists(r.path).then((ok) => { if (ok && state.spec === s) addRefs([r]); });
-    renderFiles();
-    renderSpecBar();
-  }
+  } else if (flowOn() && v.mode !== 'source') decorateSpec(v);
+  scheduleFlow();
+  renderFiles();
+  renderSpecBar();
   paintSince(v);
   reanchorThreads(v);
 }
@@ -2926,6 +3222,7 @@ async function paintSince(v) {
   if (state.since !== since) return;
   v.sinceLines = { sha: since.sha, lines: old };
   paintSinceWith(v, old);
+  scheduleFlow();
 }
 function repaintSince(v) { if (state.since && v.sinceLines?.sha === state.since.sha) paintSinceWith(v, v.sinceLines.lines); }
 
@@ -3104,6 +3401,7 @@ function queueItems() {
   return items.sort((a, b) => (order.get(a.th.path) ?? 1e9) - (order.get(b.th.path) ?? 1e9) || a.th.start - b.th.start);
 }
 function updateQueue() {
+  scheduleFlow(); // threads changed: the open questions and round two follow them
   const bar = $('#queue-bar');
   const items = queueItems();
   state.queue = items;
