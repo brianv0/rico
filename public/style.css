@@ -209,7 +209,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 
 /* GitHub-flavoured markdown details */
 .markdown-alert-title .octicon { margin-right: 8px; }
-.markdown-body .anchor { cursor: pointer; }
+.markdown-body .anchor { cursor: pointer; float: none; display: inline-block; margin-left: 8px; padding: 0; } /* after the heading text, clear of the change bars in the left gutter */
 .markdown-body details > summary { cursor: pointer; }
 
 /* review threads (margin) in GitHub's comment style */

@@ -64,8 +64,17 @@ try {
     assert.deepEqual(keys, ['description', 'globs', 'alwaysApply']);
     const mark = page.locator('#cards .file-card[data-path$="docs.mdc"] .hidden-block');
     assert.equal(await mark.count(), 1); // the comment-only block between two paragraphs
-    assert.equal(await mark.isVisible(), true); // drawn while the layer is on (a dashed bar, labelled)
-    assert.equal(await page.locator('#ticks .tick.hid').count(), 1);
+    await page.waitForFunction(() => { const m = document.querySelector('#cards .file-card[data-path$="docs.mdc"] .hidden-block'); return m && m.getBoundingClientRect().height > 0 && document.querySelectorAll('#ticks .tick.hid').length === 1; }, null, { timeout: 5000 }); // drawn while the layer is on (a dashed bar) and ticked on the scrollbar; the ticks are drawn a moment after layout
+  });
+
+  await step('a heading\'s permalink icon sits after its text, not on the change bars in the gutter', async () => {
+    const r = await R(() => {
+      const h = document.querySelector('#cards .file-card[data-path$="docs.mdc"] h1');
+      const body = h.closest('.markdown-body').getBoundingClientRect().left;
+      const a = h.querySelector('.anchor').getBoundingClientRect();
+      return { aLeft: a.left, body, last: h.lastElementChild.classList.contains('anchor') };
+    });
+    assert.ok(r.last && r.aLeft >= r.body, JSON.stringify(r));
   });
 
   await step('agent signals: the branch and the commit trailers are listed, with the session link', async () => {

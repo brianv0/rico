@@ -122,7 +122,7 @@ md.core.ruler.push('rico_github', (st) => {
       if (n) slug += `-${n}`;
       const a = new st.Token('html_inline', '', 0);
       a.content = `<a class="anchor" aria-label="Permalink: ${md.utils.escapeHtml(text)}" data-slug="${slug}" href="#${slug}">${icon('link', { cls: 'octicon-link' })}</a>`;
-      T[i + 1].children.unshift(a);
+      T[i + 1].children.push(a); // after the text: GitHub's left-hand spot is where Rico draws its change bars
       t.attrSet('data-slug', slug);
     }
     // markdown-it aligns table cells with style="text-align:x"; styles are stripped, so use align=
