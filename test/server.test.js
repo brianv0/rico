@@ -54,6 +54,19 @@ test('GET /api/pr lists only non-removed markdown files, with patches', async ()
   assert.match(j.files[0].patch, /^@@ -1,8 \+1,10 @@/);
 });
 
+test('GET /api/pr carries the description, who opened it, where it came from and its commits with their trailers', async () => {
+  const j = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#7'))).body);
+  assert.match(j.body, /^Rewrites the plan\./);
+  assert.equal(j.authorType, 'User');
+  assert.equal(j.headRepo, 'acme/docs');
+  assert.equal(j.commits, 2); // the count is unchanged
+  assert.deepEqual(j.commitList.map((c) => [c.headline, c.authorLogin]), [['Plan v2: first pass', 'bob'], ['Tighten the plan', 'bob']]);
+  assert.deepEqual(j.commitList[1].trailers.map((t) => t.key), ['Co-Authored-By', 'Signed-off-by']);
+  const b = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#8'))).body);
+  assert.equal(b.authorType, 'Bot');
+  assert.deepEqual(b.commitList[0].trailers.map((t) => t.key), ['Co-Authored-By', 'Claude-Session']);
+});
+
 test('GET /api/pr rejects unparseable refs and surfaces GitHub 404s', async () => {
   assert.equal((await get(port, '/api/pr?ref=nonsense')).status, 400);
   const r = await get(port, '/api/pr?ref=acme/docs%2399');

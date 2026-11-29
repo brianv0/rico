@@ -1,9 +1,9 @@
 // The GitHub half of Rico, shared by the local Node server and the Cloudflare Worker.
 // Web-standard APIs only (fetch, Uint8Array): no Node built-ins, so it runs in both.
-import { parsePrRef, parseCommitRef, parseBranchRef, isBranchName, positionLine } from '../public/lib.js';
+import { parsePrRef, parseCommitRef, parseBranchRef, isBranchName, positionLine, parseTrailers } from '../public/lib.js';
 import { fetchIcon } from './icon.js';
 
-const MD_RE = /\.(md|markdown|mdown|mdx)$/i;
+const MD_RE = /\.(md|markdown|mdown|mdx|mdc)$/i; // .mdc: Cursor rules are markdown
 // '.' and '..' as owner/repo would normalise away in the API path (fetch collapses dot segments),
 // letting a crafted ref escape the /repos/{owner}/{repo}/ prefix.
 const NAME_RE = /^(?!\.+$)[\w.-]+$/;
@@ -436,6 +436,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       isPrivate: !!repoInfo.private,
       title: (nl < 0 ? message : message.slice(0, nl)).trim() || sha.slice(0, 7),
       message: nl < 0 ? '' : message.slice(nl + 1).trim(),
+      trailers: parseTrailers(message),
       url: commit.html_url,
       author: commit.author?.login || commit.commit?.author?.name || null,
       // who wrote it and who committed it (GitHub shows both when they differ: a rebase, a web edit, a cherry-pick)
@@ -461,6 +462,23 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
         .filter((f) => MD_RE.test(f.filename) && f.status !== 'removed')
         .map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, previous: f.previous_filename || null, patch: f.patch ?? null })),
     };
+  }
+
+  /** The PR's commits (GitHub lists at most 250): who wrote each, and its trailers. Best effort: the review does not need them. */
+  async function prCommits(base) {
+    try {
+      const all = [];
+      for (let page = 1; page <= 3; page++) {
+        const batch = await ghJson(`${base}/commits?per_page=100&page=${page}`);
+        all.push(...batch);
+        if (batch.length < 100) break;
+      }
+      return all.slice(0, 250).map((c) => {
+        const msg = c.commit?.message || '';
+        const nl = msg.indexOf('\n');
+        return { sha: c.sha, headline: (nl < 0 ? msg : msg.slice(0, nl)).trim(), authorLogin: c.author?.login || null, authorType: c.author?.type || null, trailers: parseTrailers(msg) };
+      });
+    } catch { return []; }
   }
 
   async function apiPr(q) {
@@ -489,9 +507,10 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       if (cmp.merge_base_commit?.sha) baseSha = cmp.merge_base_commit.sha;
     } catch { /* fall back to the base sha */ }
     const loaded = await loadComments(owner, repo, number);
-    const [reviews, viewedFiles] = await Promise.all([
+    const [reviews, viewedFiles, commitList] = await Promise.all([
       readOnly || !getToken() ? [] : pages(`${base}/reviews`).catch(() => []),
       viewedStates(owner, repo, number),
+      prCommits(base),
     ]);
     return {
       viewerBaseline: viewerBaseline(reviews, loaded.comments, loaded.viewer),
@@ -506,7 +525,11 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       url: pull.html_url,
       draft: !!pull.draft,
       merged: !!pull.merged,
-      commits: pull.commits ?? null,
+      commits: pull.commits ?? null, // the count; the commits themselves are `commitList`
+      commitList,
+      body: pull.body || '',
+      authorType: pull.user?.type || null,
+      headRepo: pull.head?.repo?.full_name || null, // not the base repo when the PR comes from a fork
       changedFiles: pull.changed_files ?? files.length,
       additions: pull.additions ?? files.reduce((n, f) => n + f.additions, 0),
       deletions: pull.deletions ?? files.reduce((n, f) => n + f.deletions, 0),
