@@ -14,6 +14,32 @@ npm start                    # http://localhost:4317
 
 Paste a PR URL (or `owner/repo#123`). Your token stays on the local server and never reaches the browser.
 
+### Run it locally
+| How | Command |
+|-----|---------|
+| Node ≥ 22 | `npm install && npm start` (token from `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN_FILE`, or `gh auth login`) |
+| Docker | `docker build -t rico . && docker run --rm -p 127.0.0.1:4317:4317 -e GITHUB_TOKEN rico` |
+| Docker Compose | `export GITHUB_TOKEN=...; docker compose up --build` (or put it in a git-ignored `.env`) |
+
+Then open <http://localhost:4317>. The image is Node 22 with the production dependencies (including the D2, Mermaid and
+Graphviz renderers), runs as the unprivileged `node` user, has a health check (`GET /healthz`) and stops promptly on `docker stop`.
+**Publish the port on loopback** (`127.0.0.1:` in `-p`, as above): the server acts with your token, so anyone who can reach the
+port can comment as you. It says so at startup when it listens on anything but loopback.
+
+Settings (environment variables; `--port` and `--host` also work as flags):
+
+| Variable | Default | |
+|----------|---------|---|
+| `GITHUB_TOKEN` / `GH_TOKEN` | | the token Rico uses. `repo` scope for private repositories and for commenting |
+| `GITHUB_TOKEN_FILE` | | path to a file holding the token, e.g. a Docker secret (`/run/secrets/github_token`) |
+| `GITHUB_API_URL` | `https://api.github.com` | GitHub Enterprise: `https://ghe.example.com/api/v3` |
+| `PORT` / `HOST` | `4317` / `127.0.0.1` (`0.0.0.0` in the image) | where it listens |
+| `RICO_ALLOWED_HOSTS` | | extra `Host` names to accept, comma separated, e.g. `rico.lan`. Loopback names only by default (DNS-rebinding defence); list only names you control |
+| `HTTPS_PROXY` + `NODE_USE_ENV_PROXY=1` | | behind a proxy (Node ≥ 22.21) |
+
+`gh auth login` does not carry into a container; pass the token on instead: `-e GITHUB_TOKEN="$(gh auth token)"`.
+Release images are published to `ghcr.io/brianv0/rico` for each `v*` tag.
+
 **Single commits too.** Paste a commit URL (`https://github.com/owner/repo/commit/<sha>`, or `owner/repo@<sha>`) to review one
 commit's markdown, diffed against its first parent, with GitHub's **commit comments** instead of review comments. Rico makes the
 difference plain, as GitHub does: a *Commit* badge, a banner saying comments go on the commit's own page (not into any pull request),

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFake, SHA, SHA8, FILE, PNG, AVATAR, MERGE_BASE } from './fake-github.js';
@@ -135,6 +136,27 @@ test('without any token, API calls fail with a helpful 401', async () => {
   const r = await get(p2, '/api/pr?ref=acme/docs%237');
   assert.equal(r.status, 401);
   assert.match(JSON.parse(r.body).error, /GITHUB_TOKEN/);
+});
+
+test('GITHUB_TOKEN_FILE supplies the token (Docker secrets), and an unreadable one says so', async () => {
+  const f = path.join(os.tmpdir(), `rico-token-${process.pid}`);
+  fs.writeFileSync(f, 't\n');
+  try {
+    const p2 = await startRico({ GITHUB_TOKEN_FILE: f, GITHUB_API_URL: `http://127.0.0.1:${fake.port}` });
+    assert.equal((await get(p2, '/api/pr?ref=acme/docs%237')).status, 200);
+  } finally { fs.rmSync(f, { force: true }); }
+  const p3 = await startRico({ GITHUB_TOKEN_FILE: f, GITHUB_API_URL: `http://127.0.0.1:${fake.port}` });
+  const r = await get(p3, '/api/pr?ref=acme/docs%237');
+  assert.equal(r.status, 401);
+  assert.match(JSON.parse(r.body).error, /GITHUB_TOKEN_FILE/);
+});
+
+test('/healthz answers without a token or GitHub; RICO_ALLOWED_HOSTS opts in extra Host names', async () => {
+  const p2 = await startRico({ GITHUB_API_URL: 'http://127.0.0.1:1', RICO_ALLOWED_HOSTS: 'rico.lan' });
+  assert.equal((await get(p2, '/healthz')).status, 200);
+  assert.equal((await get(p2, '/healthz', { Host: 'rico.lan:4317' })).status, 200);
+  assert.equal((await get(p2, '/healthz', { Host: 'evil.example' })).status, 403);
+  assert.equal((await get(port, '/healthz', { Host: 'rico.lan' })).status, 403); // not listed on the default server
 });
 
 test('GET /api/pr includes markdown review comments in compact form', async () => {

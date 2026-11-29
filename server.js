@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 // Rico server: serves the UI and proxies a handful of GitHub API calls so the token never
-// reaches the browser. Node >= 18, no dependencies.
+// reaches the browser. Node >= 22.
+//
+// Configuration (environment, or flags for the first two):
+//   PORT / --port N           listen port (default 4317; 0 picks a free one)
+//   HOST / --host ADDR        listen address (default 127.0.0.1; the Docker image sets 0.0.0.0, publish it on loopback only)
+//   GITHUB_TOKEN | GH_TOKEN   the GitHub token; else GITHUB_TOKEN_FILE (a path, e.g. a Docker secret); else `gh auth token`
+//   GITHUB_API_URL            GitHub Enterprise: https://ghe.example.com/api/v3
+//   RICO_ALLOWED_HOSTS        extra Host header names to accept, comma separated (e.g. rico.lan). Opt-in: see the DNS rebinding check below.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,17 +21,28 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const API = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '');
 
 let cachedToken = null;
+let tokenSource = '';
 function token() {
   if (cachedToken) return cachedToken;
   let t = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (t) tokenSource = process.env.GITHUB_TOKEN ? 'GITHUB_TOKEN' : 'GH_TOKEN';
+  if (!t && process.env.GITHUB_TOKEN_FILE) {
+    try {
+      t = fs.readFileSync(process.env.GITHUB_TOKEN_FILE, 'utf8').trim();
+      tokenSource = `GITHUB_TOKEN_FILE (${process.env.GITHUB_TOKEN_FILE})`;
+    } catch (e) {
+      throw new HttpError(401, `Cannot read GITHUB_TOKEN_FILE (${e.code || e.message}).`);
+    }
+  }
   if (!t) {
     try {
       t = execFileSync('gh', ['auth', 'token'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      if (t) tokenSource = '`gh auth token`';
     } catch {
       /* no gh */
     }
   }
-  if (!t) throw new HttpError(401, 'No GitHub token. Set GITHUB_TOKEN (or GH_TOKEN), or run `gh auth login`, then retry.');
+  if (!t) throw new HttpError(401, 'No GitHub token. Set GITHUB_TOKEN (or GH_TOKEN, or GITHUB_TOKEN_FILE), or run `gh auth login`, then retry.');
   return (cachedToken = t);
 }
 
@@ -81,6 +99,10 @@ function readJson(req) {
 }
 
 const HOST_OK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+// Names beyond loopback are opt-in: the server acts with your token, so a page on another origin must not be able to reach it
+// by pointing a hostname it controls at this machine (DNS rebinding). Only list names you control.
+const EXTRA_HOSTS = new Set((process.env.RICO_ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean));
+const hostOk = (h) => HOST_OK.test(h) || EXTRA_HOSTS.has(h.toLowerCase().replace(/:\d+$/, ''));
 
 const server = http.createServer(async (req, res) => {
   const send = (status, body, type = 'application/json') => {
@@ -89,8 +111,9 @@ const server = http.createServer(async (req, res) => {
   };
   try {
     // Defend the local token against DNS rebinding and cross-site requests.
-    if (!HOST_OK.test(req.headers.host || '')) throw new HttpError(403, 'bad host');
+    if (!hostOk(req.headers.host || '')) throw new HttpError(403, EXTRA_HOSTS.size ? 'bad host' : 'bad host (set RICO_ALLOWED_HOSTS to serve it under another name)');
     const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/healthz') return send(200, { ok: true }); // liveness only: no token, no GitHub call (Docker HEALTHCHECK)
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res);
     if (req.method === 'POST' && req.headers['x-rico'] !== '1') throw new HttpError(403, 'missing X-Rico header');
     if (url.pathname === '/api/me') { // local: the server's own token, nothing to sign into; its login is "you" for edit/delete
@@ -106,9 +129,22 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const argPort = process.argv.indexOf('--port');
-const port = Number(argPort > 0 ? process.argv[argPort + 1] : process.env.PORT || 4317);
-server.listen(port, '127.0.0.1', () => { // port 0 picks a free one (the tests do this); print the real port
-  console.log(`Rico running at http://localhost:${server.address().port}`);
-  if (!process.env.GITHUB_TOKEN && !process.env.GH_TOKEN) console.log('Using `gh auth token` for GitHub access (or set GITHUB_TOKEN).');
+const flag = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
+const port = Number(flag('--port') ?? process.env.PORT ?? 4317);
+const host = flag('--host') ?? process.env.HOST ?? '127.0.0.1';
+const loopback = /^(127\.|localhost$|::1$|\[::1\]$)/.test(host);
+
+server.on('error', (e) => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${port} is already in use. Try PORT=${port + 1} (or --port).` : `Cannot start: ${e.message}`);
+  process.exit(1);
 });
+server.listen(port, host, () => { // port 0 picks a free one (the tests do this); print the real port
+  console.log(`Rico running at http://localhost:${server.address().port}`);
+  let ok = true;
+  try { token(); } catch { ok = false; }
+  console.log(ok ? `GitHub token: ${tokenSource}.` : 'No GitHub token yet: set GITHUB_TOKEN (or GITHUB_TOKEN_FILE), or run `gh auth login`.');
+  if (!loopback) console.log(`Listening on ${host}: anyone who can reach this port acts with your token. Publish it on loopback only (-p 127.0.0.1:${server.address().port}:${server.address().port}).`);
+});
+
+// As PID 1 in a container nothing else handles these: without them `docker stop` waits 10s and kills.
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { server.close(() => process.exit(0)); server.closeAllConnections(); });

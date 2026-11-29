@@ -29,3 +29,22 @@ jobs:
           name: e2e-screenshots
           path: e2e/*.png
           if-no-files-found: ignore
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t rico:ci .
+      - name: Smoke test (health, app, vendored renderer, stops cleanly)
+        run: |
+          docker run -d --name rico -p 127.0.0.1:4317:4317 -e GITHUB_TOKEN=unused rico:ci
+          for i in $(seq 1 20); do curl -fsS http://localhost:4317/healthz && break; sleep 1; done
+          curl -fsS http://localhost:4317/healthz
+          curl -fsS -o /dev/null http://localhost:4317/
+          curl -fsS -o /dev/null http://localhost:4317/vendor/mermaid.js
+          test "$(docker exec rico id -un)" = node
+          docker stop -t 3 rico
+          test "$(docker inspect -f '{{.State.ExitCode}}' rico)" = 0
+          docker logs rico

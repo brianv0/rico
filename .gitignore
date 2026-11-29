@@ -6,3 +6,5 @@ dist-embed/
 .claude/worktrees/
 .wrangler/
 .dev.vars
+.env
+github_token

@@ -1,0 +1,19 @@
+# docker compose up --build        then open http://localhost:4317
+# The token comes from your shell (export GITHUB_TOKEN=...) or from a .env file next to this one. Not committed.
+services:
+  rico:
+    build: .
+    image: rico:local
+    ports:
+      - "127.0.0.1:${PORT:-4317}:4317"   # loopback only: anyone who reaches this port acts with your token
+    environment:
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      # GITHUB_API_URL: https://ghe.example.com/api/v3   # GitHub Enterprise
+      # HTTPS_PROXY: http://proxy:3128                   # behind a proxy
+      # NODE_USE_ENV_PROXY: "1"
+    # Prefer a file to an environment variable? Put the token in ./github_token and use:
+    #   secrets: [github_token]            (and set GITHUB_TOKEN_FILE: /run/secrets/github_token above)
+    restart: unless-stopped
+# secrets:
+#   github_token:
+#     file: ./github_token

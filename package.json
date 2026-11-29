@@ -17,7 +17,9 @@
     "deploy:stage": "npm run build && wrangler deploy --env stage",
     "e2e": "node e2e/run.mjs && node e2e/commit.mjs && node e2e/spec.mjs",
     "deploy:embed": "npm run build && node scripts/build-embed.mjs && wrangler deploy -c wrangler.embed.toml",
-    "deploy:stage:embed": "npm run build && node scripts/build-embed.mjs && wrangler deploy -c wrangler.embed.toml --env stage"
+    "deploy:stage:embed": "npm run build && node scripts/build-embed.mjs && wrangler deploy -c wrangler.embed.toml --env stage",
+    "docker:build": "docker build -t rico .",
+    "docker:run": "docker run --rm -p 127.0.0.1:4317:4317 -e GITHUB_TOKEN rico"
   },
   "engines": {
     "node": ">=22"
