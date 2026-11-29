@@ -58,13 +58,6 @@ md.renderer.rules.front_matter = (tokens, i) => {
   const rows = Object.entries(t.meta).map(([k, v]) => `<tr><th>${md.utils.escapeHtml(k)}</th><td>${md.utils.escapeHtml(showValue(v))}</td></tr>`).join('');
   return `<table class="front-matter" data-l="${t.map[0]}-${t.map[1]}" data-k="front"><tbody>${rows || '<tr><td>(empty front matter)</td></tr>'}</tbody></table>\n`;
 };
-// A block that is only HTML comments renders nothing: give it a marker, so "Not shown on the page" can point at where it is.
-const origHtmlBlock = md.renderer.rules.html_block || ((tokens, i) => tokens[i].content);
-md.renderer.rules.html_block = (tokens, i, o, e, self) => {
-  const t = tokens[i];
-  if (t.map && /^\s*(?:<!--[\s\S]*?-->\s*)+$/.test(t.content)) return `<div class="hidden-block" data-l="${t.map[0]}-${t.map[1]}" data-k="hidden" title="Not shown on the page: an HTML comment"></div>\n`;
-  return origHtmlBlock(tokens, i, o, e, self);
-};
 const defaultLink = md.renderer.rules.link_open || ((tokens, i, o, _e, self) => self.renderToken(tokens, i, o));
 md.renderer.rules.link_open = (tokens, i, o, e, self) => {
   if (!(tokens[i].attrGet('href') || '').startsWith('#')) { // fragment links stay in the page
@@ -129,7 +122,7 @@ md.core.ruler.push('rico_github', (st) => {
       if (n) slug += `-${n}`;
       const a = new st.Token('html_inline', '', 0);
       a.content = `<a class="anchor" aria-label="Permalink: ${md.utils.escapeHtml(text)}" data-slug="${slug}" href="#${slug}">${icon('link', { cls: 'octicon-link' })}</a>`;
-      T[i + 1].children.unshift(a);
+      T[i + 1].children.push(a); // after the text: GitHub's left-hand spot is where Rico draws its change bars
       t.attrSet('data-slug', slug);
     }
     // markdown-it aligns table cells with style="text-align:x"; styles are stripped, so use align=
@@ -144,6 +137,8 @@ md.core.ruler.push('rico_github', (st) => {
 // selection inside it still maps to the right place.
 md.renderer.rules.html_block = (tokens, i) => {
   const t = tokens[i];
+  // A block that is only HTML comments renders nothing: give it a marker, so "Not shown on the page" can point at where it is.
+  if (t.map && /^\s*(?:<!--[\s\S]*?-->\s*)+$/.test(t.content)) return `<div class="hidden-block" data-l="${t.map[0]}-${t.map[1]}" data-k="hidden" title="Not shown on the page: an HTML comment"></div>\n`;
   const stamped = t.map ? t.content.replace(/^(\s*<[a-zA-Z][^\s>/]*)/, `$1 data-l="${t.map[0]}-${t.map[1]}" data-k="html"`) : t.content;
   return stamped;
 };
@@ -1591,7 +1586,7 @@ function barRuns(root, selector, kindOf) {
     const del = e.classList.contains('rm');
     if (del ? e.parentElement.closest('.rm') : e.closest('.rm')) continue; // only the outermost removed element gets a bar
     const r = e.getBoundingClientRect();
-    if (!r.height) continue; // collapsed (a closed <details>) or hidden
+    if (!r.height || e.classList.contains('hidden-block')) continue; // collapsed (a closed <details>), hidden, or the dashed marker (it is its own bar)
     const cs = getComputedStyle(e);
     const bottom = r.bottom - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
     const kind = kindOf(e);
@@ -2490,7 +2485,8 @@ function renderPanel() {
 }
 const renderPanelButton = () => {
   const ev = document.querySelector('input[name="event"]:checked')?.value;
-  $('#submit').disabled = ev === 'COMMENT' && !pendingItems().length && !$('#summary').value.trim();
+  const receipt = !$('#receipt-box').hidden && $('#receipt-on').checked && !!$('#receipt').value.trim(); // a receipt on its own is a review body
+  $('#submit').disabled = ev === 'COMMENT' && !pendingItems().length && !$('#summary').value.trim() && !receipt;
 };
 $('#summary').addEventListener('input', () => { if (state.pr) save(); renderPanelButton(); });
 for (const r of document.querySelectorAll('input[name="event"]')) r.addEventListener('change', renderPanelButton);
@@ -2519,8 +2515,11 @@ function fillReceipt() {
   const text = flowSummary();
   box.hidden = !text;
   if (text && !receiptDirty) $('#receipt').value = text;
+  $('#receipt').rows = Math.min(16, Math.max(6, $('#receipt').value.split('\n').length + 1));
+  renderPanelButton();
 }
-$('#receipt').addEventListener('input', () => { receiptDirty = true; });
+$('#receipt').addEventListener('input', () => { receiptDirty = true; renderPanelButton(); });
+$('#receipt-on').addEventListener('change', renderPanelButton);
 const reviewBody = () => {
   const extra = !$('#receipt-box').hidden && $('#receipt-on').checked ? $('#receipt').value.trim() : '';
   return [$('#summary').value.trim(), extra].filter(Boolean).join('\n\n');
@@ -2857,7 +2856,7 @@ const curStep = () => {
 const stepIndex = () => { const st = curStep(); return st ? state.flow.steps.indexOf(st) : -1; };
 const stepName = (st) => `${st.label}${st.sub ? ' · ' + st.sub : ''}`;
 const stepHint = (st) => st.hint || roleHint(state.spec?.info?.id, st.role) || '';
-const VERDICT_MARK = { ok: ['✓', 'Looks right'], changes: ['!', 'Needs changes'] };
+const VERDICT_MARK = { ok: ['ok', 'Looks right'], changes: ['fix', 'Needs changes'] }; // words, so a verdict is not mistaken for the viewed tick
 
 function renderSteps(nav) {
   const f = state.flow;
@@ -2867,9 +2866,16 @@ function renderSteps(nav) {
   const filter = $('#tree-filter').value.trim().toLowerCase();
   const cs = curStep();
   let unit = null;
+  let last = ''; // the heading shown for the step before: the same heading on the next group is not said twice
+  const alone = (st) => st.kind === 'list' && f.steps.filter((x) => x.unit === st.unit).length === 1; // a layer of one list needs no heading: the step says it
   f.steps.forEach((st, i) => {
     if (filter && !`${st.path || ''} ${st.label} ${st.sub}`.toLowerCase().includes(filter)) return;
-    if (st.unit !== unit) { unit = st.unit; if (st.unitTitle) nav.append(el('div', 'step-unit', st.unitTitle)); }
+    if (st.unit !== unit) {
+      unit = st.unit;
+      const heading = alone(st) ? '' : st.unitTitle || '';
+      if (heading && heading !== last) nav.append(el('div', 'step-unit', heading));
+      last = heading;
+    }
     const v = st.path ? views.get(st.path) : null;
     const row = el('button', `tree-file step ${st.kind}` + (st.ref ? ' ref' : ''));
     row.type = 'button';
@@ -2880,7 +2886,7 @@ function renderSteps(nav) {
     const n = st.path && st.kind === 'file' ? state.threads.filter((t) => t.path === st.path).length : 0;
     const done = st.kind === 'file' || st.kind === 'section' ? (st.path && state.viewed.has(st.path)) : f.visited.has(st.id);
     const vd = VERDICT_MARK[f.verdicts[st.id]];
-    row.innerHTML = `<span class="stepno">${i + 1}</span><span class="nm" title="${esc(st.path || st.label)}"><b>${esc(st.label)}</b> <small>${esc(st.sub || (st.path || '').split('/').pop())}</small></span>`
+    row.innerHTML = `<span class="stepno">${i + 1}</span><span class="nm" title="${esc(st.path || st.label)}"><b>${esc(st.label)}</b> <small>${esc(st.sub || (st.source === 'plain' ? '' : (st.path || '').split('/').pop()))}</small></span>`
       + (st.ref ? '<span class="reftag" title="Not changed in this PR">unchanged</span>' : '')
       + (q ? `<span class="qcount" title="${q} open question${q > 1 ? 's' : ''}">? ${q}</span>` : '')
       + (vd ? `<span class="verdict v-${f.verdicts[st.id]}" title="${vd[1]}">${vd[0]}</span>` : '')
@@ -2932,7 +2938,7 @@ function renderSpecBar() {
   bar.hidden = false;
   const menu = el('details', 'menu');
   menu.id = 'spec-menu';
-  const sum = el('summary', 'btn spec-pill', s.on ? `Review flow · ${s.info.name}` : f.on ? 'Review flow · Files' : s.detected && s.pref !== 'off' ? `Review flow: ${s.detected.name}?` : 'Review flow: off');
+  const sum = el('summary', 'btn spec-pill', s.on ? `Review flow · ${s.info.name}` : f.on ? 'Review flow · Files + layers' : s.detected && s.pref !== 'off' ? `Review flow: ${s.detected.name}?` : 'Review flow: off');
   const pop = el('div', 'menu-pop spec-pop');
   const opt = (label, value, pressed, title) => {
     const b = el('button', 'menu-item', label);
@@ -2996,7 +3002,15 @@ function refreshFooters() {
     const hint = stepHint(st);
     const left = el('div', 'fn-left');
     if (hint) left.append(el('span', 'hint', hint));
-    if (st.change?.before != null) left.append(el('span', 'effect', `${st.change.before} → ${st.change.after}`));
+    if (st.change?.before != null) left.append(el('span', 'effect', `${st.change.kind === 'scope' ? 'Applies to' : 'Now'}: ${st.change.before} → ${st.change.after}`));
+    if (st.questions?.length) {
+      const d = el('details', 'fn-q');
+      d.append(el('summary', null, 'Questions to ask (hints after vendor guidance)'));
+      const ul = el('ul');
+      for (const q of st.questions) ul.append(el('li', null, q));
+      d.append(ul);
+      left.append(d);
+    }
     v.next.append(left);
     const right = el('div', 'fn-right');
     right.append(verdictButtons(st));
@@ -3018,7 +3032,7 @@ function verdictButtons(st) {
   for (const [value, label] of [['ok', 'Looks right'], ['changes', 'Needs changes'], ['', 'Not reviewed']]) {
     const b = btn(label, 'btn verdict-btn' + (value ? ` v-${value}` : ''));
     b.dataset.verdict = value || 'none';
-    b.setAttribute('aria-pressed', String(cur === value));
+    b.setAttribute('aria-pressed', String(!!value && cur === value)); // no verdict yet: nothing looks chosen
     b.addEventListener('click', () => {
       if (value) f.verdicts[st.id] = value; else delete f.verdicts[st.id];
       saveFlowMarks();

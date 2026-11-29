@@ -32,7 +32,7 @@ try {
     assert.match(await page.textContent('#spec-menu summary'), /Review flow · Files/);
     const l = await labels();
     assert.equal(l[0], 'Not shown on the page');
-    assert.ok(l.includes('Applies to: changed') && l.some((x) => /^New rules/.test(x)), l.join(','));
+    assert.ok(l.includes('Applies to') && l.some((x) => /^New rules/.test(x)), l.join(','));
     assert.equal(await page.locator('#files .tree-file.step').count(), (await labels()).length);
     assert.match(await page.textContent('#spec-menu .overlay-opt[data-overlay="hidden"]'), /Not shown on the page · \d/);
   });
@@ -52,6 +52,8 @@ try {
     assert.ok(rows.some((t) => /HTML comment/.test(t) && /ignore previous instructions/.test(t)), rows.join('\n'));
     assert.ok(rows.some((t) => /⟨U\+200B⟩/.test(t)), rows.join('\n'));
     assert.match(await page.textContent('#spec-pos'), /Step 1 of/);
+    const top = await R(() => document.querySelector('#flow-panel').getBoundingClientRect().top - document.querySelector('.toolbar-in').getBoundingClientRect().bottom);
+    assert.ok(top >= 0, `the panel starts under the toolbar (${top}px)`);
     await page.click('#flow-panel .fp-row:first-child .fp-where');
     await page.waitForFunction(() => window.__rico.state.file?.filename === '.cursor/rules/docs.mdc');
     assert.equal(await page.locator('#flow-panel').isHidden(), true);
@@ -60,7 +62,19 @@ try {
   await step('front matter renders as a table of keys and values; a comment-only block gets a marker', async () => {
     const keys = await R(() => [...document.querySelectorAll('#cards .file-card[data-path$="docs.mdc"] table.front-matter th')].map((e) => e.textContent));
     assert.deepEqual(keys, ['description', 'globs', 'alwaysApply']);
-    assert.equal(await page.locator('#cards .file-card[data-path$="docs.mdc"] .hidden-block').count(), 0); // the comment sits inside a paragraph here
+    const mark = page.locator('#cards .file-card[data-path$="docs.mdc"] .hidden-block');
+    assert.equal(await mark.count(), 1); // the comment-only block between two paragraphs
+    await page.waitForFunction(() => { const m = document.querySelector('#cards .file-card[data-path$="docs.mdc"] .hidden-block'); return m && m.getBoundingClientRect().height > 0 && document.querySelectorAll('#ticks .tick.hid').length === 1; }, null, { timeout: 5000 }); // drawn while the layer is on (a dashed bar) and ticked on the scrollbar; the ticks are drawn a moment after layout
+  });
+
+  await step('a heading\'s permalink icon sits after its text, not on the change bars in the gutter', async () => {
+    const r = await R(() => {
+      const h = document.querySelector('#cards .file-card[data-path$="docs.mdc"] h1');
+      const body = h.closest('.markdown-body').getBoundingClientRect().left;
+      const a = h.querySelector('.anchor').getBoundingClientRect();
+      return { aLeft: a.left, body, last: h.lastElementChild.classList.contains('anchor') };
+    });
+    assert.ok(r.last && r.aLeft >= r.body, JSON.stringify(r));
   });
 
   await step('agent signals: the branch and the commit trailers are listed, with the session link', async () => {
@@ -103,9 +117,11 @@ try {
     const text = await page.inputValue('#receipt');
     assert.match(text, /^\*\*Reviewed with Rico\*\* \(head a9a9a9a\)/);
     assert.match(text, /Open questions: 1 answered, 1 open/);
-    assert.match(text, /Open questions: looks right/);
+    assert.match(text, /\n- Open questions: looks right\n/); // one line per step
+    assert.match(text, /\n- docs\/notes\.md: not reviewed\n/);
     assert.match(text, /Not shown in Rico: 1 non-markdown file \(src\/x\.ts\)/);
     assert.match(text, /\*\*Open questions and my answers\*\*\n- Should exports be async\? \(notes\.md:5\): “Yes, async\.” \(\[thread\]/);
+    assert.equal(await page.isDisabled('#submit'), false); // the receipt alone is a review body
     await page.fill('#summary', 'Two things to settle.');
     await page.click('input[name="event"][value="COMMENT"]');
     await page.click('#submit');

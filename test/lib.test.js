@@ -698,14 +698,20 @@ test('buildReceipt: counts only what is true, in fixed line formats', () => {
     [{ filename: 'plan.md', status: 'modified' }, { filename: 'api.yaml', status: 'added' }, { filename: 'old.ts', status: 'removed' }], { head: 'abc1234def', flowName: 'Spec Kit', opened: new Set(['a', 'b']), reviewable: new Set(['spec.md', 'plan.md', 'tasks.md']) });
   assert.equal(out, [
     '**Reviewed with Rico** (head abc1234, Spec Kit flow)',
-    '- Spec: looks right · Plan: needs changes · Tasks: not reviewed',
+    '- Spec: looks right',
+    '- Plan: needs changes',
+    '- Tasks: not reviewed',
     '- Files viewed: 2 of 3',
     '- Never opened: Tasks',
     '- Open questions: 2 answered, 1 open',
     '- Not shown in Rico: 1 non-markdown file (api.yaml)',
   ].join('\n'));
   assert.equal(buildReceipt([], {}, new Set()), '');
-  assert.equal(buildReceipt([step('a', 'Spec', 'spec.md')]).split('\n').length, 3); // no questions, no other files: only what exists
+  assert.equal(buildReceipt([step('a', 'Spec', 'spec.md')]).split('\n').length, 3); // title, the step, files viewed: no questions, no other files
+  const many = Array.from({ length: 14 }, (_, i) => step(`s${i}`, `Step ${i}`, `f${i}.md`));
+  assert.match(buildReceipt(many).split('\n')[13], /^- and 2 more steps \(2 not reviewed\)$/);
+  assert.equal(buildReceipt([step('p', 'notes.md', 'docs/notes.md', { source: 'plain', sub: 'docs' })]).split('\n')[1], '- docs/notes.md: not reviewed');
+  assert.equal(buildReceipt([{ ...step('i', 'New rules (1)', 'a/AGENTS.md', { source: 'instructions', kind: 'section' }), sub: 'AGENTS.md' }]).split('\n')[1], '- New rules (1) · AGENTS.md: not reviewed');
 });
 
 test('agentSignals: lists what was found and never claims a human wrote it', () => {
@@ -719,4 +725,10 @@ test('agentSignals: lists what was found and never claims a human wrote it', () 
   assert.deepEqual(agentSignals({ headRef: 'fix-typo', author: 'a', authorType: 'User', commitList: [] }), { found: [], link: '' });
   assert.deepEqual(agentSignals({ kind: 'commit' }), { found: [], link: '' });
   assert.equal(agentSignals({ headRef: 'x', author: 'dependabot[bot]', authorType: 'Bot', commitList: [] }).found[0], 'opened by the bot dependabot[bot]');
+});
+
+test('buildReceipt: when nothing was opened it says so once, not by listing every step', () => {
+  const st = (id) => ({ id, label: id, path: `${id}.md`, sub: '', ref: false });
+  assert.match(buildReceipt([st('a'), st('b'), st('c')], {}, new Set(), [], [], { opened: new Set() }), /\n- Never opened: all 3 steps$/);
+  assert.match(buildReceipt([st('a'), st('b')], {}, new Set(), [], [], { opened: new Set(['a']) }), /\n- Never opened: b$/);
 });

@@ -215,10 +215,10 @@ export function instructionChanges({ path, base: baseLines, head, allPaths = [] 
   } else if (sB !== sA && !(isNew && sA === 'everything')) {
     const changed = SCOPE_KEYS.filter((k) => showValue(empty(dataB[k]) ? '' : dataB[k]) !== showValue(empty(dataH[k]) ? '' : dataH[k]));
     out.push({
-      kind: 'scope', title: 'Applies to: changed', line: changed.length ? Math.min(...changed.map(keyLine)) : 1,
+      kind: 'scope', title: isNew ? 'Applies to' : 'Applies to: changed', line: changed.length ? Math.min(...changed.map(keyLine)) : 1,
       items: changed.map((k) => ({ text: `${k}: ${empty(dataB[k]) ? '(not set)' : showValue(dataB[k])} -> ${empty(dataH[k]) ? '(not set)' : showValue(dataH[k])}`, line: keyLine(k) })),
       before: sB, after: sA,
-      rule: 'Front matter key applyTo/globs/paths/alwaysApply/description/trigger changed, which decides when the instructions apply',
+      rule: `Front matter ${changed.join(', ') || 'scope keys'} ${isNew ? 'set' : 'changed'}, which decides when the instructions apply`,
     });
   }
 
@@ -238,7 +238,7 @@ export function instructionChanges({ path, base: baseLines, head, allPaths = [] 
     out.push({
       kind: 'permissions', title: 'Standing permissions', line: items[0]?.line ?? Math.min(...permKeys.map(keyLine)), items,
       before: show(dataB), after: show(dataH),
-      rule: 'Front matter key allowed-tools/tools/hooks/permissions/mcpServers changed, which decides what the agent may run without asking',
+      rule: `Front matter ${permKeys.join(', ')} ${isNew ? 'set' : 'changed'}, which decides what the agent may run without asking`,
     });
   }
 

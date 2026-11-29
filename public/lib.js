@@ -1146,7 +1146,9 @@ const NOT_REVIEWED = 'not reviewed';
  * given, the files viewed, the steps never opened, the questions answered, and the changed files Rico does not show. No hidden
  * comments (Rico's own "Not shown on the page" flow would rightly flag them). The line formats are fixed, so an agent can parse them:
  *   **Reviewed with Rico** (head abc1234, Spec Kit flow)
- *   - Spec: looks right · Plan: needs changes · Tasks: not reviewed
+ *   - Spec: looks right
+ *   - Plan: needs changes
+ *   - Tasks: not reviewed
  *   - Files viewed: 3 of 5
  *   - Never opened: Research, Tasks
  *   - Open questions: 3 answered, 1 open
@@ -1158,18 +1160,19 @@ const NOT_REVIEWED = 'not reviewed';
 export function buildReceipt(steps, verdicts = {}, viewed = new Set(), questions = [], allFiles = [], meta = {}) {
   const own = (steps || []).filter((s) => !s.ref);
   if (!own.length) return '';
-  const name = (s) => (s.sub && s.kind !== 'list' ? `${s.label} (${s.sub})` : s.label); // a list step's `sub` is its count
+  const name = (s) => (s.source === 'plain' && s.path ? s.path : s.sub && s.kind !== 'list' ? `${s.label} · ${s.sub}` : s.label); // a list step's `sub` is its count
   const verdict = (s) => VERDICT_TEXT[verdicts[s.id]] || NOT_REVIEWED;
   const head = meta.head ? `head ${String(meta.head).slice(0, 7)}${meta.flowName ? `, ${meta.flowName} flow` : ''}` : meta.flowName ? `${meta.flowName} flow` : '';
   const lines = [`**Reviewed with Rico**${head ? ` (${head})` : ''}`];
   const MAX = 12;
-  const shown = own.slice(0, MAX).map((s) => `${name(s)}: ${verdict(s)}`);
-  lines.push(`- ${shown.join(' · ')}${own.length > MAX ? ` · and ${own.length - MAX} more steps (${own.slice(MAX).filter((s) => !verdicts[s.id]).length} not reviewed)` : ''}`);
+  for (const s of own.slice(0, MAX)) lines.push(`- ${name(s)}: ${verdict(s)}`);
+  if (own.length > MAX) lines.push(`- and ${own.length - MAX} more steps (${own.slice(MAX).filter((s) => !verdicts[s.id]).length} not reviewed)`);
   const paths = [...new Set(own.filter((s) => s.path).map((s) => s.path))];
   if (paths.length) lines.push(`- Files viewed: ${paths.filter((p) => viewed.has(p)).length} of ${paths.length}`);
   if (meta.opened) {
     const never = own.filter((s) => !meta.opened.has(s.id)).map(name);
-    if (never.length) lines.push(`- Never opened: ${never.slice(0, MAX).join(', ')}${never.length > MAX ? ', …' : ''}`);
+    if (never.length === own.length && own.length > 1) lines.push(`- Never opened: all ${own.length} steps`);
+    else if (never.length) lines.push(`- Never opened: ${never.slice(0, MAX).join(', ')}${never.length > MAX ? ', …' : ''}`);
   }
   if (questions.length) {
     const n = (st) => questions.filter((q) => q.state === st).length;
