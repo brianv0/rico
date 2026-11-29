@@ -40,9 +40,9 @@ function instructions(ctx) {
     const hints = (INSTRUCTION_HINTS[kind] || []).map((h) => h.q);
     const steps = [];
     for (const c of instructionChanges({ path: f.path, base: f.base ?? null, head: f.lines, allPaths: all })) {
-      steps.push(sectionStep({ source: 'instructions', path: f.path, range: { from: c.line, to: c.items?.at(-1)?.line || c.line }, id: `instructions:${f.path}#${c.kind}`, label: c.title, sub: baseName(f.path), hint: `${c.rule}.${hints.length ? ` Questions to ask (hints after vendor guidance): ${hints.join(' ')}` : ''}`, change: c }));
+      steps.push(sectionStep({ source: 'instructions', path: f.path, range: { from: c.line, to: c.items?.at(-1)?.line || c.line }, id: `instructions:${f.path}#${c.kind}`, label: c.title, sub: baseName(f.path), hint: `${c.rule}.`, questions: hints, change: c }));
     }
-    if (steps.length) { groups.push({ key: `instructions:${f.path}`, title: `Agent instructions · ${baseName(f.path)}`, placement: { beside: f.path }, steps }); count += steps.length; }
+    if (steps.length) { groups.push({ key: `instructions:${f.path}`, title: 'Agent instructions', placement: { beside: f.path }, steps }); count += steps.length; }
   }
   const banner = reviewBanner(all);
   return { groups, count, defaultOn: count > 0 || !!banner, banner };

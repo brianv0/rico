@@ -80,7 +80,7 @@ test('scope: a Cursor rule whose globs changed', () => {
   assert.equal(r[0].after, 'globs: docs/**, src/**; description: Style');
   assert.equal(r[0].line, 3);
   assert.deepEqual(r[0].items, [{ text: 'globs: docs/** -> docs/**, src/**', line: 3 }]);
-  assert.match(r[0].rule, /applyTo\/globs\/paths\/alwaysApply/);
+  assert.match(r[0].rule, /^Front matter globs changed, which decides when/); // names the keys that changed, not every key it looks at
 });
 
 test('scope: Copilot applyTo added to a file that applied everywhere', () => {
@@ -88,6 +88,7 @@ test('scope: Copilot applyTo added to a file that applied everywhere', () => {
   const head = L('---\napplyTo: "**/*.ts"\n---\n# Style\nPrefer small functions.');
   const r = instructionChanges({ path: '.github/instructions/ts.instructions.md', base, head });
   assert.equal(r.length, 1);
+  assert.equal(r[0].title, 'Applies to: changed');
   assert.equal(r[0].before, 'everything');
   assert.equal(r[0].after, 'applyTo: **/*.ts');
   assert.equal(r[0].line, 2);
@@ -228,4 +229,12 @@ test('nothing to report: removed file, identical text, a plain file, non-instruc
   assert.deepEqual(instructionChanges({ path: '.cursor/rules/r.mdc', base: text, head: [...text] }), []);
   assert.deepEqual(instructionChanges({ path: 'README.md', base: null, head: L('NEVER do this\n```sh\nrm -rf /\n```') }), []);
   assert.deepEqual(instructionChanges({ path: 'AGENTS.md', base: L('Hello'), head: L('Hello there') }), []);
+});
+
+test('a new file says "Applies to", not "changed", and the rule names the keys that are set', () => {
+  const r = instructionChanges({ path: '.cursor/rules/docs.mdc', base: null, head: L('---\nglobs: ["docs/**"]\nalwaysApply: false\n---\nNEVER edit generated files.') });
+  assert.equal(r[0].title, 'Applies to');
+  assert.equal(r[0].rule, 'Front matter globs, alwaysApply set, which decides when the instructions apply');
+  const p = instructionChanges({ path: '.claude/skills/x/SKILL.md', base: null, head: L('---\nallowed-tools: Bash(curl:*)\n---\nx') });
+  assert.equal(p.find((c) => c.kind === 'permissions').rule, 'Front matter allowed-tools set, which decides what the agent may run without asking');
 });

@@ -181,11 +181,13 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     edited or removed text and “probably not about a comment”. A proximity heuristic, said so on the step.
 - **Verdicts and a receipt.** Each step's footer has *Looks right*, *Needs changes* and *Not reviewed* (kept per PR and head commit,
   marked in the sidebar). *Review changes* offers to add what the review covered to the summary, visibly and editable, on by default
-  while a flow is on:
+  while a flow is on (on its own it is enough to submit a *Comment* review):
 
   ```
   **Reviewed with Rico** (head abc1234, Spec Kit flow)
-  - Spec: looks right · Plan: needs changes · Tasks: not reviewed
+  - Spec: looks right
+  - Plan: needs changes
+  - Tasks: not reviewed
   - Files viewed: 2 of 3
   - Never opened: Tasks
   - Open questions: 3 answered, 1 open
