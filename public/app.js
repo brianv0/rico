@@ -1,6 +1,6 @@
 import {
   parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, resolveRepoPath, parsePatch, clampRange, wordCount, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope,
-  formatQuote, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows,
+  formatQuote, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
 } from './lib.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
@@ -8,9 +8,10 @@ import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest
 import { patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
-import { runOverlays, OVERLAYS } from './overlays.js';
+import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
 import { instructionKind } from './instructions.js';
 import { hasInvisible, describeInvisible } from './hidden.js';
+import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
 
 const $ = (s) => document.querySelector(s);
@@ -37,6 +38,33 @@ md.core.ruler.push('rico_lines', (state) => {
     }
   }
 });
+// Front matter (the --- block at the top of a skill, a Cursor rule, a Spec Kit template) is data, not a divider and a paragraph:
+// show it as a table of keys and values. It is one block, so it can be commented on like any other.
+md.block.ruler.before('hr', 'rico_front', (st, startLine, endLine, silent) => {
+  if (startLine !== 0) return false;
+  const lines = st.src.split(/\r?\n/);
+  const n = frontMatterLength(lines);
+  if (!n) return false;
+  if (silent) return true;
+  const t = st.push('front_matter', '', 0);
+  t.map = [0, n];
+  t.block = true;
+  t.meta = parseFrontMatter(lines)?.data || {};
+  st.line = n;
+  return true;
+});
+md.renderer.rules.front_matter = (tokens, i) => {
+  const t = tokens[i];
+  const rows = Object.entries(t.meta).map(([k, v]) => `<tr><th>${md.utils.escapeHtml(k)}</th><td>${md.utils.escapeHtml(showValue(v))}</td></tr>`).join('');
+  return `<table class="front-matter" data-l="${t.map[0]}-${t.map[1]}" data-k="front"><tbody>${rows || '<tr><td>(empty front matter)</td></tr>'}</tbody></table>\n`;
+};
+// A block that is only HTML comments renders nothing: give it a marker, so "Not shown on the page" can point at where it is.
+const origHtmlBlock = md.renderer.rules.html_block || ((tokens, i) => tokens[i].content);
+md.renderer.rules.html_block = (tokens, i, o, e, self) => {
+  const t = tokens[i];
+  if (t.map && /^\s*(?:<!--[\s\S]*?-->\s*)+$/.test(t.content)) return `<div class="hidden-block" data-l="${t.map[0]}-${t.map[1]}" data-k="hidden" title="Not shown on the page: an HTML comment"></div>\n`;
+  return origHtmlBlock(tokens, i, o, e, self);
+};
 const defaultLink = md.renderer.rules.link_open || ((tokens, i, o, _e, self) => self.renderToken(tokens, i, o));
 md.renderer.rules.link_open = (tokens, i, o, e, self) => {
   if (!(tokens[i].attrGet('href') || '').startsWith('#')) { // fragment links stay in the page
@@ -229,7 +257,11 @@ async function api(path, opts) {
   return text;
 }
 /** POST JSON to one of our own write routes and parse the reply. */
-const apiPost = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Rico': '1' }, body: JSON.stringify(body) }).then(JSON.parse);
+const COMMENT_PATHS = new Set(['/api/comment', '/api/reply', '/api/pr-comment', '/api/pending/add']);
+const apiPost = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Rico': '1' }, body: JSON.stringify(body) }).then(JSON.parse).then((out) => {
+  if (COMMENT_PATHS.has(path) && state.flow?.on) { const st = curStep(); sendEvent('comment', st ? st.overlay || st.source : ''); } // which layer the comment came from, nothing else
+  return out;
+});
 const isCommit = () => state.pr?.kind === 'commit';
 // GitHub's "Apply suggestion" belongs to pull requests: on a commit a ```suggestion block would be dead text
 const suggestable = (sel) => (isCommit() ? { ok: false, reason: 'Suggestions need a pull request; this is a single commit.' } : canSuggest(sel));
@@ -347,6 +379,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     state.lastSig = JSON.stringify([pr.comments, pr.prComments, pr.pendingReview]);
     etags = {};
     restore();
+    receiptDirty = false;
     state.reanchored = new Map();
     setupSpec(pr);
     chooseBaselines(pr, push ? '' : new URLSearchParams(location.search).get('since') || '');
@@ -396,6 +429,7 @@ function renderHeader() {
   $('#c-add').textContent = p.kind === 'commit' ? 'Comment on commit' : 'Comment';
   $('#legend-where').textContent = p.kind === 'commit' ? 'commit' : 'pull request';
   $('#review-btn').hidden = p.kind === 'commit'; // commit comments are posted one at a time: there is no review to finish
+  $('#agent-signals').hidden = true;
   if (p.kind === 'commit') return renderCommitHeader(p);
   document.title = `${p.title} · Pull Request #${p.number} · ${p.owner}/${p.repo} · Rico`;
   $('#pr-title').textContent = p.title;
@@ -410,6 +444,7 @@ function renderHeader() {
   const ref = (name) => el('span', 'commit-ref', name);
   const n = p.commits;
   meta.append(el('b', null, p.author || 'someone'), ` ${p.merged ? 'merged' : 'wants to merge'} ${n ?? ''}${n == null ? '' : ` commit${n === 1 ? '' : 's'}`} into `, ref(p.baseRef), ' from ', ref(p.headRef));
+  renderSignals(p);
   const comments = (p.issueComments || 0) + (p.reviewComments || 0);
   const tabs = [
     ['Conversation', 'comment-discussion', p.url, comments],
@@ -427,6 +462,17 @@ function renderHeader() {
     nav.append(a);
   }
   $('#totals').innerHTML = `<b>${p.changedFiles}</b> changed file${p.changedFiles === 1 ? '' : 's'} &nbsp;<span class="add">+${p.additions}</span> <span class="del">−${p.deletions}</span>`;
+}
+
+/** What the pull request's own data says about agents: the branch, who opened it, the commit trailers. It lists what it found; it never says "human-written". */
+function renderSignals(p) {
+  const box = $('#agent-signals');
+  box.textContent = '';
+  const { found, link } = agentSignals(p);
+  box.hidden = !found.length;
+  if (!found.length) return;
+  box.append(`Agent signals: ${found.join(', ')}`);
+  if (link) { const a = el('a', null, 'session link'); a.href = link; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(', ', a); }
 }
 
 // A single commit: its message, who made it, and its parent (what the diff is against). Commit comments only.
@@ -1030,6 +1076,7 @@ function paintBlocks() {
     if (state.threads.some((t) => t.pending && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-c');
     if (state.threads.some((t) => t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
   }
+  for (const d of doc.querySelectorAll('details')) d.classList.toggle('has-change', !d.open && !!d.querySelector('.chg')); // a change inside a closed <details> marks its summary
   renderMargin();
 }
 
@@ -1728,6 +1775,14 @@ function drawTicks() {
         box.append(t);
       }
     }
+    if (document.body.classList.contains('hidden-on')) for (const h of v.doc.querySelectorAll('.hidden-block')) { // blocks that render nothing
+      const t = el('button', 'tick hid');
+      t.type = 'button';
+      t.style.top = ((h.getBoundingClientRect().top + scrollY) / total) * 100 + '%';
+      t.title = 'Not shown on the page: an HTML comment';
+      t.addEventListener('click', () => { h.scrollIntoView({ block: 'center' }); flash(h); });
+      box.append(t);
+    }
     for (const q of v.doc.querySelectorAll('.spec-q:not(.todo)')) { // open questions: the places a spec still needs an answer
       const t = el('button', 'tick q');
       t.type = 'button';
@@ -2191,6 +2246,9 @@ function showComposer(sel, suggest = sel.suggest) {
   const pv = previewLines(sel.quote);
   const q = $('#c-quote');
   q.textContent = '';
+  const inv = $('#c-invisible');
+  inv.hidden = !hasInvisible(sel.quote || '');
+  if (!inv.hidden) inv.textContent = `This selection contains characters you cannot see: ${describeInvisible(sel.quote).replace(/\s+/g, ' ').slice(0, 160)}`;
   q.append(pv.head.join('\n'));
   if (pv.omitted) {
     q.append(el('div', 'q-gap', `⋯ ${pv.omitted} more lines ⋯`));
@@ -2437,6 +2495,37 @@ const renderPanelButton = () => {
 $('#summary').addEventListener('input', () => { if (state.pr) save(); renderPanelButton(); });
 for (const r of document.querySelectorAll('input[name="event"]')) r.addEventListener('change', renderPanelButton);
 
+// What this review covered, in the review body: a receipt (verdicts, files viewed, steps never opened) and the open questions with
+// your answers. It is visible markdown, editable here, and on by default while a flow is on; untick it to leave it out.
+function flowSummary() {
+  const f = state.flow;
+  const p = state.pr;
+  if (!f?.on || !p || p.kind === 'commit') return '';
+  const ctx = flowCtx();
+  const qs = openQuestions(ctx);
+  const receipt = buildReceipt(f.steps, f.verdicts, state.viewed, qs, p.allFiles, { head: p.headSha, flowName: state.spec.on ? state.spec.info.name : '', opened: f.opened, reviewable: new Set(p.files.map((x) => x.filename)) });
+  const lines = qs.filter((q) => !q.ref).map((q) => {
+    const th = state.threads.find((t) => t.kind === 'review' && t.path === q.path && overlaps({ s: q.line, e: q.endLine }, t.start, t.end) && t.msgs.some((m) => m.user === state.me));
+    const mine = th?.msgs.find((m) => m.user === state.me);
+    const answer = mine ? (parseQuote(mine.body).rest || mine.body).trim().split('\n')[0].slice(0, 140) : '';
+    const what = q.text.length > 90 ? `${q.text.slice(0, 90)}…` : q.text;
+    return `- ${what} (${baseNameOf(q.path)}:${q.line}): ${answer ? `“${answer}”${th.msgs[0].url ? ` ([thread](${th.msgs[0].url}))` : ''}` : q.state === 'settled' ? 'settled in its thread' : 'not answered'}`;
+  });
+  return [receipt, lines.length ? `**Open questions and my answers**\n${lines.join('\n')}` : ''].filter(Boolean).join('\n\n');
+}
+let receiptDirty = false;
+function fillReceipt() {
+  const box = $('#receipt-box');
+  const text = flowSummary();
+  box.hidden = !text;
+  if (text && !receiptDirty) $('#receipt').value = text;
+}
+$('#receipt').addEventListener('input', () => { receiptDirty = true; });
+const reviewBody = () => {
+  const extra = !$('#receipt-box').hidden && $('#receipt-on').checked ? $('#receipt').value.trim() : '';
+  return [$('#summary').value.trim(), extra].filter(Boolean).join('\n\n');
+};
+
 $('#submit').addEventListener('click', async () => {
   const btn1 = $('#submit');
   const out = $('#result');
@@ -2444,7 +2533,7 @@ $('#submit').addEventListener('click', async () => {
   btn1.disabled = true;
   btn1.textContent = 'Submitting…';
   try {
-    const res = await apiPost('/api/pending/finish', { ...prRef(), event: document.querySelector('input[name="event"]:checked').value, body: $('#summary').value });
+    const res = await apiPost('/api/pending/finish', { ...prRef(), event: document.querySelector('input[name="event"]:checked').value, body: reviewBody() });
     const a = el('a', null, 'Review posted — open on GitHub');
     a.href = res.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
     out.replaceChildren(a);
@@ -2452,6 +2541,7 @@ $('#submit').addEventListener('click', async () => {
     for (const t of [...state.threads, ...state.leftThreads]) t.pending = false;
     state.pendingReview = null;
     $('#summary').value = '';
+    receiptDirty = false;
     save(); refreshAll();
     refreshComments(true);
   } catch (e) {
@@ -2729,7 +2819,7 @@ function flowCtx() {
     for (const v of views.values()) if (v.sinceLines?.sha === state.since.sha && v.sinceLines.lines && v.loaded && !v.file.ref) runsByPath.set(v.file.filename, sinceChanges(v.sinceLines.lines, v.lines).runs);
     since = { kind: 'review', runsByPath };
   }
-  return { pr: p, files, threads: state.threads, me: state.me, since, info: s.on ? s.info : null, md };
+  return { pr: p, allPaths: (p.allFiles || []).filter((f) => f.status !== 'removed').map((f) => f.filename), files, threads: state.threads, me: state.me, since, info: s.on ? s.info : null, md };
 }
 
 function recomputeFlow(force = false) {
@@ -2744,12 +2834,12 @@ function recomputeFlow(force = false) {
   const sig = JSON.stringify([on, next.map((x) => [x.id, x.items?.map((i) => i.state || i.cls || '').join('') || '']), list.map((o) => [o.id, o.on, o.count])]);
   f.overlays = list;
   f.banner = list.find((o) => o.id === 'instructions')?.result.banner || null;
+  document.body.classList.toggle('hidden-on', !!list.find((o) => o.id === 'hidden')?.on);
   if (sig === f.sig && !force) return;
-  const wasOn = f.on;
   f.sig = sig;
   f.on = on;
   f.steps = next;
-  if (!on || wasOn !== on || force || true) reorderCards();
+  reorderCards();
   renderFiles();
   renderSpecBar();
   renderFlowBanner();
@@ -3457,7 +3547,7 @@ const fitPop = () => { if (!pop.hidden) pop.style.maxHeight = Math.max(240, wind
 const setPop = (open) => {
   pop.hidden = !open;
   $('#review-btn').setAttribute('aria-expanded', String(open));
-  if (open) { fitPop(); $('#summary').focus({ preventScroll: true }); }
+  if (open) { fillReceipt(); fitPop(); $('#summary').focus({ preventScroll: true }); }
 };
 window.addEventListener('resize', fitPop);
 window.addEventListener('scroll', fitPop, { passive: true });

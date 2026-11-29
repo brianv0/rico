@@ -191,6 +191,20 @@ try {
     assert.match(await page.locator('#ticks .tick.since').first().getAttribute('title'), /Changed since your review/);
   });
 
+  await step('round two: your threads are steps with what the reply says, and edits near no thread follow, marked as probably not about a comment', async () => {
+    await page.waitForFunction(() => window.__rico.state.flow.steps.filter((s) => s.source === 'roundtwo').length >= 3, null, { timeout: 8000 });
+    const steps = await R(() => window.__rico.state.flow.steps.filter((s) => s.source === 'roundtwo').map((s) => [s.kind, s.label, s.sub, s.hint]));
+    const threads = steps.filter((s) => s[0] === 'thread');
+    assert.equal(threads.length, 3);
+    assert.ok(threads.some((s) => /review-bot\[bot\] replied/.test(s[3]) && /text it was on changed/.test(s[3])), JSON.stringify(threads));
+    for (const s of steps.filter((x) => x[0] === 'section')) assert.match(s[2], /probably not about a comment/);
+    assert.equal(await page.getAttribute('#spec-menu .overlay-opt[data-overlay="roundtwo"]', 'aria-pressed'), 'true');
+    // opening a thread step goes to its text
+    const id = await R(() => window.__rico.state.flow.steps.find((s) => s.kind === 'thread' && s.id.endsWith(':901')).id);
+    await R((i) => document.querySelector(`#files .tree-file.step[data-id="${i}"]`).click(), id);
+    await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/plan.md');
+  });
+
   await step('choosing the whole PR clears the marks; the baseline is in the link', async () => {
     await page.selectOption('#since-sel', '');
     await page.waitForFunction(() => document.querySelectorAll('#cards .since, #cards .sdel, #cards .since-gone').length === 0);

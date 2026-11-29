@@ -1158,7 +1158,7 @@ const NOT_REVIEWED = 'not reviewed';
 export function buildReceipt(steps, verdicts = {}, viewed = new Set(), questions = [], allFiles = [], meta = {}) {
   const own = (steps || []).filter((s) => !s.ref);
   if (!own.length) return '';
-  const name = (s) => (s.sub ? `${s.label} ${s.sub}` : s.label);
+  const name = (s) => (s.sub && s.kind !== 'list' ? `${s.label} (${s.sub})` : s.label); // a list step's `sub` is its count
   const verdict = (s) => VERDICT_TEXT[verdicts[s.id]] || NOT_REVIEWED;
   const head = meta.head ? `head ${String(meta.head).slice(0, 7)}${meta.flowName ? `, ${meta.flowName} flow` : ''}` : meta.flowName ? `${meta.flowName} flow` : '';
   const lines = [`**Reviewed with Rico**${head ? ` (${head})` : ''}`];

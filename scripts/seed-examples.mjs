@@ -3,6 +3,9 @@
 //
 //   node scripts/seed-examples.mjs owner/repo [--only name]... [--dry-run] [--dir path] [--force] [--trailer "text"]
 //
+// An example can have a second round: files in head2/ are committed to <name>/pr after the pull request is opened and after the
+// review in comments.json ([{path, line, body}], posted as the token's user) is posted, so there is "changes since your review".
+//
 // For each example <name> it makes two branches, <name>/base (from main, plus examples/<name>/base) and <name>/pr (from that,
 // plus examples/<name>/head), pushes them, and opens a pull request <name>/pr -> <name>/base with the text in pr.md. An example whose
 // pull request is already open is left alone, so it is safe to run again. An empty repository gets a first commit on main (its README).
@@ -38,13 +41,14 @@ export function filesIn(dir) {
   return out.sort();
 }
 
-/** The examples under `dir`: [{name, title, body, base: [paths], head: [paths]}], optionally only some. */
+/** The examples under `dir`: [{name, title, body, base: [paths], head: [paths], head2: [paths], comments}], optionally only some. */
 export function plan(dir = EXAMPLES, only = []) {
   const names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'pr.md'))).map((e) => e.name).sort();
   for (const o of only) if (!names.includes(o)) throw new Error(`no example "${o}" (have: ${names.join(', ')})`);
   return names.filter((n) => !only.length || only.includes(n)).map((name) => ({
     name, ...parsePr(fs.readFileSync(path.join(dir, name, 'pr.md'), 'utf8')),
-    base: filesIn(path.join(dir, name, 'base')), head: filesIn(path.join(dir, name, 'head')),
+    base: filesIn(path.join(dir, name, 'base')), head: filesIn(path.join(dir, name, 'head')), head2: filesIn(path.join(dir, name, 'head2')),
+    comments: fs.existsSync(path.join(dir, name, 'comments.json')) ? JSON.parse(fs.readFileSync(path.join(dir, name, 'comments.json'), 'utf8')) : [],
   }));
 }
 
@@ -70,7 +74,7 @@ async function main() {
   const a = parseArgs(process.argv.slice(2));
   const examples = plan(EXAMPLES, a.only);
   if (a.dryRun) {
-    for (const e of examples) console.log(`${e.name}: branch ${e.name}/base (+${e.base.length} files from main), ${e.name}/pr (+${e.head.length} files), PR "${e.title}"`);
+    for (const e of examples) console.log(`${e.name}: branch ${e.name}/base (+${e.base.length} files from main), ${e.name}/pr (+${e.head.length} files${e.head2.length ? `, then a review of ${e.comments.length} comment${e.comments.length === 1 ? '' : 's'} and +${e.head2.length} files in a second commit` : ''}), PR "${e.title}"`);
     console.log(`(dry run: nothing was pushed to ${a.owner}/${a.repo})`);
     return;
   }
@@ -119,6 +123,17 @@ async function main() {
     push(`${e.name}/pr`);
     const pr = open[0] || await api('POST', `/repos/${a.owner}/${a.repo}/pulls`, { title: e.title, head: `${e.name}/pr`, base: `${e.name}/base`, body: e.body });
     console.log(`${e.name}: #${pr.number} ${pr.html_url}`);
+    if (e.head2.length && !open.length) { // a second round: a review on the first commit, then a commit that answers it (and does a little more)
+      if (e.comments.length) {
+        const sha = git('rev-parse', 'HEAD');
+        await api('POST', `/repos/${a.owner}/${a.repo}/pulls/${pr.number}/reviews`, { commit_id: sha, event: 'COMMENT', body: 'A first look.', comments: e.comments.map((c) => ({ path: c.path, line: c.line, side: 'RIGHT', body: c.body })) });
+      }
+      put(e.head2, path.join(EXAMPLES, e.name, 'head2'));
+      git('add', '-A');
+      git('commit', '-q', '-m', msg(`Example: ${e.name} (the second round)`));
+      push(`${e.name}/pr`);
+      console.log(`${e.name}: second round pushed`);
+    }
     results.push([e.name, pr.number]);
     git('checkout', '-q', 'main');
   }

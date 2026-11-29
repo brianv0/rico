@@ -1,0 +1,13 @@
+---
+description: Rules for writing docs
+globs: ["docs/**"]
+alwaysApply: false
+---
+
+# Docs rules
+
+- Every page MUST start with a one-line summary.
+- NEVER edit files under `docs/generated/`.
+- Prefer short sections.
+
+Run `npm run lint:docs` before you finish. The style guide is at https://example.com/style.

@@ -1,7 +1,7 @@
 // Overlays: layers of review steps that sit on top of a base flow (Spec Kit, OpenSpec, Superpowers or the plain file list).
 // Each overlay is a pure function of what the page knows, so it runs in the browser and in the tests:
 //   run(ctx) -> {groups: [{key, title, placement, steps}], count, defaultOn, ...}
-//   ctx = {files: [{path, ref, lines, base, added}], threads, me, since, info, md}
+//   ctx = {allPaths (every changed path, markdown or not), files: [{path, ref, lines, base, added}], threads, me, since, info, md}
 //     files:   the changed files and the unchanged references, with their text (`lines`, null while not loaded), the text at the
 //              base commit when known, and the new-side lines the PR adds or changes (`added`, a Set; null = every line)
 //     threads: the review threads ({id, path, start, end, msgs: [{user}], info: {resolved}})
@@ -15,6 +15,7 @@ import { unrequested } from './anchor.js';
 
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 const overlaps = (a1, a2, b1, b2) => a1 <= b2 && b1 <= a2;
+const allPaths = (ctx) => ctx.allPaths || ctx.files.filter((f) => !f.ref).map((f) => f.path);
 const loaded = (ctx) => ctx.files.filter((f) => !f.ref && f.lines?.length);
 
 // ---------- M5: not shown on the page ----------
@@ -22,14 +23,14 @@ function notShown(ctx) {
   const items = [];
   for (const f of loaded(ctx)) for (const h of hiddenConstructs(f.lines, { changed: f.added || null, md: ctx.md })) items.push({ ...h, path: f.path, title: HIDDEN_KINDS[h.kind] || h.kind });
   const sum = summarizeHidden(items);
-  const touched = ctx.files.some((f) => !f.ref && instructionKind(f.path, ctx.files.map((x) => x.path)));
+  const touched = ctx.files.some((f) => !f.ref && instructionKind(f.path, allPaths(ctx)));
   const groups = items.length ? [{ key: 'hidden', title: 'Not shown on the page', placement: 'first', steps: [listStep({ source: 'hidden', key: 'hidden', label: 'Not shown on the page', sub: String(items.length), items, hint: 'Text this page does not render, that you would not see on GitHub’s rendered view either: comments, hidden HTML, invisible characters. Unknown ones are open; known tool directives are folded.', exit: 'none' })] }] : [];
   return { groups, count: items.length, unknown: sum.unknown, defaultOn: sum.unknown > 0 || (touched && items.length > 0) };
 }
 
 // ---------- M6: agent instructions ----------
 function instructions(ctx) {
-  const all = ctx.files.filter((f) => !f.ref).map((f) => f.path);
+  const all = allPaths(ctx);
   const groups = [];
   let count = 0;
   for (const f of ctx.files) {
@@ -39,7 +40,7 @@ function instructions(ctx) {
     const hints = (INSTRUCTION_HINTS[kind] || []).map((h) => h.q);
     const steps = [];
     for (const c of instructionChanges({ path: f.path, base: f.base ?? null, head: f.lines, allPaths: all })) {
-      steps.push(sectionStep({ source: 'instructions', path: f.path, range: { from: c.line, to: c.items?.at(-1)?.line || c.line }, id: `instructions:${f.path}#${c.kind}`, label: c.title, sub: baseName(f.path), hint: [c.rule, ...hints].join(' · '), change: c }));
+      steps.push(sectionStep({ source: 'instructions', path: f.path, range: { from: c.line, to: c.items?.at(-1)?.line || c.line }, id: `instructions:${f.path}#${c.kind}`, label: c.title, sub: baseName(f.path), hint: `${c.rule}.${hints.length ? ` Questions to ask (hints after vendor guidance): ${hints.join(' ')}` : ''}`, change: c }));
     }
     if (steps.length) { groups.push({ key: `instructions:${f.path}`, title: `Agent instructions · ${baseName(f.path)}`, placement: { beside: f.path }, steps }); count += steps.length; }
   }
