@@ -1586,7 +1586,7 @@ function barRuns(root, selector, kindOf) {
     const del = e.classList.contains('rm');
     if (del ? e.parentElement.closest('.rm') : e.closest('.rm')) continue; // only the outermost removed element gets a bar
     const r = e.getBoundingClientRect();
-    if (!r.height) continue; // collapsed (a closed <details>) or hidden
+    if (!r.height || e.classList.contains('hidden-block')) continue; // collapsed (a closed <details>), hidden, or the dashed marker (it is its own bar)
     const cs = getComputedStyle(e);
     const bottom = r.bottom - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
     const kind = kindOf(e);
