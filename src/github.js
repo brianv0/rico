@@ -816,16 +816,20 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       if (method === 'GET' && p === '/api/me') return j(200, await apiMe());
       if (method === 'GET' && p === '/api/suggest') return j(200, await apiSuggest(url.searchParams));
       if (method === 'GET' && p === '/api/pr') return j(200, await apiPr(url.searchParams));
+      // A file or image at a full commit sha never changes: the browser may keep it for good, so a reload or a second visit
+      // asks for nothing. Kept in that browser only (private), and only for the session that fetched it (Vary: Cookie).
+      const pinned = /^[0-9a-f]{40}$/i.test(url.searchParams.get('ref') || '');
+      const FOREVER = 'private, max-age=31536000, immutable';
       if (method === 'GET' && p === '/api/raw') {
         const { type, data } = await apiRaw(url.searchParams);
-        return new Response(data, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=300', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff' } });
+        return new Response(data, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': pinned ? FOREVER : 'private, max-age=300', Vary: 'Cookie', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff' } });
       }
       if (method === 'GET' && p === '/api/icon') { // a D2 icon, fetched for the sandboxed diagram (see src/icon.js)
         const { type, data } = await fetchIcon(url.searchParams.get('u'));
         return new Response(data, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff' } });
       }
       if (method === 'GET' && p === '/api/dir') return j(200, await apiDir(url.searchParams));
-      if (method === 'GET' && p === '/api/file') return new Response(await apiFile(url.searchParams), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+      if (method === 'GET' && p === '/api/file') return new Response(await apiFile(url.searchParams), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...(pinned ? { 'Cache-Control': FOREVER, Vary: 'Cookie' } : { 'Cache-Control': 'no-store' }) } });
       if (method === 'POST' && p === '/api/review') return j(200, await apiReview(await readBody()));
       if (method === 'POST' && p === '/api/reply') return j(200, await apiReply(await readBody()));
       if (method === 'GET' && p === '/api/comments') return j(200, await apiRefresh(url.searchParams));

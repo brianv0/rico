@@ -49,3 +49,16 @@ test('/api/pr: a pull request that is missing is still reported as that', async 
   assert.equal(res.status, 404);
   assert.match((await res.json()).error, /Not Found/);
 });
+
+test('/api/file: a file at a full commit sha may be kept by the browser for good; at a short sha it is not cached', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response('# hi');
+  try {
+    const gh = createGithub({ getToken: () => 't' });
+    const at = (ref) => gh.route('GET', new URL(`https://x/api/file?owner=o&repo=r&path=a.md&ref=${ref}`), async () => ({}));
+    const full = await at('a'.repeat(40));
+    assert.equal(full.headers.get('Cache-Control'), 'private, max-age=31536000, immutable');
+    assert.equal(full.headers.get('Vary'), 'Cookie', 'another session in the same browser does not get it');
+    assert.equal((await at('abc1234')).headers.get('Cache-Control'), 'no-store', 'a short sha could come to name another commit');
+  } finally { globalThis.fetch = real; }
+});

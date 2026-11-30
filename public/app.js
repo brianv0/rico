@@ -212,8 +212,8 @@ function status(msg, err = false) {
   needSignin = false;
 }
 
-async function api(path, opts) {
-  const res = await fetch(path, opts);
+async function api(path, opts, pending) { // pending: a request for `path` that is already on its way (see early.js)
+  const res = await (pending || fetch(path, opts));
   const text = await res.text();
   if (!res.ok) {
     let m = text;
@@ -320,7 +320,11 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
   if (!parsed) return status('That does not look like a GitHub PR, commit or branch link (try https://github.com/owner/repo/pull/123, owner/repo#123, https://github.com/owner/repo/commit/abc1234 or https://github.com/owner/repo/tree/my-branch).', true);
   status(commit ? 'Loading commit…' : branch ? `Loading the latest commit on ${branch.branch}…` : 'Loading PR…');
   try {
-    const pr = await api('/api/pr?ref=' + encodeURIComponent(ref)).then(JSON.parse);
+    const url = '/api/pr?ref=' + encodeURIComponent(ref);
+    const early = window.__ricoEarly; // the page's own PR, asked for by early.js while this script was still loading
+    window.__ricoEarly = null;
+    window.__ricoBooted = true;
+    const pr = await api(url, undefined, early?.url === url ? early.res : null).then(JSON.parse);
     if (pr.kind === 'commit' && !pr.branch && isBranchName(wantBranch)) pr.branch = wantBranch; // a pinned commit, still following its branch
     state.pr = pr;
     if (pr.kind !== 'commit') rememberPr(pr);
