@@ -153,6 +153,31 @@ try {
     assert.equal(await R(() => localStorage.getItem('rico:flow:hidden')), 'off');
   });
 
+  await step('a heading link: clicking the permalink icon scrolls there and puts #heading in the address bar', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9?file=docs/notes.md`);
+    await page.waitForSelector('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"]');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"]').hover();
+    await page.click('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"] .anchor');
+    await page.waitForFunction(() => location.hash === '#open-questions');
+    assert.match(page.url(), /\/9\/[0-9a-f]+\?file=docs%2Fnotes\.md#open-questions$/);
+    const r = await R(() => ({ top: document.querySelector('#cards h2[data-slug="open-questions"]').getBoundingClientRect().top - document.querySelector('.toolbar-in').getBoundingClientRect().bottom, vh: innerHeight }));
+    assert.ok(r.top >= -1 && r.top < r.vh, `the heading is in view, below the toolbar (${r.top}px)`); // a short page cannot scroll it to the top
+  });
+
+  await step('opening a link with #heading scrolls to it, in the named file or whichever file has it; an unknown one is dropped', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9?file=docs/notes.md#open-questions`);
+    await page.waitForFunction(() => window.__rico.state.slug === 'open-questions' && window.__rico.state.slugFile === 'docs/notes.md', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => location.hash), '#open-questions');
+    // no file in the link: the file that has the heading is found and opened
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9#docs-rules`);
+    await page.waitForFunction(() => window.__rico.state.slugFile === '.cursor/rules/docs.mdc', null, { timeout: 10000 });
+    assert.match(page.url(), /\?file=\.cursor%2Frules%2Fdocs\.mdc#docs-rules$/);
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9#no-such-heading`);
+    await page.waitForFunction(() => window.__rico.state.pr && window.__rico.state.slug === '', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => location.hash), '');
+  });
+
   assert.deepEqual(errors, [], 'page errors: ' + errors.join(' | '));
   console.log('ok   no page errors');
 } catch (e) {

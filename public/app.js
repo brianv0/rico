@@ -220,6 +220,8 @@ const state = {
   since: null, // the baseline commit the page marks changes against: {sha, kind, label} | null
   baselines: [], // the baselines on offer
   reanchored: new Map(), // `${thread id}@${head}` -> where its text is now (see anchor.js)
+  slug: '', // the heading the address bar points at (#heading), '' for none
+  slugFile: null, // the file it is in; null until it is found
 };
 const views = new Map(); // path -> file view {file, card, doc, margin, lines, diff, ...}
 let cur = null; // the active view
@@ -347,13 +349,17 @@ function syncUrl(filename, push = false) {
   // a commit opened from a branch keeps the branch in its link, so it can follow the branch later (see refreshComments)
   const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}) });
   const q = params.size ? '?' + params : '';
-  const url = (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number }, p.headSha)) + q;
+  const hash = state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : ''; // a link to a heading belongs to its file
+  const url = (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number }, p.headSha)) + q + hash;
   if (location.pathname + location.search + location.hash === url) return;
   if (push && !samePr(hereAt(), p)) history.pushState(null, '', url);
   else history.replaceState(null, '', url);
 }
 
+let bootSlug = ''; // a #heading in the link the page was opened with: loadPr scrolls to it once the files are in
 async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = '') {
+  const wantSlug = bootSlug;
+  bootSlug = '';
   const commit = parseCommitRef(ref);
   const branch = !commit && parseBranchRef(ref);
   const parsed = commit || branch || parsePrRef(ref);
@@ -376,6 +382,8 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     restore();
     receiptDirty = false;
     state.reanchored = new Map();
+    state.slug = wantSlug;
+    state.slugFile = null;
     setupSpec(pr);
     chooseBaselines(pr, push ? '' : new URLSearchParams(location.search).get('since') || '');
     renderHeader();
@@ -399,6 +407,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     await Promise.all(eager.map((f) => loadView(views.get(f.filename)).catch((e) => status(e.message, true))));
     // Do NOT force the first file active again here: the user may have opened another file while these loads ran.
     if (wantFile && cur === views.get(first.filename)) scrollToCard(first.filename);
+    if (wantSlug && !(await goToSlug(wantSlug, wantFile))) { state.slug = ''; syncUrl(cur?.file.filename || '', false); } // not in any file: the link names nothing
     renderFiles();
     renderSpecBar();
     scheduleFlow();
@@ -1799,6 +1808,38 @@ function activateAt(block) {
   it.card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   setTimeout(() => it.card.classList.remove('active'), 1800);
 }
+/** Scroll a heading to just below the sticky toolbar and its card's sticky file header (a plain scrollIntoView would leave it behind them). */
+function scrollToHeading(h) {
+  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')) || 49;
+  const head = h.closest('.file-card')?.querySelector('.file-header')?.offsetHeight || 44;
+  window.scrollTo({ top: Math.max(0, h.getBoundingClientRect().top + scrollY - bar - head - 12) });
+}
+/** Make the address bar a link to this heading (what GitHub's permalink icon does). */
+function setHeadingLink(path, slug) {
+  state.slug = slug;
+  state.slugFile = path;
+  syncUrl(path);
+}
+/** Open the file that has this heading and scroll to it. `prefer` is the file the link names. -> whether it was found */
+async function goToSlug(slug, prefer) {
+  if (!slug || !state.pr) return false;
+  const sel = `[data-slug="${CSS.escape(slug)}"]`;
+  const order = [prefer, ...orderedFiles().map((f) => f.filename)].map((p) => views.get(p)).filter(Boolean);
+  for (const v of new Set(order)) {
+    if (!v.loaded) { try { await loadView(v); } catch { continue; } }
+    const h = v.doc.querySelector(sel);
+    if (!h) continue;
+    await openFile(v.file.filename);
+    scrollToHeading(h);
+    flash(h);
+    setHeadingLink(v.file.filename, slug);
+    return true;
+  }
+  return false;
+}
+const slugInHash = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
+window.addEventListener('hashchange', () => { const s = slugInHash(); if (s && state.pr && !s.includes('=')) goToSlug(s, state.file?.filename); }); // a heading link pasted into the address bar
+
 $('#cards').addEventListener('click', (e) => {
   const v = viewOfNode(e.target);
   const cell = e.target.closest && e.target.closest('.d-num');
@@ -1808,7 +1849,8 @@ $('#cards').addEventListener('click', (e) => {
     e.preventDefault();
     let slug = '';
     try { slug = decodeURIComponent(link.getAttribute('href').slice(1)); } catch { return; } // a malformed escape goes nowhere
-    v.doc.querySelector(`[data-slug="${CSS.escape(slug)}"]`)?.scrollIntoView({ block: 'start' });
+    const h = v.doc.querySelector(`[data-slug="${CSS.escape(slug)}"]`);
+    if (h) { scrollToHeading(h); flash(h); setHeadingLink(v.file.filename, slug); } // and the address bar becomes a link to it
     return;
   }
   if (!v || v.mode !== 'rendered') return;
@@ -3636,6 +3678,7 @@ window.addEventListener('popstate', () => {
 });
 const h = new URLSearchParams(location.hash.slice(1));
 const here = hereAt();
+if (here && !h.has('pr') && !h.has('f')) bootSlug = slugInHash(); // /…/6/abc1234?file=docs/plan.md#out-of-scope
 if (here) {
   const ref = here.number ? `${here.owner}/${here.repo}#${here.number}` : here.branch ? `https://github.com/${here.owner}/${here.repo}/tree/${here.branch}` : `${here.owner}/${here.repo}@${here.sha}`;
   $('#pr').value = here.instance === 'github.com' ? ref : '';
