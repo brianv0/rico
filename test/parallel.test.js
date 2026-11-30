@@ -62,3 +62,13 @@ test('/api/file: a file at a full commit sha may be kept by the browser for good
     assert.equal((await at('abc1234')).headers.get('Cache-Control'), 'no-store', 'a short sha could come to name another commit');
   } finally { globalThis.fetch = real; }
 });
+
+test('index.html preloads every module the app imports, so none waits for app.js to name it', async () => {
+  const fs = await import('node:fs');
+  const dir = new URL('../public/', import.meta.url);
+  const html = fs.readFileSync(new URL('index.html', dir), 'utf8');
+  const preloaded = new Set([...html.matchAll(/rel="modulepreload" href="\/([\w-]+\.js)"/g)].map((m) => m[1]));
+  const need = new Set(['app.js']);
+  for (const f of need) for (const m of fs.readFileSync(new URL(f, dir), 'utf8').matchAll(/^import [^;]*? from '\.\/([\w-]+\.js)';/gms)) need.add(m[1]);
+  assert.deepEqual([...need].filter((f) => !preloaded.has(f)), []);
+});
