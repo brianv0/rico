@@ -199,6 +199,9 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 - **Agent signals.** The header lists what the PR's own data says: a branch like `claude/…`, a bot author, commits with
   `Co-Authored-By`/`Assisted-by`/`Generated-by` trailers from an AI tool, and a `*-Session` link if a trailer holds a URL. It lists what
   it found and never says a PR is “human-written”.
+- **Heading links.** Clicking a heading's permalink icon (or a `#heading` link in the text) scrolls there and puts `#heading` in the address bar,
+  so the link can be shared: opening `…/6/abc1234?file=docs/plan.md#out-of-scope` lands on that heading, below the sticky bars (a link without
+  `?file=` finds the first file that has it; one that matches nothing is dropped).
 - **Front matter** (`---` at the top of a skill, a rule, a template) renders as a table of keys and values, not a divider and a paragraph.
 - **Ids.** OpenSpec's `- [ ] 2.3` in `tasks.md` defines `Task 2.3`, and `### Requirement: <name>` defines that requirement (linked
   where the full phrase appears).
