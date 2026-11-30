@@ -2735,7 +2735,7 @@ const overlayPrefs = () => {
   for (const ov of OVERLAYS) { try { const v = localStorage.getItem(`rico:flow:${ov.id}`); if (v === 'on' || v === 'off') o[ov.id] = v; } catch { /* ignore */ } }
   return o;
 };
-const setOverlayPref = (id, v) => { try { localStorage.setItem(`rico:flow:${id}`, v); } catch { /* ignore */ } };
+const setOverlayPref = (id, v) => { try { if (v === 'auto') localStorage.removeItem(`rico:flow:${id}`); else localStorage.setItem(`rico:flow:${id}`, v); } catch { /* ignore */ } };
 
 const flowKey = () => `${prKey()}:flow:${state.pr.headSha}`;
 function loadFlowMarks() {
@@ -2910,6 +2910,7 @@ function renderSteps(nav) {
   const filter = $('#tree-filter').value.trim().toLowerCase();
   const cs = curStep();
   let unit = null;
+  let filePath = null; // the file step just above: a stretch or thread of that file is drawn nested under it, otherwise flush
   let last = ''; // the heading shown for the step before: the same heading on the next group is not said twice
   const alone = (st) => st.kind === 'list' && f.steps.filter((x) => x.unit === st.unit).length === 1; // a layer of one list needs no heading: the step says it
   f.steps.forEach((st, i) => {
@@ -2921,7 +2922,8 @@ function renderSteps(nav) {
       last = heading;
     }
     const v = st.path ? views.get(st.path) : null;
-    const row = el('button', `tree-file step ${st.kind}` + (st.ref ? ' ref' : ''));
+    if (st.kind === 'file') filePath = st.path; else if (st.path !== filePath) filePath = null;
+    const row = el('button', `tree-file step k-${st.kind}` + (st.ref ? ' ref' : '') + (st.kind !== 'file' && filePath && st.path === filePath ? ' nested' : ''));
     row.type = 'button';
     if (st.path) row.dataset.path = st.path;
     row.dataset.id = st.id;
@@ -2989,15 +2991,22 @@ function renderSpecBar() {
     b.type = 'button';
     if (title) b.title = title;
     b.setAttribute('aria-pressed', String(!!pressed));
-    b.addEventListener('click', () => { setSpecPref(value); menu.open = false; reloadPr(); });
+    b.addEventListener('click', () => {
+      setSpecPref(value);
+      if (value === 'off') for (const o of OVERLAYS) setOverlayPref(o.id, 'off'); // "Off" means off: the layers too, not only the framework
+      else if (s.pref === 'off') for (const o of OVERLAYS) setOverlayPref(o.id, 'auto'); // and coming back from Off is back to each layer's default
+      menu.open = false;
+      reloadPr();
+    });
     return b;
   };
   if (!s.on && s.detected) pop.append(opt(`Use the ${s.detected.name} review flow`, s.detected.id, false, 'Read the artifacts as a sequence: spec, plan, tasks'));
   pop.append(el('div', 'menu-head', 'Review flow'), opt('Auto-detect', 'auto', s.pref === 'auto'), opt('Spec Kit', 'speckit', s.pref === 'speckit'), opt('OpenSpec', 'openspec', s.pref === 'openspec'), opt('Superpowers', 'superpowers', s.pref === 'superpowers'), opt('Off: plain file list', 'off', s.pref === 'off'));
   pop.append(el('div', 'menu-head', 'Also show'));
   for (const o of f.overlays) {
-    const b = el('button', 'menu-item overlay-opt', `${o.name}${o.count ? ` · ${o.count}` : ''}`);
+    const b = el('button', 'menu-item overlay-opt', `${o.name} · ${o.count || o.empty}`);
     b.type = 'button';
+    b.disabled = !o.count; // nothing to show here: listed, so you know the check exists, but not a choice
     b.dataset.overlay = o.id;
     b.title = o.blurb;
     b.setAttribute('aria-pressed', String(o.on));
@@ -3078,7 +3087,7 @@ function verdictButtons(st) {
     b.dataset.verdict = value || 'none';
     b.setAttribute('aria-pressed', String(!!value && cur === value)); // no verdict yet: nothing looks chosen
     b.addEventListener('click', () => {
-      if (value) f.verdicts[st.id] = value; else delete f.verdicts[st.id];
+      if (value && f.verdicts[st.id] !== value) f.verdicts[st.id] = value; else delete f.verdicts[st.id]; // pressing the chosen verdict again takes it back
       saveFlowMarks();
       renderFiles();
       renderSpecBar();

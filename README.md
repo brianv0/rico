@@ -154,7 +154,8 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 
 - **Layers on top of a flow.** A flow can be *composed*: the base flow (one of the three above, or just the changed files) plus any
   number of **layers** that add steps. The *Review flow* pill lists them under *Also show* with a count, each switched on or off on its
-  own (remembered in this browser). Each layer says which rule produced what it shows, none calls a model or stores anything on the
+  own (remembered in this browser). A layer with nothing to show on this PR is listed greyed out with the reason (*none here*,
+  *no earlier review of yours*); *Off: plain file list* switches the layers off too. Each layer says which rule produced what it shows, none calls a model or stores anything on the
   server, and the plain file list is always one click away (*All files*). A layer that arrives late (a text loads, a thread is
   posted) never moves you: new steps that would land before your step go right after it. Fixtures for each are in
   [`examples/`](examples/README.md): `hidden-content`, `agent-instructions`, `round-two`.
@@ -176,7 +177,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     reviewers*, *Review focus* and *Assumptions*, KEP `<<[UNRESOLVED]>>` blocks and unanswered *Clarifications* entries. One list step,
     *Open questions · N*: **open** until a thread of yours (or a reply) is on its lines, **answered**, **settled** when the thread is
     resolved. *Next* says how many are still unanswered and a second press moves on. On by default with a framework flow.
-  - **Round two.** When you have reviewed before and the head moved: your threads as steps (the reply, and whether the text they were on
+  - **Since your review.** When you have reviewed before and the head moved: your threads as steps (the reply, and whether the text they were on
     changed), then the stretches that changed since your review **near no thread of yours** (within about 3 lines), each labelled added,
     edited or removed text and “probably not about a comment”. A proximity heuristic, said so on the step.
 - **Verdicts and a receipt.** Each step's footer has *Looks right*, *Needs changes* and *Not reviewed* (kept per PR and head commit,
@@ -298,7 +299,7 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 - Review flows read markdown only: non-markdown artifacts (Spec Kit's `contracts/*.yaml`) stay in the file tree and open on GitHub.
   Presets and custom schemas can move artifacts; use the pill to force a workflow or switch the mode off. BMAD, GSD, Kiro and others are not recognised yet.
 - The layers are heuristics and say which rule produced each row; each can be switched off. *Open questions* are found by heading and
-  list shape, *Round two* by proximity to a thread, *Agent instructions* by imperative words. A line that was merely moved shows as
+  list shape, *Since your review* by proximity to a thread, *Agent instructions* by imperative words. A line that was merely moved shows as
   added. Layers read the markdown files only (non-markdown instruction files are named, not read), and they need the text of every
   changed markdown file, which loads in the background once a flow is on (up to 30 files).
 - Re-anchoring needs the comment's commit from GitHub and the old file to still exist (a force-push can remove it); the fuzzy step
