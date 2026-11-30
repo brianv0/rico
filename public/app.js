@@ -2529,7 +2529,8 @@ function renderPanel() {
 }
 const renderPanelButton = () => {
   const ev = document.querySelector('input[name="event"]:checked')?.value;
-  const receipt = !$('#receipt-box').hidden && $('#receipt-on').checked && !!$('#receipt').value.trim(); // a receipt on its own is a review body
+  const rtext = $('#receipt').value.trim();
+  const receipt = !$('#receipt-box').hidden && $('#receipt-on').checked && !!rtext && rtext !== postedReceipt; // a receipt on its own is a review body, once: the one just posted is not sent again
   $('#submit').disabled = ev === 'COMMENT' && !pendingItems().length && !$('#summary').value.trim() && !receipt;
 };
 $('#summary').addEventListener('input', () => { if (state.pr) save(); renderPanelButton(); });
@@ -2554,6 +2555,7 @@ function flowSummary() {
   return [receipt, lines.length ? `**Open questions and my answers**\n${lines.join('\n')}` : ''].filter(Boolean).join('\n\n');
 }
 let receiptDirty = false;
+let postedReceipt = ''; // the receipt text of the review just posted: it alone does not enable Submit a second time
 function fillReceipt() {
   const box = $('#receipt-box');
   const text = flowSummary();
@@ -2577,9 +2579,13 @@ $('#submit').addEventListener('click', async () => {
   btn1.textContent = 'Submitting…';
   try {
     const res = await apiPost('/api/pending/finish', { ...prRef(), event: document.querySelector('input[name="event"]:checked').value, body: reviewBody() });
-    const a = el('a', null, 'Review posted — open on GitHub');
+    postedReceipt = !$('#receipt-box').hidden && $('#receipt-on').checked ? $('#receipt').value.trim() : '';
+    const a = el('a', null, 'open on GitHub');
     a.href = res.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    out.replaceChildren(a);
+    const done = el('span', 'posted', '✓ Review posted · ');
+    done.setAttribute('role', 'status');
+    done.append(a);
+    out.replaceChildren(done); // said plainly, and Submit goes quiet, so it is not sent twice
     for (const { m } of pendingItems()) m.pending = false;
     for (const t of [...state.threads, ...state.leftThreads]) t.pending = false;
     state.pendingReview = null;

@@ -141,6 +141,9 @@ try {
     await page.click('input[name="event"][value="COMMENT"]');
     await page.click('#submit');
     await page.waitForSelector('#result a');
+    assert.match(await page.textContent('#result'), /✓ Review posted/);
+    assert.equal(await page.isDisabled('#submit'), true); // the same receipt is not sent twice by a second press
+    assert.equal(fake.posted.filter((p) => p.pr === 9).length, 1);
     const sent = fake.posted.filter((p) => p.pr === 9).at(-1);
     assert.ok(sent.body.startsWith('Two things to settle.\n\n**Reviewed with Rico**'), sent.body);
     assert.ok(sent.body.includes('“Yes, async.”'));
