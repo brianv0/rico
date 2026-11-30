@@ -209,7 +209,10 @@ textarea { resize: vertical; padding: 8px 12px; }
 
 /* GitHub-flavoured markdown details */
 .markdown-alert-title .octicon { margin-right: 8px; }
-.markdown-body .anchor { cursor: pointer; float: none; display: inline-block; margin-left: 8px; padding: 0; } /* after the heading text, clear of the change bars in the left gutter */
+.markdown-body .anchor { cursor: pointer; }
+/* after the heading text, clear of the change bars in the left gutter. The longer selector matters: a forced light/dark theme appends
+   github-markdown-css as a <style> after this file, and its `.markdown-body .anchor` (float: left) would win a tie. */
+.markdown-body :is(h1, h2, h3, h4, h5, h6) > .anchor { float: none; display: inline-block; margin-left: 8px; padding: 0; }
 .markdown-body details > summary { cursor: pointer; }
 
 /* review threads (margin) in GitHub's comment style */

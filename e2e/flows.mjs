@@ -77,6 +77,21 @@ try {
     assert.ok(r.last && r.aLeft >= r.body, JSON.stringify(r));
   });
 
+  await step('...and still does when the theme is forced (the vendor sheet is then appended after Rico\'s own)', async () => {
+    await page.evaluate(() => localStorage.setItem('rico:theme', 'dark'));
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById('gmd-forced') && document.querySelector('#cards .file-card[data-path$="docs.mdc"] h1 .anchor'), null, { timeout: 10000 });
+    const r = await R(() => {
+      const h = document.querySelector('#cards .file-card[data-path$="docs.mdc"] h1');
+      const a = h.querySelector('.anchor').getBoundingClientRect();
+      return { aLeft: a.left, body: h.closest('.markdown-body').getBoundingClientRect().left, float: getComputedStyle(h.querySelector('.anchor')).float };
+    });
+    assert.ok(r.aLeft >= r.body && r.float === 'none', JSON.stringify(r));
+    await page.evaluate(() => localStorage.removeItem('rico:theme'));
+    await page.reload();
+    await page.waitForFunction(() => window.__rico.state.flow?.on, null, { timeout: 10000 });
+  });
+
   await step('agent signals: the branch and the commit trailers are listed, with the session link', async () => {
     const t = await page.textContent('#agent-signals');
     assert.match(t, /Agent signals: branch claude\/agent-rules, 1 of 1 commits co-authored by an AI tool, session link/);
