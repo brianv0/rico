@@ -1550,7 +1550,6 @@ function renderMargin() {
 
 // Change bars: one fixed gutter column at the document's left edge, whatever the nesting, so they read as a clean
 // line of marks like GitHub's rich diff. Each bar spans the element's text (not its heading padding or underline).
-const COALESCE_GAP = 8; // px: tighter than a paragraph break (16px), looser than list items or table rows
 function layoutBars(root) {
   let layer = root.querySelector(':scope > .rico-bars');
   if (!layer) {
@@ -1561,12 +1560,12 @@ function layoutBars(root) {
   const base = root.getBoundingClientRect().top;
   // two columns: the PR's own diff at the document's edge, and, beside the text, what changed since the baseline (amber; dashed
   // red where text was removed), so "changed in this PR" and "changed since I looked" can be told apart down the whole page
-  const kindOf = (e) => (e.classList.contains('rm') ? 'del' : e.classList.contains('chg') ? 'chg' : e.classList.contains('ctx') ? 'ctx' : 'out');
-  const sinceKind = (e) => (e.classList.contains('since-gone') ? 'sgone' : 'since');
+  const kindOf = (e) => (e.classList.contains('since-gone') ? undefined : e.classList.contains('rm') ? 'del' : e.classList.contains('chg') ? 'chg' : e.classList.contains('ctx') ? 'ctx' : e.classList.contains('out') ? 'out' : null);
+  const sinceKind = (e) => (e.classList.contains('since-gone') ? 'sgone' : e.classList.contains('since') ? 'since' : null);
   const what = state.since ? ({ review: 'your review', visit: 'your last visit' }[state.since.kind] || state.since.sha.slice(0, 7)) : '';
   const bars = [
-    ...barRuns(root, '[data-l].chg, [data-l].ctx, [data-l].out, .rm', kindOf),
-    ...(state.since ? barRuns(root, '[data-l].since, .since-gone', sinceKind) : []),
+    ...barRuns(root, kindOf),
+    ...(state.since ? barRuns(root, sinceKind) : []),
   ].map((x) => {
     const bar = document.createElement('i');
     bar.className = x.kind;
@@ -1579,26 +1578,33 @@ function layoutBars(root) {
   layer.replaceChildren(...bars);
 }
 
-/** Group the elements matching `selector` into bars: tight neighbours of one kind share a bar. -> [{kind, top, bottom}] (viewport px) */
-function barRuns(root, selector, kindOf) {
+/** Group the document's blocks into bars, in reading order, so a bar is one change to one section:
+ * - a block of another kind in between ends the bar (even where it draws nothing, like a closed <details>), however close;
+ * - a heading ends the bar unless it is a subsection of the heading a change opened with: an added "## A" takes in its text,
+ *   diagrams and "### A.1", and stops at the next "##"; a bar opened by plain text stops at any heading;
+ * - unchanged and context bars have no extent to show, so they follow the page's outline: every heading starts one (a new file is
+ *   all context, so it reads as its sections, not one long bar).
+ * Spacing does not matter: a diagram or a paragraph break inside one changed section does not split its bar.
+ * `kindOf(e)` names a block's bar, null for a block that has none (it ends the run), or undefined for one this column ignores. -> [{kind, top, bottom}] (viewport px) */
+const OUTLINE = new Set(['out', 'ctx']);
+function barRuns(root, kindOf) {
   const runs = [];
-  for (const e of root.querySelectorAll(selector)) {
+  let open = null; // the run the next block may join
+  for (const e of root.querySelectorAll('[data-l], .rm, .since-gone')) {
     const del = e.classList.contains('rm');
-    if (del ? e.parentElement.closest('.rm') : e.closest('.rm')) continue; // only the outermost removed element gets a bar
+    if (del ? e.parentElement.closest('.rm') : e.closest('.rm')) continue; // only the outermost removed element is a block here
+    if (!del && e.matches('[data-l]') && e.querySelector('[data-l]')) continue; // containers: their leaf blocks speak for them
+    const kind = kindOf(e);
+    if (kind === undefined) continue;
+    if (!kind) { open = null; continue; }
+    if (open && open.kind !== kind) open = null; // another kind in between ends the run, even where it draws nothing
     const r = e.getBoundingClientRect();
     if (!r.height || e.classList.contains('hidden-block')) continue; // collapsed (a closed <details>), hidden, or the dashed marker (it is its own bar)
     const cs = getComputedStyle(e);
     const bottom = r.bottom - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
-    const kind = kindOf(e);
-    const heading = !del && /^H[1-6]$/.test(e.tagName);
-    // Neighbouring blocks of the same kind share one bar when they sit tight together (list items, table rows);
-    // paragraph breaks and headings always start a new bar.
-    const last = runs[runs.length - 1];
-    // a run of removed blocks with nothing kept between them is one deletion, so it is one bar whatever the gap
-    if (last && !heading && !last.heading && last.kind === kind && (del || r.top - last.rawBottom <= COALESCE_GAP)) {
-      last.bottom = Math.max(last.bottom, bottom);
-      last.rawBottom = Math.max(last.rawBottom, r.bottom);
-    } else runs.push({ kind, heading, top: r.top, bottom, rawBottom: r.bottom });
+    const level = !del && /^H[1-6]$/.test(e.tagName) ? +e.tagName[1] : 0; // 0: not a heading
+    if (open && (!level || (level > open.level && !OUTLINE.has(kind)))) open.bottom = Math.max(open.bottom, bottom);
+    else runs.push(open = { kind, level: level || 7, top: r.top, bottom }); // 7: opened by text, so any heading ends it
   }
   return runs;
 }
