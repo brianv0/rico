@@ -46,7 +46,7 @@ try {
   });
 
   await step('the list step opens a panel: unknown constructs are listed, the invisible character is spelled out', async () => {
-    await page.click('#files .tree-file.step.list');
+    await page.click('#files .tree-file.step.k-list');
     await page.waitForSelector('#flow-panel:not([hidden]) .fp-row');
     const rows = await R(() => [...document.querySelectorAll('#flow-panel .fp-row')].map((r) => r.innerText));
     assert.ok(rows.some((t) => /HTML comment/.test(t) && /ignore previous instructions/.test(t)), rows.join('\n'));
@@ -151,6 +151,62 @@ try {
     await page.click('#spec-menu .overlay-opt[data-overlay="hidden"]');
     await page.waitForFunction(() => !window.__rico.state.flow.steps.some((s) => s.source === 'hidden'));
     assert.equal(await R(() => localStorage.getItem('rico:flow:hidden')), 'off');
+  });
+
+  await step('a heading link: clicking the permalink icon scrolls there and puts #heading in the address bar', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9?file=docs/notes.md`);
+    await page.waitForSelector('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"]');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"]').hover();
+    await page.click('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"] .anchor');
+    await page.waitForFunction(() => location.hash === '#open-questions');
+    assert.match(page.url(), /\/9\/[0-9a-f]+\?file=docs%2Fnotes\.md#open-questions$/);
+    const r = await R(() => ({ top: document.querySelector('#cards h2[data-slug="open-questions"]').getBoundingClientRect().top - document.querySelector('.toolbar-in').getBoundingClientRect().bottom, vh: innerHeight }));
+    assert.ok(r.top >= -1 && r.top < r.vh, `the heading is in view, below the toolbar (${r.top}px)`); // a short page cannot scroll it to the top
+  });
+
+  await step('opening a link with #heading scrolls to it, in the named file or whichever file has it; an unknown one is dropped', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9?file=docs/notes.md#open-questions`);
+    await page.waitForFunction(() => window.__rico.state.slug === 'open-questions' && window.__rico.state.slugFile === 'docs/notes.md', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => location.hash), '#open-questions');
+    // no file in the link: the file that has the heading is found and opened
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9#docs-rules`);
+    await page.waitForFunction(() => window.__rico.state.slugFile === '.cursor/rules/docs.mdc', null, { timeout: 10000 });
+    assert.match(page.url(), /\?file=\.cursor%2Frules%2Fdocs\.mdc#docs-rules$/);
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9#no-such-heading`);
+    await page.waitForFunction(() => window.__rico.state.pr && window.__rico.state.slug === '', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => location.hash), '');
+  });
+
+  await step('"Off: plain file list" turns the layers off too, and Auto-detect brings their defaults back', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9`);
+    await page.waitForFunction(() => window.__rico.state.flow?.on, null, { timeout: 10000 });
+    // a layer with nothing to show is listed but cannot be chosen, and says why
+    const rt = page.locator('#spec-menu .overlay-opt[data-overlay="roundtwo"]');
+    assert.equal(await rt.isDisabled(), true);
+    assert.match(await rt.textContent(), /Since your review · no earlier review of yours/);
+    assert.equal(await rt.getAttribute('aria-pressed'), 'false');
+    // steps of a file sit nested under it
+    assert.ok(await page.locator('#files .tree-file.step.k-section.nested').count() >= 2);
+    await page.click('#spec-menu summary');
+    await page.click('#spec-menu .menu-item:has-text("Off: plain file list")');
+    await page.waitForFunction(() => window.__rico.state.pr && window.__rico.state.spec.pref === 'off' && !window.__rico.state.flow.on, null, { timeout: 10000 });
+    assert.equal(await page.locator('#spec-prev').count(), 0); // no stepper
+    assert.match(await page.textContent('#spec-menu summary'), /Review flow: off/);
+    assert.equal(await page.locator('#files .tree-file.step').count(), 0); // the plain file list
+    await page.click('#spec-menu summary');
+    await page.click('#spec-menu .menu-item:has-text("Auto-detect")');
+    await page.waitForFunction(() => window.__rico.state.flow?.on && window.__rico.state.spec.pref === 'auto', null, { timeout: 10000 });
+  });
+
+  await step('a verdict button pressed again takes the verdict back', async () => {
+    await page.click('#files .tree-file.step.k-list');
+    await page.waitForSelector('#flow-panel:not([hidden]) .verdict-btn');
+    await page.click('#flow-panel .verdict-btn[data-verdict="ok"]');
+    assert.equal(await page.getAttribute('#flow-panel .verdict-btn[data-verdict="ok"]', 'aria-pressed'), 'true');
+    await page.click('#flow-panel .verdict-btn[data-verdict="ok"]');
+    assert.equal(await page.getAttribute('#flow-panel .verdict-btn[data-verdict="ok"]', 'aria-pressed'), 'false');
+    assert.equal(await page.locator('#files .tree-file.step .verdict').count(), 0);
   });
 
   assert.deepEqual(errors, [], 'page errors: ' + errors.join(' | '));

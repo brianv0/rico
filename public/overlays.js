@@ -74,7 +74,7 @@ function questions(ctx) {
 // ---------- M8: round two ----------
 const KIND_LABEL = { added: 'Added text', edited: 'Edited text', removed: 'Removed text' };
 function roundTwo(ctx) {
-  if (!ctx.since || ctx.since.kind !== 'review') return { groups: [], count: 0, defaultOn: false };
+  if (!ctx.since || ctx.since.kind !== 'review') return { groups: [], count: 0, defaultOn: false, empty: 'no earlier review of yours' };
   const mine = (ctx.threads || []).filter((t) => t.kind === 'review' && !t.local && t.path && (ctx.me ? t.msgs.some((m) => m.user === ctx.me) : false));
   const threadSteps = mine.map((t) => {
     const last = t.msgs[t.msgs.length - 1];
@@ -92,7 +92,7 @@ function roundTwo(ctx) {
 /** The overlays in the fixed order their 'first' groups appear. */
 export const OVERLAYS = [
   { id: 'hidden', name: 'Not shown on the page', blurb: 'Comments, hidden HTML and invisible characters the page does not render', run: notShown },
-  { id: 'roundtwo', name: 'Round two', blurb: 'Your threads, and what changed since your review that nobody asked for', run: roundTwo },
+  { id: 'roundtwo', name: 'Since your review', blurb: 'Your threads, and what changed since your review that nobody asked for', run: roundTwo },
   { id: 'questions', name: 'Open questions', blurb: 'Questions and assumptions the documents ask you to settle', run: questions },
   { id: 'instructions', name: 'Agent instructions', blurb: 'What changed in AGENTS.md, skills and rules, in terms of effect', run: instructions },
 ];
@@ -105,8 +105,9 @@ export function runOverlays(ctx, pref = {}) {
   const list = OVERLAYS.map((o) => {
     let result;
     try { result = o.run(ctx); } catch { result = { groups: [], count: 0, defaultOn: false }; } // an overlay must never break the review
-    const on = pref[o.id] === 'on' || (pref[o.id] !== 'off' && !!result.defaultOn);
-    return { id: o.id, name: o.name, blurb: o.blurb, on, count: result.count || 0, result };
+    const count = result.count || 0;
+    const on = count > 0 && (pref[o.id] === 'on' || (pref[o.id] !== 'off' && !!result.defaultOn)); // a layer with nothing to show is never on, whatever was chosen elsewhere
+    return { id: o.id, name: o.name, blurb: o.blurb, on, count, empty: count ? '' : result.empty || 'none here', result };
   });
   const active = list.filter((o) => o.on).map((o) => ({ id: o.id, groups: o.result.groups }));
   return { list, active };

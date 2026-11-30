@@ -709,7 +709,7 @@ test('buildReceipt: counts only what is true, in fixed line formats', () => {
   assert.equal(buildReceipt([], {}, new Set()), '');
   assert.equal(buildReceipt([step('a', 'Spec', 'spec.md')]).split('\n').length, 3); // title, the step, files viewed: no questions, no other files
   const many = Array.from({ length: 14 }, (_, i) => step(`s${i}`, `Step ${i}`, `f${i}.md`));
-  assert.match(buildReceipt(many).split('\n')[13], /^- and 2 more steps \(2 not reviewed\)$/);
+  assert.match(buildReceipt(many, { s0: 'ok' }).split('\n')[13], /^- and 2 more steps \(2 not reviewed\)$/);
   assert.equal(buildReceipt([step('p', 'notes.md', 'docs/notes.md', { source: 'plain', sub: 'docs' })]).split('\n')[1], '- docs/notes.md: not reviewed');
   assert.equal(buildReceipt([{ ...step('i', 'New rules (1)', 'a/AGENTS.md', { source: 'instructions', kind: 'section' }), sub: 'AGENTS.md' }]).split('\n')[1], '- New rules (1) · AGENTS.md: not reviewed');
 });
@@ -731,4 +731,11 @@ test('buildReceipt: when nothing was opened it says so once, not by listing ever
   const st = (id) => ({ id, label: id, path: `${id}.md`, sub: '', ref: false });
   assert.match(buildReceipt([st('a'), st('b'), st('c')], {}, new Set(), [], [], { opened: new Set() }), /\n- Never opened: all 3 steps$/);
   assert.match(buildReceipt([st('a'), st('b')], {}, new Set(), [], [], { opened: new Set(['a']) }), /\n- Never opened: b$/);
+});
+
+test('buildReceipt: with no verdict given on a long flow, one line says so instead of a wall of "not reviewed"', () => {
+  const st = (id) => ({ id, label: id, path: `${id}.md`, sub: '', ref: false });
+  const steps = ['a', 'b', 'c', 'd', 'e'].map(st);
+  assert.equal(buildReceipt(steps, {}, new Set(['a.md']), [], [], { head: 'abc1234', opened: new Set(['a']) }), '**Reviewed with Rico** (head abc1234)\n- No verdicts given (5 steps)\n- Files viewed: 1 of 5\n- Never opened: 4 of 5 steps');
+  assert.match(buildReceipt(steps, { a: 'ok' }, new Set(), [], [], {}), /\n- a: looks right\n- b: not reviewed\n/);
 });

@@ -10,6 +10,20 @@
 <!-- GitHub's own markdown styles (github-markdown-css) and code colours (highlight.js github themes) -->
 <script src="/theme-init.js"></script>
 <script src="/report.js"></script>
+<!-- the PR is asked for first (early.js), and the app's modules are fetched together instead of as app.js names them -->
+<link rel="modulepreload" href="/lib.js">
+<script type="module" async src="/early.js"></script>
+<link rel="modulepreload" href="/app.js">
+<link rel="modulepreload" href="/diagrams.js">
+<link rel="modulepreload" href="/icons.js">
+<link rel="modulepreload" href="/suggest.js">
+<link rel="modulepreload" href="/spec.js">
+<link rel="modulepreload" href="/anchor.js">
+<link rel="modulepreload" href="/flow.js">
+<link rel="modulepreload" href="/overlays.js">
+<link rel="modulepreload" href="/instructions.js">
+<link rel="modulepreload" href="/hidden.js">
+<link rel="modulepreload" href="/frontmatter.js">
 <link id="gmd" rel="stylesheet" href="/vendor/github-markdown.css">
 <link rel="stylesheet" href="/vendor/hljs-light.css" media="(prefers-color-scheme: light)">
 <link rel="stylesheet" href="/vendor/hljs-dark.css" media="(prefers-color-scheme: dark)">

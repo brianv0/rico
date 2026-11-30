@@ -220,6 +220,8 @@ const state = {
   since: null, // the baseline commit the page marks changes against: {sha, kind, label} | null
   baselines: [], // the baselines on offer
   reanchored: new Map(), // `${thread id}@${head}` -> where its text is now (see anchor.js)
+  slug: '', // the heading the address bar points at (#heading), '' for none
+  slugFile: null, // the file it is in; null until it is found
 };
 const views = new Map(); // path -> file view {file, card, doc, margin, lines, diff, ...}
 let cur = null; // the active view
@@ -240,8 +242,8 @@ function status(msg, err = false) {
   needSignin = false;
 }
 
-async function api(path, opts) {
-  const res = await fetch(path, opts);
+async function api(path, opts, pending) { // pending: a request for `path` that is already on its way (see early.js)
+  const res = await (pending || fetch(path, opts));
   const text = await res.text();
   if (!res.ok) {
     let m = text;
@@ -347,20 +349,28 @@ function syncUrl(filename, push = false) {
   // a commit opened from a branch keeps the branch in its link, so it can follow the branch later (see refreshComments)
   const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}) });
   const q = params.size ? '?' + params : '';
-  const url = (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number }, p.headSha)) + q;
+  const hash = state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : ''; // a link to a heading belongs to its file
+  const url = (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number }, p.headSha)) + q + hash;
   if (location.pathname + location.search + location.hash === url) return;
   if (push && !samePr(hereAt(), p)) history.pushState(null, '', url);
   else history.replaceState(null, '', url);
 }
 
+let bootSlug = ''; // a #heading in the link the page was opened with: loadPr scrolls to it once the files are in
 async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = '') {
+  const wantSlug = bootSlug;
+  bootSlug = '';
   const commit = parseCommitRef(ref);
   const branch = !commit && parseBranchRef(ref);
   const parsed = commit || branch || parsePrRef(ref);
   if (!parsed) return status('That does not look like a GitHub PR, commit or branch link (try https://github.com/owner/repo/pull/123, owner/repo#123, https://github.com/owner/repo/commit/abc1234 or https://github.com/owner/repo/tree/my-branch).', true);
   status(commit ? 'Loading commit…' : branch ? `Loading the latest commit on ${branch.branch}…` : 'Loading PR…');
   try {
-    const pr = await api('/api/pr?ref=' + encodeURIComponent(ref)).then(JSON.parse);
+    const url = '/api/pr?ref=' + encodeURIComponent(ref);
+    const early = window.__ricoEarly; // the page's own PR, asked for by early.js while this script was still loading
+    window.__ricoEarly = null;
+    window.__ricoBooted = true;
+    const pr = await api(url, undefined, early?.url === url ? early.res : null).then(JSON.parse);
     if (pr.kind === 'commit' && !pr.branch && isBranchName(wantBranch)) pr.branch = wantBranch; // a pinned commit, still following its branch
     state.pr = pr;
     if (pr.kind !== 'commit') rememberPr(pr);
@@ -376,6 +386,8 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     restore();
     receiptDirty = false;
     state.reanchored = new Map();
+    state.slug = wantSlug;
+    state.slugFile = null;
     setupSpec(pr);
     chooseBaselines(pr, push ? '' : new URLSearchParams(location.search).get('since') || '');
     renderHeader();
@@ -399,6 +411,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     await Promise.all(eager.map((f) => loadView(views.get(f.filename)).catch((e) => status(e.message, true))));
     // Do NOT force the first file active again here: the user may have opened another file while these loads ran.
     if (wantFile && cur === views.get(first.filename)) scrollToCard(first.filename);
+    if (wantSlug && !(await goToSlug(wantSlug, wantFile))) { state.slug = ''; syncUrl(cur?.file.filename || '', false); } // not in any file: the link names nothing
     renderFiles();
     renderSpecBar();
     scheduleFlow();
@@ -735,19 +748,17 @@ async function loadView(v) {
   if (!v.loading) {
     v.loading = (async () => {
       const q = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.filename, ref: state.pr.headSha });
-      const text = await api('/api/file?' + q);
-      v.lines = text.split(/\r?\n/);
       v.diff = parsePatch(v.file.patch);
       v.rows = parsePatchRows(v.file.patch);
-      v.oldText = null;
-      v.oldLines = null;
-      if (state.pr.baseSha && v.rows.some((r) => r.type === 'del')) { // removed blocks are drawn from the old version
-        try {
-          const q2 = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.previous || v.file.filename, ref: state.pr.baseSha });
-          v.oldText = await api('/api/file?' + q2);
-          v.oldLines = v.oldText.split(/\r?\n/);
-        } catch { /* a bonus: without the old file the Source diff still shows removals */ }
-      }
+      // removed blocks are drawn from the old version: asked for alongside the new one, not after it
+      const q2 = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.previous || v.file.filename, ref: state.pr.baseSha || '' });
+      const oldP = state.pr.baseSha && v.rows.some((r) => r.type === 'del')
+        ? api('/api/file?' + q2).catch(() => null) // a bonus: without the old file the Source diff still shows removals
+        : null;
+      const text = await api('/api/file?' + q);
+      v.lines = text.split(/\r?\n/);
+      v.oldText = await oldP;
+      v.oldLines = v.oldText == null ? null : v.oldText.split(/\r?\n/);
       v.doc.textContent = '';
       v.text = text;
       v.loaded = true;
@@ -1365,7 +1376,7 @@ function threadCard(th, rerender) {
         send.disabled = true;
         err.textContent = '';
         try {
-          const res = await apiPost('/api/reply', { ...prRef(), commentId: th.id, text: body });
+          const res = await apiPost('/api/reply', { ...prRef(), commentId: th.id, text: body, ...(th.info?.id ? { threadId: th.info.id } : {}) }); // the thread id lets the reply join a pending review
           res.canUpdate = res.canDelete = true;
           th.msgs.push(res);
           draftSet('reply:' + th.id, null);
@@ -1805,6 +1816,38 @@ function activateAt(block) {
   it.card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   setTimeout(() => it.card.classList.remove('active'), 1800);
 }
+/** Scroll a heading to just below the sticky toolbar and its card's sticky file header (a plain scrollIntoView would leave it behind them). */
+function scrollToHeading(h) {
+  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')) || 49;
+  const head = h.closest('.file-card')?.querySelector('.file-header')?.offsetHeight || 44;
+  window.scrollTo({ top: Math.max(0, h.getBoundingClientRect().top + scrollY - bar - head - 12) });
+}
+/** Make the address bar a link to this heading (what GitHub's permalink icon does). */
+function setHeadingLink(path, slug) {
+  state.slug = slug;
+  state.slugFile = path;
+  syncUrl(path);
+}
+/** Open the file that has this heading and scroll to it. `prefer` is the file the link names. -> whether it was found */
+async function goToSlug(slug, prefer) {
+  if (!slug || !state.pr) return false;
+  const sel = `[data-slug="${CSS.escape(slug)}"]`;
+  const order = [prefer, ...orderedFiles().map((f) => f.filename)].map((p) => views.get(p)).filter(Boolean);
+  for (const v of new Set(order)) {
+    if (!v.loaded) { try { await loadView(v); } catch { continue; } }
+    const h = v.doc.querySelector(sel);
+    if (!h) continue;
+    await openFile(v.file.filename);
+    scrollToHeading(h);
+    flash(h);
+    setHeadingLink(v.file.filename, slug);
+    return true;
+  }
+  return false;
+}
+const slugInHash = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
+window.addEventListener('hashchange', () => { const s = slugInHash(); if (s && state.pr && !s.includes('=')) goToSlug(s, state.file?.filename); }); // a heading link pasted into the address bar
+
 $('#cards').addEventListener('click', (e) => {
   const v = viewOfNode(e.target);
   const cell = e.target.closest && e.target.closest('.d-num');
@@ -1814,7 +1857,8 @@ $('#cards').addEventListener('click', (e) => {
     e.preventDefault();
     let slug = '';
     try { slug = decodeURIComponent(link.getAttribute('href').slice(1)); } catch { return; } // a malformed escape goes nowhere
-    v.doc.querySelector(`[data-slug="${CSS.escape(slug)}"]`)?.scrollIntoView({ block: 'start' });
+    const h = v.doc.querySelector(`[data-slug="${CSS.escape(slug)}"]`);
+    if (h) { scrollToHeading(h); flash(h); setHeadingLink(v.file.filename, slug); } // and the address bar becomes a link to it
     return;
   }
   if (!v || v.mode !== 'rendered') return;
@@ -2697,7 +2741,7 @@ const overlayPrefs = () => {
   for (const ov of OVERLAYS) { try { const v = localStorage.getItem(`rico:flow:${ov.id}`); if (v === 'on' || v === 'off') o[ov.id] = v; } catch { /* ignore */ } }
   return o;
 };
-const setOverlayPref = (id, v) => { try { localStorage.setItem(`rico:flow:${id}`, v); } catch { /* ignore */ } };
+const setOverlayPref = (id, v) => { try { if (v === 'auto') localStorage.removeItem(`rico:flow:${id}`); else localStorage.setItem(`rico:flow:${id}`, v); } catch { /* ignore */ } };
 
 const flowKey = () => `${prKey()}:flow:${state.pr.headSha}`;
 function loadFlowMarks() {
@@ -2872,6 +2916,7 @@ function renderSteps(nav) {
   const filter = $('#tree-filter').value.trim().toLowerCase();
   const cs = curStep();
   let unit = null;
+  let filePath = null; // the file step just above: a stretch or thread of that file is drawn nested under it, otherwise flush
   let last = ''; // the heading shown for the step before: the same heading on the next group is not said twice
   const alone = (st) => st.kind === 'list' && f.steps.filter((x) => x.unit === st.unit).length === 1; // a layer of one list needs no heading: the step says it
   f.steps.forEach((st, i) => {
@@ -2883,7 +2928,8 @@ function renderSteps(nav) {
       last = heading;
     }
     const v = st.path ? views.get(st.path) : null;
-    const row = el('button', `tree-file step ${st.kind}` + (st.ref ? ' ref' : ''));
+    if (st.kind === 'file') filePath = st.path; else if (st.path !== filePath) filePath = null;
+    const row = el('button', `tree-file step k-${st.kind}` + (st.ref ? ' ref' : '') + (st.kind !== 'file' && filePath && st.path === filePath ? ' nested' : ''));
     row.type = 'button';
     if (st.path) row.dataset.path = st.path;
     row.dataset.id = st.id;
@@ -2951,15 +2997,22 @@ function renderSpecBar() {
     b.type = 'button';
     if (title) b.title = title;
     b.setAttribute('aria-pressed', String(!!pressed));
-    b.addEventListener('click', () => { setSpecPref(value); menu.open = false; reloadPr(); });
+    b.addEventListener('click', () => {
+      setSpecPref(value);
+      if (value === 'off') for (const o of OVERLAYS) setOverlayPref(o.id, 'off'); // "Off" means off: the layers too, not only the framework
+      else if (s.pref === 'off') for (const o of OVERLAYS) setOverlayPref(o.id, 'auto'); // and coming back from Off is back to each layer's default
+      menu.open = false;
+      reloadPr();
+    });
     return b;
   };
   if (!s.on && s.detected) pop.append(opt(`Use the ${s.detected.name} review flow`, s.detected.id, false, 'Read the artifacts as a sequence: spec, plan, tasks'));
   pop.append(el('div', 'menu-head', 'Review flow'), opt('Auto-detect', 'auto', s.pref === 'auto'), opt('Spec Kit', 'speckit', s.pref === 'speckit'), opt('OpenSpec', 'openspec', s.pref === 'openspec'), opt('Superpowers', 'superpowers', s.pref === 'superpowers'), opt('Off: plain file list', 'off', s.pref === 'off'));
   pop.append(el('div', 'menu-head', 'Also show'));
   for (const o of f.overlays) {
-    const b = el('button', 'menu-item overlay-opt', `${o.name}${o.count ? ` · ${o.count}` : ''}`);
+    const b = el('button', 'menu-item overlay-opt', `${o.name} · ${o.count || o.empty}`);
     b.type = 'button';
+    b.disabled = !o.count; // nothing to show here: listed, so you know the check exists, but not a choice
     b.dataset.overlay = o.id;
     b.title = o.blurb;
     b.setAttribute('aria-pressed', String(o.on));
@@ -3040,7 +3093,7 @@ function verdictButtons(st) {
     b.dataset.verdict = value || 'none';
     b.setAttribute('aria-pressed', String(!!value && cur === value)); // no verdict yet: nothing looks chosen
     b.addEventListener('click', () => {
-      if (value) f.verdicts[st.id] = value; else delete f.verdicts[st.id];
+      if (value && f.verdicts[st.id] !== value) f.verdicts[st.id] = value; else delete f.verdicts[st.id]; // pressing the chosen verdict again takes it back
       saveFlowMarks();
       renderFiles();
       renderSpecBar();
@@ -3642,6 +3695,7 @@ window.addEventListener('popstate', () => {
 });
 const h = new URLSearchParams(location.hash.slice(1));
 const here = hereAt();
+if (here && !h.has('pr') && !h.has('f')) bootSlug = slugInHash(); // /…/6/abc1234?file=docs/plan.md#out-of-scope
 if (here) {
   const ref = here.number ? `${here.owner}/${here.repo}#${here.number}` : here.branch ? `https://github.com/${here.owner}/${here.repo}/tree/${here.branch}` : `${here.owner}/${here.repo}@${here.sha}`;
   $('#pr').value = here.instance === 'github.com' ? ref : '';
