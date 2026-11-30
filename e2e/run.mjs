@@ -955,10 +955,12 @@ await step('GitHub markdown: task lists, alerts, tables, anchors, details, relat
   assert.equal(await link.getAttribute('target'), '_blank');
   assert.match(await q('img[alt="relative image"]').getAttribute('src'), /^\/api\/raw\?/);
   await page.waitForFunction(() => { const i = document.querySelector('#doc img[alt="relative image"]'); return i && i.complete && i.naturalWidth > 0; });
-  // an in-page anchor scrolls instead of rewriting the URL hash (which holds the PR)
+  // an in-page anchor scrolls (it does not navigate away) and the address bar becomes a link to that heading
   const before = page.url();
   await q('a:has-text("anchor link")').click();
-  assert.equal(page.url(), before);
+  assert.equal(page.url(), before + '#tasks');
+  const clear = await page.evaluate(() => { const h = document.querySelector('#doc h2[data-slug="tasks"], #cards h2[data-slug="tasks"]'); const f = h.closest('.file-card').querySelector('.file-header'); return h.getBoundingClientRect().top - f.getBoundingClientRect().bottom; });
+  assert.ok(clear >= -1, `the linked heading is below the sticky file header (${clear}px)`);
 });
 await step('GitHub markdown: line mapping stays exact in the presence of boxes, alerts, anchors and raw HTML', async () => {
   const res = await page.evaluate(() => {

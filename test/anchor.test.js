@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffLines, sinceChanges, reanchor, inlineDiff, similarity, pairBlocks } from '../public/anchor.js';
+import { diffLines, sinceChanges, reanchor, inlineDiff, similarity, pairBlocks, unrequested } from '../public/anchor.js';
 import { lineDiff } from '../public/lib.js';
 
 const apply = (a, b, ops) => {
@@ -126,4 +126,22 @@ test('similarity and pairBlocks: old and new paragraphs are matched by what they
   // one old paragraph, two new ones: the closer one gets it
   assert.deepEqual(pairBlocks(['Alpha beta gamma delta.'], ['Unrelated text entirely here.', 'Alpha beta gamma epsilon.']).map(([i, j]) => [i, j]), [[0, 1]]);
   assert.deepEqual(pairBlocks(['abc def ghi'], ['xyz uvw rst']), []); // nothing alike: no pair
+});
+
+test('unrequested: changes since a review that are not within a few lines of any comment thread', () => {
+  const runs = (a, b) => sinceChanges(a, b).runs;
+  const old = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
+  const next = old.slice();
+  next[4] = 'line 5 fixed';            // line 5: what the thread on 4..5 asked for
+  next[19] = 'line 20 reworded';      // line 20: nobody asked
+  next.splice(30, 0, 'brand new');    // inserted at 31
+  next.splice(35, 1);                 // a removal near the end
+  const r = runs(old, next);
+  const threads = [{ path: 'a.md', start: 4, end: 5 }, { path: 'b.md', start: 20, end: 20 }];
+  const got = unrequested({ 'a.md': r }, threads, 3);
+  assert.deepEqual(got.map((x) => [x.path, x.kind, x.from]), [['a.md', 'edited', 20], ['a.md', 'added', 31], ['a.md', 'removed', 35]]);
+  // a thread on another file does not excuse this one; a wider window folds the near ones in
+  assert.equal(unrequested(new Map([['a.md', r]]), [{ path: 'b.md', start: 1, end: 40 }], 3).length, 4);
+  assert.equal(unrequested({ 'a.md': r }, [{ path: 'a.md', start: 22, end: 22 }], 3).length, 3);
+  assert.deepEqual(unrequested({}, threads), []);
 });

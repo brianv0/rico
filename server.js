@@ -93,6 +93,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res);
     if (req.method === 'POST' && req.headers['x-rico'] !== '1') throw new HttpError(403, 'missing X-Rico header');
+    if (url.pathname === '/api/event') { res.writeHead(204); return res.end(); } // usage events are only counted by the hosted app
     if (url.pathname === '/api/me') { // local: the server's own token, nothing to sign into; its login is "you" for edit/delete
       const me = await github.route('GET', url, async () => ({}));
       return send(200, { hosted: false, ...(me.ok ? await me.json() : {}) });

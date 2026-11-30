@@ -165,6 +165,7 @@ async function api(request, env, url) {
     if (request.headers.get('X-Rico') !== '1' || (origin && origin !== url.origin)) return json(403, { error: 'forbidden' });
   }
   const sess = await readSession(env, request.headers.get('Cookie'));
+  if (url.pathname === '/api/event') return flowEvent(request, env, url, sess);
   if (!sess?.t) return preview(env, request, url);
   const github = createGithub({
     apiUrl: env.GITHUB_API_URL || 'https://api.github.com',
@@ -206,6 +207,20 @@ function record(env, login, event, kind = '') {
   try {
     env.AU.writeDataPoint({ indexes: [login.toLowerCase()], blobs: [login, event, kind], doubles: [1] }); // fire-and-forget
   } catch { /* usage counting must never break the app */ }
+}
+
+// What the review-flow layers are used for, to see which are worth keeping: a login and an event kind, no content (privacy page).
+//   blob2: 'flow';  blob3: '<kind>:<detail>': 'overlay-off:<overlay>', 'step:<position>', 'comment:<layer a comment was posted on>'
+const FLOW_EVENTS = new Set(['overlay-off', 'step', 'comment']);
+async function flowEvent(request, env, url, sess) {
+  const gone = () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  if (request.method !== 'POST' || !sess?.t) return gone();
+  const b = await request.json().catch(() => null);
+  if (!FLOW_EVENTS.has(b?.kind) || !/^[\w:.-]{0,40}$/.test(b.detail ?? '')) return gone();
+  const github = createGithub({ apiUrl: env.GITHUB_API_URL || 'https://api.github.com', getToken: () => sess.t });
+  const me = await github.route('GET', new URL('/api/me', url), async () => ({})).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (me?.login) record(env, me.login, 'flow', `${b.kind}:${b.detail ?? ''}`);
+  return gone();
 }
 
 // ---- client errors ----------------------------------------------------------------------------------
