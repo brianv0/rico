@@ -123,7 +123,16 @@ async function preview(env, request, url) {
   if (request.method !== 'GET' || !PREVIEW_GET.has(url.pathname)) return json(401, { error: 'Sign in with GitHub to comment.', signin: true });
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   const key = new Request(url.toString(), { method: 'GET' });
-  if (cache) { const hit = await cache.match(key); if (hit) return hit; }
+  // a file at a full commit sha never changes: the visitor's browser keeps it for good, the edge for a day (a public
+  // repository can turn private, and the edge copy is shared)
+  const pinned = url.pathname === '/api/file' && /^[0-9a-f]{40}$/i.test(url.searchParams.get('ref') || '');
+  const forBrowser = (res) => {
+    if (!pinned) return res;
+    const headers = new Headers(res.headers);
+    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    return new Response(res.body, { status: res.status, headers });
+  };
+  if (cache) { const hit = await cache.match(key); if (hit) return forBrowser(hit); }
   if (!(await allowed(env.PREVIEW_LIMIT, request))) { // protects the shared PREVIEW_TOKEN (and GitHub's rate limit) from one visitor
     return json(429, { error: 'Too many requests from this network. Wait a minute, or sign in with GitHub to use your own rate limit.', signin: true }, { 'Retry-After': '60' });
   }
@@ -142,9 +151,9 @@ async function preview(env, request, url) {
     return out;
   }
   if (url.pathname === '/api/file') {
-    const out = new Response(await res.text(), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=60' } });
+    const out = new Response(await res.text(), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': pinned ? 'public, max-age=86400' : 'public, max-age=60' } });
     if (cache) await cache.put(key, out.clone());
-    return out;
+    return forBrowser(out);
   }
   return res;
 }

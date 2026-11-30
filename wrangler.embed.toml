@@ -35,6 +35,10 @@ dataset = "active_users"
 [observability]
 enabled = true
 
+# Traces: a span per GitHub call and KV read, so a slow load shows which call it was waiting on.
+[observability.traces]
+enabled = true
+
 [[ratelimits]]
 name = "PREVIEW_LIMIT"
 namespace_id = "1001"
@@ -55,6 +59,9 @@ GITHUB_CLIENT_ID = "Ov23lijOuGwLW5Cqcg9L"   # the stage OAuth app (callback http
 OAUTH_SCOPE = "repo"
 
 [env.stage.observability]
+enabled = true
+
+[env.stage.observability.traces]
 enabled = true
 
 [[env.stage.ratelimits]]

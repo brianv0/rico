@@ -242,8 +242,8 @@ function status(msg, err = false) {
   needSignin = false;
 }
 
-async function api(path, opts) {
-  const res = await fetch(path, opts);
+async function api(path, opts, pending) { // pending: a request for `path` that is already on its way (see early.js)
+  const res = await (pending || fetch(path, opts));
   const text = await res.text();
   if (!res.ok) {
     let m = text;
@@ -366,7 +366,11 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
   if (!parsed) return status('That does not look like a GitHub PR, commit or branch link (try https://github.com/owner/repo/pull/123, owner/repo#123, https://github.com/owner/repo/commit/abc1234 or https://github.com/owner/repo/tree/my-branch).', true);
   status(commit ? 'Loading commit…' : branch ? `Loading the latest commit on ${branch.branch}…` : 'Loading PR…');
   try {
-    const pr = await api('/api/pr?ref=' + encodeURIComponent(ref)).then(JSON.parse);
+    const url = '/api/pr?ref=' + encodeURIComponent(ref);
+    const early = window.__ricoEarly; // the page's own PR, asked for by early.js while this script was still loading
+    window.__ricoEarly = null;
+    window.__ricoBooted = true;
+    const pr = await api(url, undefined, early?.url === url ? early.res : null).then(JSON.parse);
     if (pr.kind === 'commit' && !pr.branch && isBranchName(wantBranch)) pr.branch = wantBranch; // a pinned commit, still following its branch
     state.pr = pr;
     if (pr.kind !== 'commit') rememberPr(pr);
@@ -744,19 +748,17 @@ async function loadView(v) {
   if (!v.loading) {
     v.loading = (async () => {
       const q = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.filename, ref: state.pr.headSha });
-      const text = await api('/api/file?' + q);
-      v.lines = text.split(/\r?\n/);
       v.diff = parsePatch(v.file.patch);
       v.rows = parsePatchRows(v.file.patch);
-      v.oldText = null;
-      v.oldLines = null;
-      if (state.pr.baseSha && v.rows.some((r) => r.type === 'del')) { // removed blocks are drawn from the old version
-        try {
-          const q2 = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.previous || v.file.filename, ref: state.pr.baseSha });
-          v.oldText = await api('/api/file?' + q2);
-          v.oldLines = v.oldText.split(/\r?\n/);
-        } catch { /* a bonus: without the old file the Source diff still shows removals */ }
-      }
+      // removed blocks are drawn from the old version: asked for alongside the new one, not after it
+      const q2 = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.previous || v.file.filename, ref: state.pr.baseSha || '' });
+      const oldP = state.pr.baseSha && v.rows.some((r) => r.type === 'del')
+        ? api('/api/file?' + q2).catch(() => null) // a bonus: without the old file the Source diff still shows removals
+        : null;
+      const text = await api('/api/file?' + q);
+      v.lines = text.split(/\r?\n/);
+      v.oldText = await oldP;
+      v.oldLines = v.oldText == null ? null : v.oldText.split(/\r?\n/);
       v.doc.textContent = '';
       v.text = text;
       v.loaded = true;
