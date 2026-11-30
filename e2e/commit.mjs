@@ -64,7 +64,7 @@ try {
     assert.match(await page.textContent('#c-range'), /one line/);
     await page.fill('#c-body', 'Tighten these.');
     await page.click('#c-add');
-    await page.waitForFunction(() => window.__rico.state.threads.some((t) => !t.local && t.msgs[0].body.includes('Tighten these.')), null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__rico.state.threads.some((t) => !t.local && t.msgs.some((m) => m.body.includes('Tighten these.'))), null, { timeout: 5000 }); // any message: after the refresh it joins the thread already on that line
     const op = fake.ops.filter((o) => o.op === 'commit-comment').at(-1);
     assert.equal(op.path, 'docs/plan.md');
     assert.equal(op.position, 7); // new line 6
