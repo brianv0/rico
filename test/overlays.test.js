@@ -117,3 +117,10 @@ test('the agent-instructions example: each file has its steps, and the reviewer 
   assert.ok(titles.some((t) => /SKILL\.md: Bundled files \(1\)/.test(t)), titles.join('\n'));
   assert.deepEqual(o.result.banner.files, ['REVIEW.md']);
 });
+
+test('a layer with nothing to show is never on, whatever was chosen, and says why it is empty', () => {
+  const res = runOverlays({ files: [file('a.md', '# A\n\nText.')], threads: [], md }, { questions: 'on', roundtwo: 'on', hidden: 'on' });
+  assert.deepEqual(res.list.map((o) => [o.id, o.on, o.empty]), [['hidden', false, 'none here'], ['roundtwo', false, 'no earlier review of yours'], ['questions', false, 'none here'], ['instructions', false, 'none here']]);
+  assert.equal(res.active.length, 0);
+  assert.equal(by(res, 'roundtwo').name, 'Since your review');
+});
