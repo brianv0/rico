@@ -16,7 +16,7 @@ examples/<name>/
 | `openspec/` | OpenSpec: a change beside the current spec |
 | `hidden-content/` | Layer *Not shown on the page*: a comment to an AI reviewer, an invisible character, a mismatched link |
 | `agent-instructions/` | Layer *Agent instructions*: a Cursor rule, a skill with `allowed-tools`, a `REVIEW.md` |
-| `round-two/` | Layer *Since your review*: a review comment (`comments.json`), then a second commit (`head2/`) that also edits something unasked |
+| `multi-round/` | Layer *Since your review*: a review comment (`comments.json`), then a second commit (`head2/`) that also edits something unasked |
 
 `repo-README.md` is the README of the examples repository itself.
 

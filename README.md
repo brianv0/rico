@@ -158,7 +158,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   *no earlier review of yours*); *Off: plain file list* switches the layers off too. Each layer says which rule produced what it shows, none calls a model or stores anything on the
   server, and the plain file list is always one click away (*All files*). A layer that arrives late (a text loads, a thread is
   posted) never moves you: new steps that would land before your step go right after it. Fixtures for each are in
-  [`examples/`](examples/README.md): `hidden-content`, `agent-instructions`, `round-two`.
+  [`examples/`](examples/README.md): `hidden-content`, `agent-instructions`, `multi-round`.
   - **Not shown on the page.** Markdown has constructs that GitHub's page and Rico's page do not show: HTML comments (and the
     `[//]: #` idiom), unused link definitions, zero-width, bidi and Unicode *tag* characters (which can carry hidden text, decoded
     here), `hidden` and `style` attributes, the body of a closed `<details>`, image alt and link titles, and links whose text names a
@@ -181,7 +181,9 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     changed), then the stretches that changed since your review **near no thread of yours** (within about 3 lines), each labelled added,
     edited or removed text and “probably not about a comment”. A proximity heuristic, said so on the step.
 - **Verdicts and a receipt.** Each step's footer has *Looks right*, *Needs changes* and *Not reviewed* (kept per PR and head commit,
-  marked in the sidebar). *Review changes* offers to add what the review covered to the summary, visibly and editable, on by default
+  marked in the sidebar). A verdict is not the same as *Viewed*: *Viewed* is GitHub's own mark that you have read a file (it follows
+  you to github.com and is cleared when the file changes); a verdict is your judgement of a step, which may be part of a file or a
+  list, and it stays in this browser until it goes out in the receipt. *Review changes* offers to add what the review covered to the summary, visibly and editable, on by default
   while a flow is on (on its own it is enough to submit a *Comment* review):
 
   ```
