@@ -200,6 +200,15 @@ export async function startFake() {
         bump();
         return data({ addPullRequestReview: { pullRequestReview: state.pending } });
       }
+      if (q.includes('addPullRequestReviewThreadReply')) {
+        if (!state.pending || v.r !== state.pending.id) return err('Could not resolve to a node with the global id of ' + v.r);
+        const root = Number(String(v.t).replace('PRRT_', ''));
+        const c = C({ id: ++nextId, in_reply_to_id: root, line: 6, body: v.body, user: { login: 'me', avatar_url: AVATAR }, pending: true, created_at: new Date().toISOString() });
+        state.comments.push(c);
+        ops.push({ op: 'pending.reply', to: root, body: v.body });
+        bump();
+        return data({ addPullRequestReviewThreadReply: { comment: { id: 'PRRC_' + c.id, databaseId: c.id, body: c.body, path: c.path, createdAt: c.created_at, url: c.html_url, authorAssociation: 'OWNER', author: { login: 'me', avatarUrl: AVATAR } } } });
+      }
       if (q.includes('addPullRequestReviewThread')) {
         if (!state.pending || v.r !== state.pending.id) return err('Could not resolve to a node with the global id of ' + v.r);
         if (v.line > 14) return err('Line must be part of the diff');
@@ -429,6 +438,7 @@ export async function startFake() {
       const rm = /^\/repos\/acme\/docs\/pulls\/7\/comments\/(\d+)\/replies$/.exec(u.pathname);
       if (rm && req.method === 'POST') {
         if (state.locked) return json({ message: 'Unable to create comment because issue is locked.' }, 403);
+        if (state.pending) return json({ message: 'Validation Failed', errors: [{ resource: 'PullRequestReview', code: 'custom', field: 'user_id', message: 'user_id can only have one pending review per pull request' }] }, 422); // as GitHub does
         replies.push({ to: Number(rm[1]), ...body });
         const c = C({ id: ++nextId, in_reply_to_id: Number(rm[1]), line: 6, user: { login: 'me', avatar_url: AVATAR }, created_at: '2026-11-20T12:00:00Z', body: body.body });
         state.comments.push(c); bump();

@@ -195,6 +195,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   - Not shown in Rico: 2 non-markdown files (contracts/api.yaml, src/x.ts)
   ```
 
+  With no verdict given on a longer flow, the step lines collapse to `- No verdicts given (N steps)` and `- Never opened: M of N steps`.
   The line formats are fixed (so an agent can parse them); lines appear only when they are true, and the receipt never says more than
   was done. The same box lists each open question with the first line of your answer and a link to its thread.
 - **Agent signals.** The header lists what the PR's own data says: a branch like `claude/…`, a bot author, commits with
@@ -287,7 +288,8 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
   else becomes a standalone block. If the old file can't be fetched, removals are still visible in the Source diff.
 - Resolve, thread permissions and pending reviews need GraphQL. If it is unavailable (some proxies block it) Rico still loads and
   comments, but resolve/reopen and *Start a review* are not offered or fail with GitHub's message.
-- Replying inside a thread while you have a pending review goes through the REST reply endpoint, which GitHub may refuse; finish the review first.
+- Replying inside a thread while you have a pending review adds the reply to that review (GitHub refuses a separate one), so it is
+  posted when you finish the review. This needs GraphQL.
 - GitHub doesn't document whether a multi-line comment may span hunks, so Rico stays within one (and says so).
 - The Conversation, Commits and Checks tabs open on GitHub; Rico only reviews files.
 - No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes or footnotes.

@@ -266,6 +266,9 @@ const fenced = (lines) => {
   });
 };
 
+/** A line with its inline code spans blanked out (same length, so positions hold). */
+const noCode = (l) => l.replace(/(`+)(?:(?!\1).)+\1/g, (m) => ' '.repeat(m.length));
+
 /**
  * Open questions a reviewer is being asked to settle: `[NEEDS CLARIFICATION: …]`, TBD, TODO (not inside code). A question has its
  * reason after the colon; Spec Kit's own checklist says "No [NEEDS CLARIFICATION] markers remain", which is not one.
@@ -274,8 +277,9 @@ const fenced = (lines) => {
 export function findMarkers(lines) {
   const code = fenced(lines);
   const out = [];
-  lines.forEach((l, i) => {
+  lines.forEach((raw, i) => {
     if (code[i]) return;
+    const l = noCode(raw); // a marker quoted in `code` is being talked about, not asked
     for (const m of l.matchAll(/\[NEEDS CLARIFICATION:\s*([^\]\s][^\]]*)\]|\bTBD\b|\bTODO\b/g)) out.push({ line: i + 1, kind: m[0].startsWith('[') ? 'clarify' : 'todo', text: (m[1] || m[0]).trim() });
   });
   return out;
@@ -311,7 +315,7 @@ export function findQuestions(lines) {
       else if (section?.clar && h[1].length > section.level) { /* a session heading inside Clarifications */ } else if (section) section = section.clar && h[1].length > section.level ? section : null;
       return;
     }
-    const kep = /<<\[UNRESOLVED\b([^\]]*)\]>>/.exec(l);
+    const kep = /<<\[UNRESOLVED\b([^\]]*)\]>>/.exec(noCode(l));
     if (kep) out.push({ line: i + 1, endLine: i + 1, kind: 'question', text: (kep[1].trim() || 'Unresolved').replace(/^[:\s-]+/, ''), rule: 'a KEP <<[UNRESOLVED]>> block' });
     if (!section) return;
     const m = LIST_ITEM.exec(l);

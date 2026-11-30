@@ -624,8 +624,21 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     const { owner, repo, number, commentId, text } = body || {};
     if (!NAME_RE.test(owner || '') || !NAME_RE.test(repo || '') || !Number.isInteger(number) || !Number.isInteger(commentId)) throw new HttpError(400, 'bad request');
     if (typeof text !== 'string' || !text.trim() || text.length > 65536) throw new HttpError(400, 'empty or too long reply');
-    const out = await ghJson(`/repos/${owner}/${repo}/pulls/${number}/comments/${commentId}/replies`, { method: 'POST', body: { body: text } });
-    return compact(out);
+    try {
+      const out = await ghJson(`/repos/${owner}/${repo}/pulls/${number}/comments/${commentId}/replies`, { method: 'POST', body: { body: text } });
+      return compact(out);
+    } catch (e) {
+      // With a review pending, GitHub refuses the REST reply ("can only have one pending review"): the reply has to join that review.
+      const threadId = body.threadId;
+      if (!/pending review/i.test(e.message || '') || typeof threadId !== 'string' || !/^[\w=-]{4,200}$/.test(threadId)) throw e;
+      const { review } = await pendingState(owner, repo, number);
+      if (!review) throw e;
+      const d = await gql('mutation($r:ID!,$t:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewId:$r,pullRequestReviewThreadId:$t,body:$body}){comment{id databaseId body path createdAt url authorAssociation author{login avatarUrl}}}}', { r: review.id, t: threadId, body: text });
+      const n = d.addPullRequestReviewThreadReply.comment;
+      const out = compact({ id: n.databaseId, path: n.path, in_reply_to_id: commentId, user: { login: n.author?.login, avatar_url: n.author?.avatarUrl }, body: n.body, created_at: n.createdAt, html_url: n.url, author_association: n.authorAssociation, node_id: n.id });
+      out.pending = true;
+      return out;
+    }
   }
 
 

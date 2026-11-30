@@ -203,3 +203,9 @@ test('findQuestions: sections of questions, assumptions, KEP blocks and unanswer
   assert.match(q[1].rule, /Open questions/);
   assert.deepEqual(findQuestions(['# T', '', 'No [NEEDS CLARIFICATION] markers remain', '## Review focus', '- the retry logic']).map((x) => x.text), ['the retry logic']);
 });
+
+test('a marker quoted in inline code is being described, not asked', () => {
+  const doc = ['Open questions (`[NEEDS CLARIFICATION: …]`, TBD) are marked.', 'KEP `<<[UNRESOLVED]>>` blocks count.', 'Real one: [NEEDS CLARIFICATION: which region?]', '<<[UNRESOLVED owner ]>>'];
+  assert.deepEqual(findQuestions(doc).map((q) => [q.line, q.text]), [[3, 'which region?'], [4, 'owner']]);
+  assert.deepEqual(findMarkers(['`TODO` and `[NEEDS CLARIFICATION: x]` in code, TODO outside']).map((m) => m.kind), ['todo']);
+});
