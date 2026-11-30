@@ -1376,7 +1376,7 @@ function threadCard(th, rerender) {
         send.disabled = true;
         err.textContent = '';
         try {
-          const res = await apiPost('/api/reply', { ...prRef(), commentId: th.id, text: body });
+          const res = await apiPost('/api/reply', { ...prRef(), commentId: th.id, text: body, ...(th.info?.id ? { threadId: th.info.id } : {}) }); // the thread id lets the reply join a pending review
           res.canUpdate = res.canDelete = true;
           th.msgs.push(res);
           draftSet('reply:' + th.id, null);

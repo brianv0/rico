@@ -1165,13 +1165,16 @@ export function buildReceipt(steps, verdicts = {}, viewed = new Set(), questions
   const head = meta.head ? `head ${String(meta.head).slice(0, 7)}${meta.flowName ? `, ${meta.flowName} flow` : ''}` : meta.flowName ? `${meta.flowName} flow` : '';
   const lines = [`**Reviewed with Rico**${head ? ` (${head})` : ''}`];
   const MAX = 12;
-  for (const s of own.slice(0, MAX)) lines.push(`- ${name(s)}: ${verdict(s)}`);
-  if (own.length > MAX) lines.push(`- and ${own.length - MAX} more steps (${own.slice(MAX).filter((s) => !verdicts[s.id]).length} not reviewed)`);
+  const given = own.filter((s) => verdicts[s.id]).length;
+  if (!given && own.length > 3) lines.push(`- No verdicts given (${own.length} steps)`); // nothing to list: say so in one line
+  else for (const s of own.slice(0, MAX)) lines.push(`- ${name(s)}: ${verdict(s)}`);
+  if (given && own.length > MAX) lines.push(`- and ${own.length - MAX} more steps (${own.slice(MAX).filter((s) => !verdicts[s.id]).length} not reviewed)`);
   const paths = [...new Set(own.filter((s) => s.path).map((s) => s.path))];
   if (paths.length) lines.push(`- Files viewed: ${paths.filter((p) => viewed.has(p)).length} of ${paths.length}`);
   if (meta.opened) {
     const never = own.filter((s) => !meta.opened.has(s.id)).map(name);
-    if (never.length === own.length && own.length > 1) lines.push(`- Never opened: all ${own.length} steps`);
+    if (!given && own.length > 3) { if (never.length) lines.push(`- Never opened: ${never.length} of ${own.length} steps`); }
+    else if (never.length === own.length && own.length > 1) lines.push(`- Never opened: all ${own.length} steps`);
     else if (never.length) lines.push(`- Never opened: ${never.slice(0, MAX).join(', ')}${never.length > MAX ? ', …' : ''}`);
   }
   if (questions.length) {
