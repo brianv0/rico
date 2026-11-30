@@ -680,19 +680,17 @@ async function loadView(v) {
   if (!v.loading) {
     v.loading = (async () => {
       const q = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.filename, ref: state.pr.headSha });
-      const text = await api('/api/file?' + q);
-      v.lines = text.split(/\r?\n/);
       v.diff = parsePatch(v.file.patch);
       v.rows = parsePatchRows(v.file.patch);
-      v.oldText = null;
-      v.oldLines = null;
-      if (state.pr.baseSha && v.rows.some((r) => r.type === 'del')) { // removed blocks are drawn from the old version
-        try {
-          const q2 = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.previous || v.file.filename, ref: state.pr.baseSha });
-          v.oldText = await api('/api/file?' + q2);
-          v.oldLines = v.oldText.split(/\r?\n/);
-        } catch { /* a bonus: without the old file the Source diff still shows removals */ }
-      }
+      // removed blocks are drawn from the old version: asked for alongside the new one, not after it
+      const q2 = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.previous || v.file.filename, ref: state.pr.baseSha || '' });
+      const oldP = state.pr.baseSha && v.rows.some((r) => r.type === 'del')
+        ? api('/api/file?' + q2).catch(() => null) // a bonus: without the old file the Source diff still shows removals
+        : null;
+      const text = await api('/api/file?' + q);
+      v.lines = text.split(/\r?\n/);
+      v.oldText = await oldP;
+      v.oldLines = v.oldText == null ? null : v.oldText.split(/\r?\n/);
       v.doc.textContent = '';
       v.text = text;
       v.loaded = true;

@@ -475,24 +475,27 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     if (!ref) throw new HttpError(400, 'Could not parse that as a GitHub PR, commit or branch (try https://github.com/owner/repo/pull/123, owner/repo#123, owner/repo@abc1234 or https://github.com/owner/repo/tree/my-branch).');
     const { owner, repo, number } = ref;
     const base = `/repos/${owner}/${repo}/pulls/${number}`;
-    const pull = await ghJson(base);
-    const files = [];
-    for (let page = 1; page <= 30; page++) {
-      const batch = await ghJson(`${base}/files?per_page=100&page=${page}`);
-      files.push(...batch);
-      if (batch.length < 100) break;
-    }
+    // Everything GitHub is asked for starts at once: the calls do not depend on each other (only the merge base needs the
+    // pull's two shas), so the load takes as long as the slowest call instead of the sum of them. A Worker keeps six
+    // connections open at a time and queues the rest, which is fine here.
+    const later = (p) => { p.catch(() => {}); return p; }; // awaited below; a failure must not be an unhandled rejection meanwhile
+    const pullP = ghJson(base);
+    const filesP = later((async () => {
+      const files = [];
+      for (let page = 1; page <= 30; page++) {
+        const batch = await ghJson(`${base}/files?per_page=100&page=${page}`);
+        files.push(...batch);
+        if (batch.length < 100) break;
+      }
+      return files;
+    })());
+    const loadedP = later(loadComments(owner, repo, number));
+    const reviewsP = readOnly || !getToken() ? [] : pages(`${base}/reviews`).catch(() => []);
+    const viewedP = viewedStates(owner, repo, number);
+    const pull = await pullP; // first, so a PR that is missing or out of reach is reported as that
     // The version GitHub diffs against is the merge base, not necessarily the base branch tip.
-    let baseSha = pull.base.sha;
-    try {
-      const cmp = await ghJson(`/repos/${owner}/${repo}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1`);
-      if (cmp.merge_base_commit?.sha) baseSha = cmp.merge_base_commit.sha;
-    } catch { /* fall back to the base sha */ }
-    const loaded = await loadComments(owner, repo, number);
-    const [reviews, viewedFiles] = await Promise.all([
-      readOnly || !getToken() ? [] : pages(`${base}/reviews`).catch(() => []),
-      viewedStates(owner, repo, number),
-    ]);
+    const baseP = ghJson(`/repos/${owner}/${repo}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1`).then((cmp) => cmp.merge_base_commit?.sha || pull.base.sha, () => pull.base.sha);
+    const [files, baseSha, loaded, reviews, viewedFiles] = await Promise.all([filesP, baseP, loadedP, reviewsP, viewedP]);
     return {
       viewerBaseline: viewerBaseline(reviews, loaded.comments, loaded.viewer),
       viewedFiles,
