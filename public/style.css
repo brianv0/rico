@@ -281,6 +281,10 @@ textarea { resize: vertical; padding: 8px 12px; }
 .dia-err { text-align: left; color: var(--danger); font-size: 13px; }
 .dia-err ul { margin: 4px 0 0; padding-left: 18px; }
 .dia-tools { display: flex; gap: 12px; align-items: flex-start; margin-top: 4px; font-size: 13px; }
+.dia-zg { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; padding: 0 2px; white-space: nowrap; }
+.dia-zg .dia-z { min-width: 22px; padding: 0 4px; font-size: 13px; line-height: 20px; text-align: center; }
+.dia-zg .dia-z[data-z="reset"] { border-left: 1px solid var(--border); border-radius: 0; margin-left: 2px; padding-left: 6px; }
+.dia-zl { min-width: 3.2em; text-align: center; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .dia-src { font-size: 13px; } .dia-src summary { color: var(--fg-muted); cursor: pointer; }
 
 /* source diff view */

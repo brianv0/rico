@@ -618,6 +618,56 @@ await step('Graphviz: nodes, edges and clusters map to their lines; undirected g
   await clickIn(5, 'dot-edge', 'b--c');
   assert.equal(await rangeLabel(), 'Comments on line 57');
 });
+// ---- pan and zoom (#10) ----
+const diaW = (n) => page.evaluate((n) => document.querySelectorAll('#doc iframe.dia-frame')[n].contentDocument.querySelector('svg').getBoundingClientRect().width, n);
+const diaFig = (n) => page.locator('#doc figure.dia:has(iframe.dia-frame)').nth(n); // the n-th drawn diagram, as frameSpot counts them
+const zoomBtn = (n, z) => diaFig(n).locator(`.dia-z[data-z="${z}"]`);
+const zoomLabel = (n) => diaFig(n).locator('.dia-zl').innerText();
+for (const [n, kind, key, line, name] of [[0, 'd2', 'github', 7, 'D2'], [2, 'm-node', 'C', 28, 'Mermaid'], [4, 'dot-edge', 'Server->GitHub', 50, 'Graphviz']]) {
+  await step(`${name}: zoom buttons scale the drawing; after zooming, a click still comments on the right line`, async () => {
+    const w0 = await diaW(n);
+    assert.equal(await zoomLabel(n), '100%');
+    await zoomBtn(n, 'in').click();
+    await zoomBtn(n, 'in').click();
+    const w2 = await diaW(n);
+    assert.ok(Math.abs(w2 / w0 - 1.5625) < 0.02, `two steps in: ${w0} -> ${w2}`);
+    assert.equal(await zoomLabel(n), '156%');
+    assert.equal(await page.locator('#composer').isHidden(), true, 'a zoom button does not open a comment');
+    await clickIn(n, kind, key);
+    assert.equal(await rangeLabel(), `Comments on line ${line}`);
+    await zoomBtn(n, 'out').click();
+    assert.equal(await zoomLabel(n), '125%');
+    await zoomBtn(n, 'reset').click();
+    assert.equal(await zoomLabel(n), '100%');
+    assert.ok(Math.abs((await diaW(n)) - w0) < 1, 'reset returns to the fitted size');
+  });
+}
+await step('diagrams: a drag pans a zoomed diagram and does not open a comment; Ctrl+wheel zooms at the pointer', async () => {
+  const n = 0;
+  for (let i = 0; i < 4; i++) await zoomBtn(n, 'in').click();
+  const box = await page.evaluate((n) => { const f = document.querySelectorAll('#doc iframe.dia-frame')[n]; f.scrollIntoView({ block: 'center' }); const r = f.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + Math.min(r.height, 300) / 2 }; }, n);
+  const scroll = () => page.evaluate((n) => { const e = document.querySelectorAll('#doc iframe.dia-frame')[n].contentDocument.scrollingElement; return [e.scrollLeft, e.scrollTop]; }, n);
+  const [l0, t0] = await scroll();
+  await page.mouse.move(box.x, box.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 60, box.y - 40, { steps: 6 });
+  await page.mouse.up();
+  const [l1, t1] = await scroll();
+  assert.ok(l1 > l0 + 30, `panned right: ${l0} -> ${l1}`);
+  assert.ok(t1 >= t0, `not up: ${t0} -> ${t1}`);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('#composer').isHidden(), true, 'a pan is not a click');
+  await zoomBtn(n, 'reset').click();
+  const w0 = await diaW(n);
+  await page.mouse.move(box.x, box.y);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -200);
+  await page.keyboard.up('Control');
+  await page.waitForFunction(([n, w0]) => document.querySelectorAll('#doc iframe.dia-frame')[n].contentDocument.querySelector('svg').getBoundingClientRect().width > w0 * 1.3, [n, w0], { timeout: 3000 });
+  assert.notEqual(await zoomLabel(n), '100%');
+  await zoomBtn(n, 'reset').click();
+  assert.equal(await page.locator('#composer').isHidden(), true);
+});
 await step('Graphviz: the dark theme drops the white page and inverts the colours', async () => {
   const bg = await page.evaluate(() => { const d = document.querySelectorAll('#doc iframe.dia-frame')[4].contentDocument; return getComputedStyle(d.querySelector('g.graph > polygon')).fill; });
   assert.match(bg, /rgba\(0, 0, 0, 0\)|transparent/);

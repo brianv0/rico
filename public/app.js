@@ -1908,6 +1908,27 @@ function showDiagram(fig, res) {
     out.append(frame);
     // diagrams are capped in height so one big graph cannot push the document off-screen
     if (!tools) {
+      // zoom: the page drives it (the frame runs no script); the frame scrolls to pan, so hit-testing needs no maths
+      const zbtn = (label, title, act) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn-link dia-z';
+        b.dataset.z = act;
+        b.textContent = label;
+        b.title = title;
+        b.setAttribute('aria-label', title);
+        b.addEventListener('click', () => fig.zoomer?.[act]());
+        return b;
+      };
+      const zl = document.createElement('span');
+      zl.className = 'dia-zl';
+      zl.textContent = '100%';
+      const zg = document.createElement('span');
+      zg.className = 'dia-zg';
+      zg.setAttribute('role', 'group');
+      zg.setAttribute('aria-label', 'Zoom');
+      zg.title = 'Ctrl/⌘ + wheel or pinch to zoom; drag to pan';
+      zg.append(zbtn('−', 'Zoom out', 'out'), zl, zbtn('+', 'Zoom in', 'in'), zbtn('Reset', 'Fit the diagram to the frame', 'reset'));
       const zoom = document.createElement('button');
       zoom.type = 'button';
       zoom.className = 'linkish dia-zoom';
@@ -1919,7 +1940,7 @@ function showDiagram(fig, res) {
       });
       const t = document.createElement('div');
       t.className = 'dia-tools';
-      t.append(zoom, fig.querySelector('details'));
+      t.append(zg, zoom, fig.querySelector('details'));
       fig.append(t);
     }
     return;
@@ -1939,13 +1960,94 @@ let marked = null; // the element a pending comment is about
 const glow = (el, on) => { if (el) el.style.filter = on ? 'drop-shadow(0 0 4px #2f6fed)' : ''; };
 function markElement(el) { glow(marked, false); marked = el; glow(marked, true); }
 
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 8;
+// Pan and zoom for one diagram frame (#10). Zoom sets the drawing's width (1 = fitted to the frame, never past its natural
+// size) and the frame scrolls to pan, so the clicked element's own box, and with it hit-testing and the composer's place, stay
+// right at any zoom. Everything here runs in the page: the frame itself has no script.
+function zoomer(fig, frame, svg, fit) {
+  const d = frame.contentDocument;
+  const sc = () => d.scrollingElement || d.documentElement;
+  let s = 1;
+  let base = 0; // the drawing's width at 1
+  const own = { width: svg.style.width, maxWidth: svg.style.maxWidth }; // a renderer's own sizing (Mermaid sets max-width), for 1
+  const label = () => { const l = fig.querySelector('.dia-zl'); if (l) l.textContent = Math.round(s * 100) + '%'; };
+  const set = (next, px, py) => { // px, py: the point (frame coordinates) that stays put
+    next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
+    if (Math.abs(next - 1) < 0.01) next = 1;
+    if (next === s) return;
+    if (s === 1) base = svg.getBoundingClientRect().width;
+    if (!base) return;
+    const e = sc();
+    const r = svg.getBoundingClientRect();
+    const ox = px - r.left; // the point, on the drawing, before
+    const oy = py - r.top;
+    const k = next / s;
+    s = next;
+    if (s === 1) { svg.style.width = own.width; svg.style.maxWidth = own.maxWidth; } else { svg.style.maxWidth = 'none'; svg.style.width = base * s + 'px'; }
+    fit();
+    const r2 = svg.getBoundingClientRect();
+    e.scrollLeft += r2.left + ox * k - px;
+    e.scrollTop += r2.top + oy * k - py;
+    fig.classList.toggle('zoomed', s !== 1);
+    label();
+  };
+  const mid = () => [frame.clientWidth / 2, Math.min(frame.clientHeight, svg.getBoundingClientRect().height) / 2];
+  const z = {
+    get scale() { return s; },
+    in: () => set(s * 1.25, ...mid()),
+    out: () => set(s / 1.25, ...mid()),
+    reset: () => { set(1, 0, 0); sc().scrollLeft = 0; sc().scrollTop = 0; },
+    set,
+    dragged: false,
+  };
+  // Ctrl/Cmd + wheel, and a trackpad pinch (which the browser sends as one), zoom at the pointer; a plain wheel scrolls as before
+  d.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    set(s * Math.exp(-Math.max(-100, Math.min(100, e.deltaMode ? e.deltaY * 16 : e.deltaY)) / 300), e.clientX, e.clientY);
+  }, { passive: false });
+  // Drag pans, when there is anything to pan to. A drag is not a click: it must not open a comment.
+  let start = null;
+  d.addEventListener('pointerdown', (e) => {
+    z.dragged = false;
+    if (e.button !== 0) return;
+    const el = sc();
+    start = { x: e.clientX, y: e.clientY, l: el.scrollLeft, t: el.scrollTop, id: e.pointerId };
+  });
+  d.addEventListener('pointermove', (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (!z.dragged && Math.hypot(dx, dy) < 4) return;
+    if (!z.dragged) { z.dragged = true; d.documentElement.classList.add('panning'); try { d.documentElement.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
+    e.preventDefault();
+    const el = sc();
+    el.scrollLeft = start.l - dx;
+    el.scrollTop = start.t - dy;
+  });
+  const end = () => { start = null; d.documentElement.classList.remove('panning'); };
+  d.addEventListener('pointerup', end);
+  d.addEventListener('pointercancel', () => { end(); z.dragged = false; });
+  d.addEventListener('dragstart', (e) => e.preventDefault()); // an <image> or a link inside the drawing would start a native drag
+  label();
+  fig.classList.remove('zoomed');
+  return z;
+}
+
 function wireFrame(fig, frame, res) {
   const d = frame.contentDocument;
   const svg = d && d.querySelector('svg');
   if (!svg) return;
-  const fit = () => { frame.style.height = Math.ceil(svg.getBoundingClientRect().height) + 4 + 'px'; layoutFor(fig); };
+  const fit = () => {
+    const sc = d.scrollingElement || d.documentElement;
+    const bar = sc.scrollWidth > sc.clientWidth + 1 ? frame.offsetHeight - frame.clientHeight || 16 : 0; // room for a horizontal scrollbar
+    frame.style.height = Math.ceil(svg.getBoundingClientRect().height) + 4 + bar + 'px';
+    layoutFor(fig);
+  };
   fit();
   new ResizeObserver(() => fit()).observe(frame);
+  fig.zoomer = zoomer(fig, frame, svg, fit);
   const hit = (t) => { try { return res.resolve(t); } catch { return null; } };
   d.addEventListener('mouseover', (e) => {
     const h = hit(e.target);
@@ -1958,6 +2060,7 @@ function wireFrame(fig, frame, res) {
   d.addEventListener('click', (e) => { // capture: also stops links inside the diagram from navigating
     e.preventDefault();
     e.stopPropagation();
+    if (fig.zoomer.dragged) { fig.zoomer.dragged = false; return; } // the end of a pan, not a click
     use(viewOfNode(fig)); // clicks inside the frame never reach the page's own handlers
     onDiagramClick(fig, hit(e.target), frame);
   }, true);
