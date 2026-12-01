@@ -1203,3 +1203,20 @@ export function agentSignals(pr) {
   for (const c of commits) for (const t of c.trailers || []) if (!link && /-Session$/i.test(t.key) && /^https:\/\/\S+$/.test(t.value)) link = t.value;
   return { found, link };
 }
+
+/**
+ * The source line (1-based, within [s, e]) that holds an image: found by its src as written, then by the file name,
+ * then by its alt text. `nth` picks the nth image with the same match in the block (0-based). Falls back to s.
+ */
+export function imageLine(lines, s, e, { src = '', alt = '', nth = 0 } = {}) {
+  const base = src.split(/[?#]/)[0].split('/').pop();
+  for (const t of [src, base, alt]) {
+    if (!t) continue;
+    let seen = 0;
+    for (let n = s; n <= e; n++) {
+      const l = lines[n - 1] || '';
+      for (let i = l.indexOf(t); i >= 0; i = l.indexOf(t, i + t.length)) if (seen++ === nth) return n;
+    }
+  }
+  return s;
+}

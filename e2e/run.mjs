@@ -174,6 +174,39 @@ await step('replying from the margin posts to GitHub and appends to the thread',
 });
 // ---- source diff view ----
 const card = (path) => page.locator(`.file-card[data-path="${path}"]`);
+await step('a thread card that grows after it is placed (an edit, a reply box) stays inside its file (#25 screenshot)', async () => {
+  const fits = () => page.evaluate(() => {
+    const cards = [...document.querySelectorAll('#margin .thread')];
+    const last = cards.reduce((a, c) => (c.getBoundingClientRect().bottom > a.getBoundingClientRect().bottom ? c : a));
+    const body = last.closest('.file-body').getBoundingClientRect();
+    return { card: Math.round(last.getBoundingClientRect().bottom), body: Math.round(body.bottom) };
+  });
+  await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('#margin .thread')];
+    const last = cards.reduce((a, c) => (c.getBoundingClientRect().bottom > a.getBoundingClientRect().bottom ? c : a));
+    const tall = document.createElement('div'); tall.id = 'e2e-tall'; tall.style.height = '2400px'; last.append(tall);
+  });
+  await page.waitForFunction(() => { const t = document.getElementById('e2e-tall'); return t && t.closest('.file-body').getBoundingClientRect().bottom >= t.getBoundingClientRect().bottom; }, null, { timeout: 3000 }).catch(() => {});
+  const f = await fits();
+  await page.evaluate(() => document.getElementById('e2e-tall').remove());
+  assert.ok(f.card <= f.body, `card bottom ${f.card} runs past its file body ${f.body}`);
+  // a hovered card that peeks (shows its folded replies) overlays the cards below it, but still not the next file
+  const tops = () => page.evaluate(() => [...document.querySelectorAll('#margin .thread')].map((c) => Math.round(c.getBoundingClientRect().top + scrollY)));
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await frames(); // the margin settles after the tall card above shrank back
+  const before = await tops();
+  await page.evaluate(() => {
+    const first = document.querySelector('#margin .thread');
+    const tall = document.createElement('div'); tall.id = 'e2e-tall'; tall.style.height = '4000px';
+    first.classList.add('peek'); first.append(tall);
+  });
+  await page.waitForFunction(() => { const t = document.getElementById('e2e-tall'); return t.closest('.file-body').getBoundingClientRect().bottom >= t.getBoundingClientRect().bottom; }, null, { timeout: 3000 }).catch(() => {});
+  await frames();
+  const g = await page.evaluate(() => { const t = document.getElementById('e2e-tall'); return { card: Math.round(t.getBoundingClientRect().bottom), body: Math.round(t.closest('.file-body').getBoundingClientRect().bottom) }; });
+  assert.deepEqual(await tops(), before, 'a peeking card does not move its neighbours');
+  await page.evaluate(() => { document.getElementById('e2e-tall').remove(); document.querySelector('#margin .thread').classList.remove('peek'); });
+  assert.ok(g.card <= g.body, `peeking card bottom ${g.card} runs past its file body ${g.body}`);
+});
 await step('source diff: unified diff with both line numbers, hunks and GitHub diff colours', async () => {
   const c = card('docs/plan.md');
   await c.getByRole('button', { name: 'Source diff' }).click();
@@ -437,6 +470,28 @@ await step('line mapping is exact for every block and range in a complex documen
   await page.locator('#doc img').first().scrollIntoViewIfNeeded();
   await page.waitForFunction(() => { const i = document.querySelector('#doc img'); return i && i.complete && i.naturalWidth === 1; }, null, { timeout: 15000 });
   assert.deepEqual(res.bad, [], JSON.stringify(res.bad));
+});
+await step('images: clicking an image, loaded or showing only its alt text, offers a comment on its source line (#24)', async () => {
+  const img = page.locator('#doc img').first();
+  await img.evaluate((i) => { i.style.width = '40px'; i.style.height = '20px'; }); // the fixture's image is 1x1: give the mouse something to hit
+  await img.scrollIntoViewIfNeeded();
+  await img.click();
+  await page.waitForFunction(() => { const p = window.__rico.state.sel; return !!p && !document.getElementById('selbar').hidden; }, null, { timeout: 5000 });
+  const s = await page.evaluate(() => { const p = window.__rico.state.sel; return { start: p.start, end: p.end, side: p.side, about: p.about, q: p.quoteMd }; });
+  assert.deepEqual([s.start, s.end, s.side, s.about], [61, 61, 'RIGHT', 'image “alt text”']);
+  assert.match(s.q, /^```markdown\nFinal paragraph with an image !\[alt text\]\(img\/x\.png\)/);
+  await page.click('#sb-comment');
+  await page.waitForSelector('#composer:not([hidden])');
+  assert.equal(await page.locator('#c-qinc').isChecked(), true, 'the reader sees the picture, not the markdown: quote it');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__rico.state.pending && document.querySelector('#c-cancel')?.click());
+  // a broken image: the browser shows only its alt text, which has no text node to anchor a drag to
+  const was = await img.evaluate((i) => { const w = i.getAttribute('src'); i.setAttribute('src', 'data:image/png;base64,AAAA'); i.style.width = ''; i.style.height = ''; return w; });
+  await page.waitForFunction(() => { const i = document.querySelector('#doc img'); return i.complete && !i.naturalWidth; });
+  await img.click();
+  await page.waitForFunction(() => { const p = window.__rico.state.sel; return !!p && !document.getElementById('selbar').hidden && p.about === 'image “alt text”' && p.start === 61; }, null, { timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await img.evaluate((i, w) => { i.setAttribute('src', w); i.style.width = ''; i.style.height = ''; }, was);
 });
 // ---- diagrams (D2 + Mermaid + Graphviz), all client-side in sandboxed frames ----
 // Viewport coordinates of an element inside the n-th diagram frame, scrolled into view.

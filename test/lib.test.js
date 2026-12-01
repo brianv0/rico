@@ -739,3 +739,17 @@ test('buildReceipt: with no verdict given on a long flow, one line says so inste
   assert.equal(buildReceipt(steps, {}, new Set(['a.md']), [], [], { head: 'abc1234', opened: new Set(['a']) }), '**Reviewed with Rico** (head abc1234)\n- No verdicts given (5 steps)\n- Files viewed: 1 of 5\n- Never opened: 4 of 5 steps');
   assert.match(buildReceipt(steps, { a: 'ok' }, new Set(), [], [], {}), /\n- a: looks right\n- b: not reviewed\n/);
 });
+
+import { imageLine } from '../public/lib.js';
+test('imageLine: finds the line that holds an image (#24)', () => {
+  const L = ['Intro.', '', 'See ![A diagram of the rollout stages](img/rollout.png) here', 'and ![logo](img/logo.svg?v=2)', '<img alt="raw" src="pics/raw.png">'];
+  assert.equal(imageLine(L, 1, 5, { src: 'img/rollout.png', alt: 'A diagram of the rollout stages' }), 3);
+  assert.equal(imageLine(L, 1, 5, { src: 'img/logo.svg?v=2' }), 4);
+  assert.equal(imageLine(L, 1, 5, { src: './pics/raw.png' }), 5, 'by file name when the path is written differently');
+  assert.equal(imageLine(L, 1, 5, { alt: 'logo' }), 4, 'by alt text when there is no src');
+  assert.equal(imageLine(L, 1, 5, { src: 'missing.png' }), 1, 'falls back to the first line');
+  const twice = ['![a](x.png) ![b](x.png)', '![c](x.png)'];
+  assert.equal(imageLine(twice, 1, 2, { src: 'x.png', nth: 0 }), 1);
+  assert.equal(imageLine(twice, 1, 2, { src: 'x.png', nth: 1 }), 1);
+  assert.equal(imageLine(twice, 1, 2, { src: 'x.png', nth: 2 }), 2);
+});

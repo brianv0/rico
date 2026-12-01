@@ -5,7 +5,7 @@ import {
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups } from './lib.js';
+import { patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, imageLine } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -166,6 +166,7 @@ if (window.DOMPurify) {
       }
     }
     if (node.tagName === 'IMG' && node.hasAttribute('src')) {
+      node.setAttribute('data-src', node.getAttribute('src')); // as written in the source: finds the image's line for a comment
       const path = state.pr ? resolveRepoPath(fileDir(), node.getAttribute('src')) : null;
       if (path && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)) node.setAttribute('src', '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: state.pr.headSha, path }));
       else if (path) node.removeAttribute('src'); // not an image we can serve: do not request it
@@ -764,7 +765,14 @@ async function loadView(v) {
       v.loaded = true;
       withView(v, () => renderDoc(text));
       afterViewLoad(v);
-      new ResizeObserver(() => { cancelAnimationFrame(v.raf); v.raf = requestAnimationFrame(() => withView(v, layoutMargin)); }).observe(v.doc);
+      const relayout = () => { cancelAnimationFrame(v.raf); v.raf = requestAnimationFrame(() => withView(v, layoutMargin)); };
+      new ResizeObserver(relayout).observe(v.doc);
+      // a card that grows after it was placed (an edit, a reply box, a longer comment polled in) must push the cards below it
+      // down and the file body with it, or it runs over the file's footer and into the next file
+      // A card that peeks (hovered: its folded replies and clamped text shown) overlays its neighbours on purpose, so they stay
+      // put; only the file body grows to hold it.
+      v.cardsRO = new ResizeObserver((es) => { if (es.every((e) => e.target.classList.contains('peek'))) fitMargin(v); else relayout(); });
+      for (const c of v.track.children) v.cardsRO.observe(c);
     })().finally(() => { v.loading = null; });
   }
   await v.loading;
@@ -1496,6 +1504,7 @@ function renderMargin() {
   if (!cur || !margin) return;
   cur.track.textContent = '';
   cur.svg.textContent = '';
+  cur.cardsRO?.disconnect();
   marginItems = cur.marginItems = [];
   if (!state.file) return;
   const path = state.file.filename;
@@ -1552,6 +1561,7 @@ function renderMargin() {
     n.dataset.note = '1';
     cur.track.append(n);
   }
+  if (cur.cardsRO) for (const c of cur.track.children) cur.cardsRO.observe(c);
   renderGeneral();
   paintQuoteHighlights();
   layoutMargin();
@@ -1671,6 +1681,13 @@ function layoutMargin() {
   v.pts = pts;
   v.trackH = m;
   scheduleSync();
+}
+
+// The margin (and with it the file body) is at least as tall as its lowest card, as it stands now.
+function fitMargin(v) {
+  if (v.margin.parentElement.classList.contains('sync') || !v.margin.style.height) return; // synced: a fixed window; narrow: cards flow
+  const need = Math.max(0, ...[...v.track.children].map((c) => c.offsetTop + c.offsetHeight + 8));
+  if (need > parseFloat(v.margin.style.height)) v.margin.style.height = need + 'px';
 }
 
 const mapD = mapPosition;
@@ -2155,7 +2172,7 @@ function finishSelection(start, end, segments, range, opts = {}) {
 function describeSelection(range) {
   const sideOf = (n) => { const b = n.parentElement && n.parentElement.closest('[data-l]'); return b && doc.contains(b) ? (isRemoved(b) || inDel(n) ? 'LEFT' : 'RIGHT') : null; };
   const mapped = spanNodes(range).filter((x) => sideOf(x.node));
-  if (!mapped.length) return null;
+  if (!mapped.length) return imageSelection(range);
   const right = mapped.filter((x) => sideOf(x.node) === 'RIGHT');
   const use = right.length ? right : mapped;
   const a = lineAt(use[0].node, use[0].s, 'start');
@@ -2164,6 +2181,32 @@ function describeSelection(range) {
   const mixed = right.length > 0 && mapped.length > right.length;
   const side = right.length ? 'RIGHT' : 'LEFT';
   return finishSelection(Math.min(a, z), Math.max(a, z), segmentsFor(range, { mixed }), range, { side, touchesRemoved: mixed });
+}
+
+// An image has no text node (a broken one only shows its alt text), so a selection over it, or a click on it, comments on
+// the source line that holds the image.
+function imageSelection(range) {
+  const img = [...doc.querySelectorAll('img')].find((i) => range.intersectsNode(i) && i.closest('[data-l]') && !i.closest('.away'));
+  if (!img) return null;
+  const block = img.closest('[data-l]');
+  const old = isRemoved(block) || !!img.closest('.wdel');
+  const lines = old ? (cur.oldLines || []) : state.lines;
+  const [a, z] = (old && block.dataset.lo ? block.dataset.lo : block.dataset.l).split('-').map(Number);
+  const b = trimBlock(lines, a, z);
+  const src = img.dataset.src || '';
+  const alt = img.getAttribute('alt') || '';
+  const same = [...block.querySelectorAll('img')].filter((i) => (src ? i.dataset.src === src : i.getAttribute('alt') === alt));
+  const n = imageLine(lines, b.s, b.e, { src, alt, nth: Math.max(0, same.indexOf(img)) });
+  const r = document.createRange();
+  r.selectNode(img);
+  const sel = finishSelection(n, n, [{ kind: 'code', lang: 'markdown', text: (lines[n - 1] || '').trim() }], r, { side: old ? 'LEFT' : 'RIGHT' });
+  const name = alt || src.split(/[?#]/)[0].split('/').pop();
+  sel.about = name ? `image “${name}”` : 'image';
+  sel.aboutShort = sel.about;
+  sel.includeDefault = true; // the markdown is not what the reader sees: say which image
+  sel.image = img;
+  sel.rect = img.getBoundingClientRect();
+  return sel;
 }
 
 function rangeText(start, end, anchor, side = 'RIGHT') {
@@ -2331,6 +2374,7 @@ function showComposer(sel, suggest = sel.suggest) {
   composer.hidden = false;
   setSelHighlight(sel.about || sel.rows ? null : sel.range); // an element or a diff line highlights itself, not a text range
   for (const r of sel.rows || []) r.classList.add('d-sel');
+  if (sel.image) markElement(sel.image);
   placeComposer(sel.range, sel.rect);
   (sel.suggest ? $('#c-sugtext') : $('#c-body')).focus({ preventScroll: true });
 }
@@ -2389,6 +2433,19 @@ function onSelect(pt) {
 let downInDoc = false;
 $('#cards').addEventListener('mousedown', (e) => { downInDoc = !!(e.target.closest && e.target.closest('.rico-doc')); }, true);
 $('#cards').addEventListener('mouseup', (e) => { if (!downInDoc) return; const pt = { x: e.clientX, y: e.clientY }; setTimeout(() => onSelect(pt), 0); });
+$('#cards').addEventListener('click', (e) => { // an image, loaded or not, has no text to drag over: a click selects it
+  const img = e.target.closest && e.target.closest('.rico-doc img');
+  if (!img || img.closest('a') || !img.closest('[data-l]')) return;
+  const pt = { x: e.clientX, y: e.clientY };
+  setTimeout(() => { // after the click's own handling, which leaves the selection collapsed
+    const r = document.createRange();
+    r.selectNode(img);
+    const s = window.getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+    onSelect(pt);
+  }, 0);
+});
 $('#cards').addEventListener('keyup', (e) => { if (e.shiftKey || e.key === 'Shift') setTimeout(onSelect, 0); });
 
 // Unsent text in the comment box survives a reload (or a sign-in round trip): everything but the live Range is saved.
