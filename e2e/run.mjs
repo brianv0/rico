@@ -4,6 +4,8 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { startFake, SHA } from '../test/fake-github.js';
 
@@ -15,7 +17,8 @@ const fake = await startFake();
 const apiPort = fake.port;
 
 const PORT = 4400 + Math.floor(Math.random() * 400);
-const srv = spawn('node', ['server.js'], { cwd: root, env: { ...process.env, PORT, GITHUB_TOKEN: 't', GITHUB_API_URL: `http://127.0.0.1:${apiPort}` } });
+const imageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rico-img-')); // pasted images (#25); the hosted app uses R2
+const srv = spawn('node', ['server.js'], { cwd: root, env: { ...process.env, PORT, GITHUB_TOKEN: 't', GITHUB_API_URL: `http://127.0.0.1:${apiPort}`, RICO_IMAGE_DIR: imageDir } });
 await new Promise((r) => srv.stdout.on('data', (d) => String(d).includes('running') && r()));
 
 const browser = await chromium.launch();
@@ -492,6 +495,35 @@ await step('images: clicking an image, loaded or showing only its alt text, offe
   await page.waitForFunction(() => { const p = window.__rico.state.sel; return !!p && !document.getElementById('selbar').hidden && p.about === 'image “alt text”' && p.start === 61; }, null, { timeout: 5000 });
   await page.keyboard.press('Escape');
   await img.evaluate((i, w) => { i.setAttribute('src', w); i.style.width = ''; i.style.height = ''; }, was);
+});
+await step('pasting an image into the comment box uploads a shrunken copy and inserts its markdown (#25)', async () => {
+  await page.evaluate(() => { // a selection, then Ctrl+Alt+M opens the composer on it
+    const p = [...document.querySelectorAll('#doc p')].find((x) => x.textContent.trim().length > 20);
+    p.scrollIntoView({ block: 'center' });
+    const r = document.createRange(); r.selectNodeContents(p);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  });
+  await page.keyboard.press('Control+Alt+KeyM');
+  await page.waitForSelector('#composer:not([hidden])');
+  await page.fill('#c-body', 'Looks off here: ');
+  await page.evaluate(async () => { // a 3200x1800 screenshot-sized PNG on the clipboard
+    const c = document.createElement('canvas'); c.width = 3200; c.height = 1800;
+    const g = c.getContext('2d'); g.fillStyle = '#2f6fed'; g.fillRect(0, 0, 3200, 1800); g.fillStyle = '#fff'; g.font = '200px sans-serif'; g.fillText('Rico', 400, 900);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    const dt = new DataTransfer(); dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+    const ta = document.getElementById('c-body'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  assert.match(await page.inputValue('#c-body'), /^Looks off here: !\[(Uploading image #\d+…\]\(\)|image\]\(http)/, 'a placeholder (or the link) goes in at the cursor');
+  await page.waitForFunction(() => /!\[image\]\(http:\/\/localhost:\d+\/img\/[0-9a-f]{64}\.webp\)$/.test(document.getElementById('c-body').value), null, { timeout: 15000 });
+  const url = (await page.inputValue('#c-body')).match(/\((http[^)]+)\)/)[1];
+  const got = await page.evaluate(async (u) => { const r = await fetch(u); const b = await createImageBitmap(await r.blob()); return { type: r.headers.get('Content-Type'), w: b.width, h: b.height }; }, url);
+  assert.deepEqual(got, { type: 'image/webp', w: 2560, h: 1440 }, 'shrunk to 2560px on the long side, as WebP');
+  assert.equal(fs.readdirSync(imageDir).length, 1);
+  // not an image: nothing is inserted
+  await page.evaluate(() => { const dt = new DataTransfer(); dt.items.add(new File(['hello'], 'notes.txt', { type: 'text/plain' })); document.getElementById('c-body').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
+  assert.doesNotMatch(await page.inputValue('#c-body'), /notes/);
+  await page.click('#c-cancel');
 });
 // ---- diagrams (D2 + Mermaid + Graphviz), all client-side in sandboxed frames ----
 // Viewport coordinates of an element inside the n-th diagram frame, scrolled into view.

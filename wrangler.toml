@@ -13,7 +13,7 @@ keep_vars = true
 directory = "dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"   # /github.com/owner/repo/7 serves the app
-run_worker_first = ["/api/*", "/auth/*", "/github.com/*"]   # PR pages too: see the Worker
+run_worker_first = ["/api/*", "/auth/*", "/github.com/*", "/img/*"]   # PR pages too: see the Worker
 
 [vars]
 # GITHUB_CLIENT_ID (not secret; the OAuth app's client id) is set in the dashboard or here, e.g. GITHUB_CLIENT_ID = "Iv1.abc..."
@@ -34,6 +34,16 @@ id = "4cc5499ef6ed4dc5bc4ba5eff5c02ed3"
 
 # Usage: each signed-in app load and posted comment is one data point with the user's GitHub login (see /privacy),
 # read with `npm run usage`. Kept by Cloudflare for about three months. Created on first write.
+# Images pasted into comments (#25), served from /img/<sha256>.<ext>. Standard storage: its free tier (10 GB-month, 1M writes,
+# 10M reads) covers Rico, egress is free, and Infrequent Access would add retrieval fees and a 30-day minimum for nothing.
+# R2 must be enabled on the account first (Cloudflare dashboard > R2), then create the buckets once and uncomment both blocks
+# (this one and [[env.stage.r2_buckets]]): a binding to a missing bucket fails the deploy. Without it, uploads answer 501.
+#   npx wrangler r2 bucket create rico-images
+#   npx wrangler r2 bucket create rico-images-stage
+# [[r2_buckets]]
+# binding = "IMAGES"
+# bucket_name = "rico-images"
+
 [[analytics_engine_datasets]]
 binding = "AU"
 dataset = "active_users"
@@ -60,6 +70,11 @@ name = "ERROR_LIMIT"
 namespace_id = "1002"
 simple = { limit = 10, period = 60 }
 
+[[ratelimits]]
+name = "IMAGE_LIMIT"
+namespace_id = "1003"
+simple = { limit = 30, period = 60 }   # image uploads per client IP
+
 # Staging: the same Worker as its own deployment at https://stage.ricorico.dev (`npm run deploy:stage`).
 # It needs its own GitHub OAuth app (callback https://stage.ricorico.dev/auth/callback) and its own secrets:
 #   npx wrangler secret put GITHUB_CLIENT_SECRET --env stage
@@ -72,6 +87,10 @@ routes = [{ pattern = "stage.ricorico.dev", custom_domain = true }]
 [env.stage.vars]
 GITHUB_CLIENT_ID = "Ov23lijOuGwLW5Cqcg9L"   # the stage OAuth app (callback https://stage.ricorico.dev/auth/callback)
 OAUTH_SCOPE = "repo"
+
+# [[env.stage.r2_buckets]]   # bindings are not inherited by an environment; stage keeps its own images (see [[r2_buckets]])
+# binding = "IMAGES"
+# bucket_name = "rico-images-stage"
 
 [env.stage.observability]
 enabled = true
@@ -88,6 +107,11 @@ simple = { limit = 150, period = 60 }
 name = "ERROR_LIMIT"
 namespace_id = "2002"
 simple = { limit = 10, period = 60 }
+
+[[env.stage.ratelimits]]
+name = "IMAGE_LIMIT"
+namespace_id = "2003"
+simple = { limit = 30, period = 60 }
 
 [[env.stage.kv_namespaces]]
 binding = "SESSIONS"

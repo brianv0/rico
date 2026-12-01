@@ -76,6 +76,14 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   - **Reactions** show under each comment; the ☺ picker adds one (`POST /pulls/comments/{id}/reactions`), clicking your own removes it.
   - Unsent text (the comment box, reply boxes) is saved in this browser and comes back after a reload or a sign-in. Signed out
     (preview), *Comment* keeps the box open with a sign-in link that returns to the same page.
+  - **Images:** paste or drop an image into any comment box (comment, reply, edit, review summary) and it goes in as
+    `![image](…)`, like GitHub's own box. GitHub has no API for comment attachments, so the hosted app keeps them in Cloudflare
+    R2 and links to `/img/<sha256>.<ext>`. The browser first shrinks the image (long side at most 2560 px, at most 1 MB; GitHub's
+    own 10 MB limit applies to what you paste) and re-encodes it as WebP, which drops its metadata; the server then accepts only
+    PNG, JPEG, WebP or GIF and strips EXIF (GPS), XMP, ICC and text blocks again (`src/images.js`). The same image is stored once.
+    The local server has nowhere GitHub could read an image from, so it refuses uploads unless `RICO_IMAGE_DIR` is set (tests).
+  - **Images in the text** (loaded, or broken and showing only their alt text) can be clicked or selected: the comment goes on
+    the source line that holds the image and quotes that markdown line.
   - **Ctrl/Cmd+Alt+M** comments on the current selection. The pill has one *Comment* icon; the quote is added by itself when the
     selection is part of a line, a diagram, or outside the diff.
 - **Live refresh.** While the tab is visible Rico re-reads the PR's comments every ~25 s with conditional requests
@@ -230,6 +238,10 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   shown with an install hint. Click a **node or edge** to comment on the source
   line that defines it (the comment box names the element); click empty space to comment on the whole block;
   open "source" to comment on a specific line. Broken diagrams show their compile errors inline.
+  - *Pan and zoom.* A diagram starts fitted to the frame (never past its natural size). **− / + / Reset** under it, or
+    Ctrl/⌘ + wheel and a trackpad pinch, zoom; a plain wheel scrolls; a drag pans (and is not a click, so it opens no comment).
+    Zoom changes the drawing's size and the frame scrolls, so clicks still map to the right element at any zoom. *Expand*
+    lifts the 380px height cap. All of it runs in the page: the frame keeps its no-script CSP.
   - *Line mapping.* D2: exact, from the compiler's source ranges (a node defined on several lines anchors to its
     first definition and lists the others). Mermaid: from element ids and labels (flowchart nodes and edges,
     sequence actors and messages); anything it cannot place falls back to the whole block. Graphviz: from the node names,
@@ -285,8 +297,7 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 ```
 
 ## Known limits
-- Removed blocks are whole blocks: a paragraph with one changed line shows the full old paragraph in red above the new
-  one (no word-level highlighting). A removed list item or table row is placed back in its list or table; everything
+- A removed list item or table row is placed back in its list or table; everything
   else becomes a standalone block. If the old file can't be fetched, removals are still visible in the Source diff.
 - Resolve, thread permissions and pending reviews need GraphQL. If it is unavailable (some proxies block it) Rico still loads and
   comments, but resolve/reopen and *Start a review* are not offered or fail with GitHub's message.
@@ -320,7 +331,7 @@ highlighting come from `github-markdown-css`, `@highlightjs/cdn-assets` and `dom
 
 Rico also runs as a hosted app on Cloudflare Workers. People sign in with **GitHub OAuth** and review as themselves;
 there is no shared token. The access token lives only in an encrypted, `HttpOnly` cookie (AES-GCM, key derived from
-`SESSION_SECRET`), and nothing is stored on the server. The same code serves the app: `src/github.js` is shared by the
+`SESSION_SECRET`); the server stores nothing else but images pasted into comments. The same code serves the app: `src/github.js` is shared by the
 local server and the Worker (`src/worker.js`).
 
 1. **Create a GitHub OAuth app** (GitHub → Settings → Developer settings → OAuth Apps → New). Set the
@@ -351,6 +362,17 @@ on stage, merge or push it to `stage`; `main` stays production. By hand: `npm ru
 the script (`scripts/build-embed.mjs`, `src/worker-embed.js`, `wrangler.embed.toml`; about 7 MB gzipped, so it needs a paid
 Workers plan). Use it where the Workers Assets upload cannot be made, for example behind an API proxy that replaces the
 short-lived upload key wrangler sends. A later `npm run deploy` switches back to Workers Assets.
+
+**Pasted images.** Uploads need an R2 bucket bound as `IMAGES`. R2 must be enabled on the account (dashboard → R2, which
+asks for a payment method even for the free tier). Then create the buckets and uncomment the two `r2_buckets` blocks in
+`wrangler.toml`:
+```bash
+npx wrangler r2 bucket create rico-images
+npx wrangler r2 bucket create rico-images-stage
+```
+They use Standard storage: its free tier (10 GB-month, 1M writes, 10M reads a month) covers Rico, and R2 egress is free.
+Infrequent Access would add retrieval fees and a 30-day minimum. Uploads are limited to 30 a minute per IP (`IMAGE_LIMIT`).
+Without the binding, uploads answer 501 and the comment box says so.
 
 **Session storage.** By default the whole session is the encrypted cookie (like oauth2-proxy's cookie store). For
 stronger handling, bind a KV namespace named `SESSIONS` (see the commented block in `wrangler.toml`): the token is then

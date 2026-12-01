@@ -1,10 +1,12 @@
 // Rico on Cloudflare Workers: signs people in with a GitHub OAuth app, keeps their token in an
 // encrypted HttpOnly cookie, and proxies the same GitHub API calls as the local server. The static
-// app (dist/) is served by Workers Assets. Nothing is stored server-side.
+// app (dist/) is served by Workers Assets. The only things stored server-side are sessions (KV, ciphertext) and images pasted
+// into comments (R2, see src/images.js).
 import { createGithub, HttpError } from './github.js';
 import { seal, open, readCookie, setCookie } from './session.js';
 import { secure } from './security.js';
 import { parsePrPath } from '../public/lib.js';
+import { MAX_STORED, stripMetadata, imageName, IMG_PATH, typeOfExt } from './images.js';
 
 const SESSION = 'rico_session';
 const OAUTH = 'rico_oauth';
@@ -167,6 +169,7 @@ async function api(request, env, url) {
   const sess = await readSession(env, request.headers.get('Cookie'));
   if (url.pathname === '/api/event') return flowEvent(request, env, url, sess);
   if (!sess?.t) return preview(env, request, url);
+  if (url.pathname === '/api/image') return uploadImage(request, env, url);
   const github = createGithub({
     apiUrl: env.GITHUB_API_URL || 'https://api.github.com',
     getToken: () => {
@@ -190,6 +193,50 @@ async function api(request, env, url) {
     const out = await res.clone().json().catch(() => ({}));
     record(env, (out.comment || out).user, 'comment', COMMENT_KINDS[url.pathname]);
   }
+  return res;
+}
+
+// ---- images (#25) ----------------------------------------------------------------------------------
+// A signed-in reviewer's pasted image goes to R2 (Standard storage: its free tier covers this, and R2 never charges for
+// egress) under the SHA-256 of its stripped bytes, and is served from /img/<hash>.<ext>. The name cannot be guessed, but the
+// image is public to anyone who has the link, as GitHub's own attachments are; GitHub's image proxy fetches it from there.
+const IMG_HEADERS = {
+  'Cache-Control': 'public, max-age=31536000, immutable',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  'X-Content-Type-Options': 'nosniff',
+  'Cross-Origin-Resource-Policy': 'cross-origin',
+  'Content-Disposition': 'inline',
+};
+
+async function uploadImage(request, env, url) {
+  if (request.method !== 'POST') return json(405, { error: 'method not allowed' });
+  if (!env.IMAGES) return json(501, { error: 'Image uploads are not set up on this server.' });
+  if (!(await allowed(env.IMAGE_LIMIT, request))) return json(429, { error: 'Too many images at once. Wait a minute and try again.' }, { 'Retry-After': '60' });
+  const big = () => json(413, { error: `An image can be at most ${MAX_STORED / 1024 / 1024} MB once shrunk.` });
+  if (Number(request.headers.get('Content-Length') || 0) > MAX_STORED) return big();
+  const raw = new Uint8Array(await request.arrayBuffer());
+  if (raw.length > MAX_STORED) return big();
+  if (!raw.length) return json(400, { error: 'empty image' });
+  let img;
+  try { img = stripMetadata(raw); } catch (e) { return json(e.status || 415, { error: e.message }); }
+  const name = await imageName(img.bytes, img.kind);
+  const key = 'img/' + name;
+  if (!(await env.IMAGES.head(key))) {
+    await env.IMAGES.put(key, img.bytes, { httpMetadata: { contentType: typeOfExt(name.split('.')[1]), cacheControl: IMG_HEADERS['Cache-Control'] } });
+  }
+  return json(200, { url: `${url.origin}/img/${name}`, bytes: img.bytes.length });
+}
+
+async function serveImage(request, env, url) {
+  const m = IMG_PATH.exec(url.pathname);
+  if (!m || !env.IMAGES || (request.method !== 'GET' && request.method !== 'HEAD')) return new Response('Not found', { status: 404 });
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const ckey = new Request(url.origin + url.pathname, { method: 'GET' });
+  if (cache) { const hit = await cache.match(ckey); if (hit) return hit; } // the edge copy spares an R2 read
+  const obj = await env.IMAGES.get('img/' + m[1] + '.' + m[2]);
+  if (!obj) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  const res = new Response(request.method === 'HEAD' ? null : obj.body, { status: 200, headers: { 'Content-Type': typeOfExt(m[2]), ETag: obj.httpEtag, ...IMG_HEADERS } });
+  if (cache && request.method === 'GET') await cache.put(ckey, res.clone());
   return res;
 }
 
@@ -258,6 +305,7 @@ const worker = {
       if (p.startsWith('/api/')) return api(request, env, url);
       return json(404, { error: 'not found' });
     }
+    if (p.startsWith('/img/')) return serveImage(request, env, url);
     // A PR page (/github.com/o/r/7@abc1234) is the app. Serve index.html for it here: left to Workers Assets, the
     // single-page fallback first 307-redirects the path to its canonical encoding (/github.com/o/r/7%40abc1234).
     if (parsePrPath(p) && (request.method === 'GET' || request.method === 'HEAD')) {

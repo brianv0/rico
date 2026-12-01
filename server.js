@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { createGithub, HttpError } from './src/github.js';
 import { vendorFiles } from './src/vendor-map.js';
 import { SEC, secure } from './src/security.js';
+import { MAX_STORED, stripMetadata, imageName, IMG_PATH, typeOfExt } from './src/images.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const API = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '');
@@ -80,6 +81,28 @@ function readJson(req) {
   });
 }
 
+// Pasted images (#25). GitHub cannot fetch an image from your own machine, so the local server keeps none unless
+// RICO_IMAGE_DIR names a folder (the tests do this); the hosted app stores them in R2.
+const IMAGE_DIR = process.env.RICO_IMAGE_DIR || '';
+function readBytes(req, max) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > max) { reject(new HttpError(413, `An image can be at most ${max / 1048576} MB once shrunk.`)); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(new Uint8Array(Buffer.concat(chunks))));
+    req.on('error', reject);
+  });
+}
+async function uploadImage(req) {
+  if (!IMAGE_DIR) throw new HttpError(501, 'Pasting images needs the hosted Rico: a local server has nowhere GitHub can read them from.');
+  let img;
+  try { img = stripMetadata(await readBytes(req, MAX_STORED)); } catch (e) { throw new HttpError(e.status || 415, e.message); }
+  const name = await imageName(img.bytes, img.kind);
+  fs.mkdirSync(IMAGE_DIR, { recursive: true });
+  fs.writeFileSync(path.join(IMAGE_DIR, name), img.bytes);
+  return { url: `http://${req.headers.host}/img/${name}`, bytes: img.bytes.length };
+}
+
 const HOST_OK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 const server = http.createServer(async (req, res) => {
@@ -91,8 +114,16 @@ const server = http.createServer(async (req, res) => {
     // Defend the local token against DNS rebinding and cross-site requests.
     if (!HOST_OK.test(req.headers.host || '')) throw new HttpError(403, 'bad host');
     const url = new URL(req.url, 'http://x');
+    const im = IMG_PATH.exec(url.pathname);
+    if (im) {
+      const f = IMAGE_DIR && path.join(IMAGE_DIR, `${im[1]}.${im[2]}`);
+      if (!f || !fs.existsSync(f)) return send(404, { error: 'not found' });
+      res.writeHead(200, { ...SEC, 'Content-Type': typeOfExt(im[2]), 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+      return res.end(fs.readFileSync(f));
+    }
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res);
     if (req.method === 'POST' && req.headers['x-rico'] !== '1') throw new HttpError(403, 'missing X-Rico header');
+    if (url.pathname === '/api/image' && req.method === 'POST') return send(200, await uploadImage(req));
     if (url.pathname === '/api/event') { res.writeHead(204); return res.end(); } // usage events are only counted by the hosted app
     if (url.pathname === '/api/me') { // local: the server's own token, nothing to sign into; its login is "you" for edit/delete
       const me = await github.route('GET', url, async () => ({}));

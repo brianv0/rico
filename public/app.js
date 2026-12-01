@@ -4,6 +4,7 @@ import {
 } from './lib.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
+import { acceptImages } from './paste.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
 import { patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, imageLine } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
@@ -254,6 +255,10 @@ async function api(path, opts, pending) { // pending: a request for `path` that 
   }
   return text;
 }
+// Pasted or dropped images (#25): shrunk and stripped in paste.js, stored by the hosted app, linked from the comment.
+const uploadImage = async (blob) => JSON.parse(await api('/api/image', { method: 'POST', headers: { 'Content-Type': blob.type, 'X-Rico': '1' }, body: blob })).url;
+const takeImages = (ta, errEl) => acceptImages(ta, { upload: uploadImage, report: (m) => { if (errEl) errEl.textContent = m; else status(m, true); } });
+
 /** POST JSON to one of our own write routes and parse the reply. */
 const COMMENT_PATHS = new Set(['/api/comment', '/api/reply', '/api/pr-comment', '/api/pending/add']);
 const apiPost = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Rico': '1' }, body: JSON.stringify(body) }).then(JSON.parse).then((out) => {
@@ -1252,6 +1257,7 @@ function msgEl(c, th, rerender) {
         row.append(save1, cancel);
         form.append(ta, row, err);
         text.replaceWith(form);
+        takeImages(ta, err);
         ta.focus();
         cancel.addEventListener('click', rerender);
         save1.addEventListener('click', async () => {
@@ -1372,12 +1378,13 @@ function threadCard(th, rerender) {
     const openReply = (text = '', focus = true) => {
       const form = el('div', 'reply');
       const ta = el('textarea');
-      ta.rows = 2; ta.placeholder = 'Reply… (Ctrl/Cmd+Enter to send)'; ta.value = text;
+      ta.rows = 2; ta.placeholder = 'Reply… (Ctrl/Cmd+Enter to send; paste or drop an image)'; ta.value = text;
       th.pinned = true; card.classList.add('opened'); // replying shows the whole thread
       const row = el('div', 'row');
       const send = btn('Reply', 'btn btn-primary');
       const cancel = btn('Cancel');
       const err = el('div', 'err');
+      takeImages(ta, err);
       const doSend = async () => {
         const body = ta.value.trim();
         if (!body) return;
@@ -2466,7 +2473,7 @@ function showComposer(sel, suggest = sel.suggest) {
   $('#c-qedit').setAttribute('aria-expanded', 'false');
   $('#c-body').value = sel.body || '';
   $('#c-suggest').hidden = !sel.suggest;
-  $('#c-body').placeholder = sel.suggest ? SUG_PLACEHOLDER : 'Leave a comment…  (Ctrl/Cmd+Enter to post, Esc to dismiss)';
+  $('#c-body').placeholder = sel.suggest ? SUG_PLACEHOLDER : 'Leave a comment…  (Ctrl/Cmd+Enter to post, Esc to dismiss; paste or drop an image)';
   if (sel.suggest) {
     $('#c-sugtext').value = sel.sugText ?? srcOf(sel).join('\n');
     $('#c-quote').hidden = true;
@@ -2649,6 +2656,8 @@ $('#c-qedit').addEventListener('click', () => {
 $('#c-add').addEventListener('click', () => submitComposer('single'));
 $('#c-review').addEventListener('click', () => submitComposer('review'));
 $('#c-body').addEventListener('input', persistComposer);
+takeImages($('#c-body'), $('#c-err'));
+takeImages($('#summary'));
 $('#c-cancel').addEventListener('click', () => { draftSet('composer', null); hideComposer(); window.getSelection().removeAllRanges(); });
 for (const box of [$('#c-body'), $('#c-sugtext')]) box.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitComposer(e.shiftKey ? 'review' : 'single'); }
