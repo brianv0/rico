@@ -776,7 +776,11 @@ async function loadView(v) {
       // down and the file body with it, or it runs over the file's footer and into the next file
       // A card that peeks (hovered: its folded replies and clamped text shown) overlays its neighbours on purpose, so they stay
       // put; only the file body grows to hold it.
-      v.cardsRO = new ResizeObserver((es) => { if (es.every((e) => e.target.classList.contains('peek'))) fitMargin(v); else relayout(); });
+      v.cardsRO = new ResizeObserver((es) => {
+        const changed = es.filter((e) => e.target.isConnected && e.target.offsetHeight !== e.target.placedH); // not the first report on observe()
+        if (!changed.length) return;
+        if (changed.every((e) => e.target.classList.contains('peek'))) fitMargin(v); else relayout();
+      });
       for (const c of v.track.children) v.cardsRO.observe(c);
     })().finally(() => { v.loading = null; });
   }
@@ -1666,7 +1670,8 @@ function layoutMargin() {
   for (const { it, want } of placed) {
     const top = Math.max(want, y);
     it.card.style.top = top + 'px';
-    y = top + it.card.offsetHeight + 8;
+    it.card.placedH = it.card.offsetHeight; // what the card measured when placed: only a real change re-lays the margin
+    y = top + it.card.placedH + 8;
   }
   if (note) { note.style.top = y + 'px'; y += note.offsetHeight + 8; }
   const docH = doc.offsetHeight;
@@ -1680,7 +1685,8 @@ function layoutMargin() {
   for (const { it, want } of placed) {
     it.card.style.top = m + 'px';
     pts.push({ d: want, m });
-    m += it.card.offsetHeight + 8;
+    it.card.placedH = it.card.offsetHeight;
+    m += it.card.placedH + 8;
   }
   if (note) { note.style.top = m + 'px'; m += note.offsetHeight + 8; }
   const viewH = innerHeight - toolbarH() - 24;
