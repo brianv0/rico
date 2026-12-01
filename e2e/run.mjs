@@ -645,13 +645,22 @@ for (const [n, kind, key, line, name] of [[0, 'd2', 'github', 7, 'D2'], [2, 'm-n
 await step('diagrams: a drag pans a zoomed diagram and does not open a comment; Ctrl+wheel zooms at the pointer', async () => {
   const n = 0;
   for (let i = 0; i < 4; i++) await zoomBtn(n, 'in').click();
-  const box = await page.evaluate((n) => { const f = document.querySelectorAll('#doc iframe.dia-frame')[n]; f.scrollIntoView({ block: 'center' }); const r = f.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + Math.min(r.height, 300) / 2 }; }, n);
+  await page.evaluate((n) => document.querySelectorAll('#doc iframe.dia-frame')[n].scrollIntoView({ block: 'center' }), n);
   const scroll = () => page.evaluate((n) => { const e = document.querySelectorAll('#doc iframe.dia-frame')[n].contentDocument.scrollingElement; return [e.scrollLeft, e.scrollTop]; }, n);
   const [l0, t0] = await scroll();
-  await page.mouse.move(box.x, box.y);
-  await page.mouse.down();
-  await page.mouse.move(box.x - 60, box.y - 40, { steps: 6 });
-  await page.mouse.up();
+  // headless Chromium stalls on a real mouse drag into the diagram frame (before this feature too), so the drag is sent as the
+  // pointer events the frame's document would get, ending in the click a browser fires after it
+  await page.evaluate((n) => {
+    const f = document.querySelectorAll('#doc iframe.dia-frame')[n];
+    const d = f.contentDocument;
+    const at = d.elementFromPoint(f.clientWidth / 2, Math.min(f.clientHeight, 300) / 2) || d.querySelector('svg');
+    const ev = (type, x, y, C = PointerEvent) => at.dispatchEvent(new C(type, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, pointerId: 1, button: 0, buttons: type === 'pointerup' || type === 'click' ? 0 : 1, isPrimary: true, view: f.contentWindow }));
+    const x = f.clientWidth / 2; const y = Math.min(f.clientHeight, 300) / 2;
+    ev('pointerdown', x, y);
+    for (let i = 1; i <= 6; i++) ev('pointermove', x - 10 * i, y - 7 * i);
+    ev('pointerup', x - 60, y - 42);
+    ev('click', x - 60, y - 42, MouseEvent);
+  }, n);
   const [l1, t1] = await scroll();
   assert.ok(l1 > l0 + 30, `panned right: ${l0} -> ${l1}`);
   assert.ok(t1 >= t0, `not up: ${t0} -> ${t1}`);
@@ -659,10 +668,10 @@ await step('diagrams: a drag pans a zoomed diagram and does not open a comment; 
   assert.equal(await page.locator('#composer').isHidden(), true, 'a pan is not a click');
   await zoomBtn(n, 'reset').click();
   const w0 = await diaW(n);
-  await page.mouse.move(box.x, box.y);
-  await page.keyboard.down('Control');
-  await page.mouse.wheel(0, -200);
-  await page.keyboard.up('Control');
+  await page.evaluate((n) => { // Ctrl + wheel (also what a trackpad pinch sends)
+    const f = document.querySelectorAll('#doc iframe.dia-frame')[n];
+    f.contentDocument.querySelector('svg').dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -200, clientX: f.clientWidth / 2, clientY: 40, view: f.contentWindow }));
+  }, n);
   await page.waitForFunction(([n, w0]) => document.querySelectorAll('#doc iframe.dia-frame')[n].contentDocument.querySelector('svg').getBoundingClientRect().width > w0 * 1.3, [n, w0], { timeout: 3000 });
   assert.notEqual(await zoomLabel(n), '100%');
   await zoomBtn(n, 'reset').click();
