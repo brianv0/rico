@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, indexIds, buildIdIndex, buildIdIndexByUnit, summarize, ID_SRC } from '../public/spec.js';
+import fs from 'node:fs';
+import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, indexIds, buildIdIndex, buildIdIndexByUnit, summarize, ID_SRC, ID_RULES, idPattern, FRAMEWORKS, findQuestions } from '../public/spec.js';
 
 const speckit = ['README.md', 'specs/002-search/tasks.md', 'specs/001-login/plan.md', 'specs/001-login/spec.md', 'specs/001-login/tasks.md', 'specs/001-login/research.md', 'specs/001-login/data-model.md', 'specs/001-login/contracts/api.yaml', 'specs/001-login/quickstart.md', 'specs/001-login/checklists/requirements.md', 'src/app.js'];
 
@@ -158,4 +159,53 @@ test('ids are scoped to their unit: two plans (or features) that both define Tas
   assert.equal(idx.get('specs/001').get('FR-001').line, 1);
   assert.equal(idx.get('specs/002').get('FR-001').path, 'specs/002/spec.md');
   assert.equal(idx.get('').get('FR-009').path, 'x.md');
+});
+
+test('OpenSpec ids: "- [ ] 2.3" in tasks.md defines Task 2.3, "### Requirement: <name>" defines that requirement', () => {
+  const tasks = ['## 1. Fresh', '', '- [ ] 1.1 Record it', '- [x] 2.3 Check the round trip', '', '- [ ] 12 not a task id'];
+  assert.deepEqual(indexIds(tasks, ID_RULES.openspec).map((d) => [d.id, d.line, d.kind]), [['Task 1.1', 3, 'task'], ['Task 2.3', 4, 'task']]);
+  const delta = ['## ADDED Requirements', '', '### Requirement: Fresh sign-in', 'The system SHALL…', '#### Scenario: old session'];
+  assert.deepEqual(indexIds(delta, ID_RULES.openspec).map((d) => [d.id, d.line]), [['Requirement: Fresh sign-in', 3]]);
+  assert.equal(FRAMEWORKS.find((f) => f.id === 'openspec').ids, ID_RULES.openspec);
+  // the id in prose: "Task 2.3" is found whole, and a requirement is linked only by its full phrase
+  const re = new RegExp(idPattern(new Map([['Requirement: Fresh sign-in', {}]])), 'g');
+  assert.deepEqual('See Task 2.3 and Requirement: Fresh sign-in, not just Fresh sign-in or Task 2.'.match(re), ['Task 2.3', 'Requirement: Fresh sign-in', 'Task 2']);
+  assert.deepEqual('Task 2.3'.match(new RegExp(ID_SRC, 'g')), ['Task 2.3']);
+});
+
+test('OpenSpec ids: the example change links Task 2.3 from the design to tasks.md', () => {
+  const read = (f) => fs.readFileSync(new URL(`../examples/openspec/head/openspec/changes/add-two-factor/${f}`, import.meta.url), 'utf8').replace(/\n$/, '').split('\n');
+  const table = buildIdIndexByUnit([{ path: 'design.md', unit: 'u', lines: read('design.md') }, { path: 'tasks.md', unit: 'u', lines: read('tasks.md') }, { path: 'specs/auth/spec.md', unit: 'u', lines: read('specs/auth/spec.md') }], ID_RULES.openspec).get('u');
+  assert.deepEqual(table.get('Task 2.3'), { path: 'tasks.md', line: 12, kind: 'task' });
+  assert.ok([...table.keys()].some((k) => k.startsWith('Requirement: ')));
+});
+
+test('findQuestions: sections of questions, assumptions, KEP blocks and unanswered clarifications, not "none remain"', () => {
+  const doc = [
+    '# Spec', '', '- **FR-003**: Must support [NEEDS CLARIFICATION: SSO or not?]', '', // 3
+    '## Open questions', '', '- Should exports be async?', '  It matters for large files.', '- [ ] Who owns the migration?', '', // 7, 9
+    '## Assumptions', '', '1. Users have a GitHub account', '', // 13
+    '## Clarifications', '', '### Session 2026-11-01', '', '- Q: Retention period? → A: 90 days', '- Q: Who may delete?', '', // 21
+    '## Notes', '', '- not a question', '',
+    '<<[UNRESOLVED should we shard? ]>>', 'later', '<<[/UNRESOLVED]>>', // 27
+    '```', '## Open questions', '- inside code', '```', '', '- [x] No [NEEDS CLARIFICATION] markers remain',
+  ];
+  const q = findQuestions(doc);
+  assert.deepEqual(q.map((x) => [x.line, x.kind, x.text]), [
+    [3, 'clarify', 'SSO or not?'],
+    [7, 'question', 'Should exports be async? It matters for large files.'],
+    [9, 'question', 'Who owns the migration?'],
+    [13, 'assumption', 'Users have a GitHub account'],
+    [20, 'clarify', 'Q: Who may delete?'],
+    [26, 'question', 'should we shard?'],
+  ]);
+  assert.equal(q[1].endLine, 8);
+  assert.match(q[1].rule, /Open questions/);
+  assert.deepEqual(findQuestions(['# T', '', 'No [NEEDS CLARIFICATION] markers remain', '## Review focus', '- the retry logic']).map((x) => x.text), ['the retry logic']);
+});
+
+test('a marker quoted in inline code is being described, not asked', () => {
+  const doc = ['Open questions (`[NEEDS CLARIFICATION: …]`, TBD) are marked.', 'KEP `<<[UNRESOLVED]>>` blocks count.', 'Real one: [NEEDS CLARIFICATION: which region?]', '<<[UNRESOLVED owner ]>>'];
+  assert.deepEqual(findQuestions(doc).map((q) => [q.line, q.text]), [[3, 'which region?'], [4, 'owner']]);
+  assert.deepEqual(findMarkers(['`TODO` and `[NEEDS CLARIFICATION: x]` in code, TODO outside']).map((m) => m.kind), ['todo']);
 });

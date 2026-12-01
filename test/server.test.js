@@ -54,6 +54,19 @@ test('GET /api/pr lists only non-removed markdown files, with patches', async ()
   assert.match(j.files[0].patch, /^@@ -1,8 \+1,10 @@/);
 });
 
+test('GET /api/pr carries the description, who opened it, where it came from and its commits with their trailers', async () => {
+  const j = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#7'))).body);
+  assert.match(j.body, /^Rewrites the plan\./);
+  assert.equal(j.authorType, 'User');
+  assert.equal(j.headRepo, 'acme/docs');
+  assert.equal(j.commits, 2); // the count is unchanged
+  assert.deepEqual(j.commitList.map((c) => [c.headline, c.authorLogin]), [['Plan v2: first pass', 'bob'], ['Tighten the plan', 'bob']]);
+  assert.deepEqual(j.commitList[1].trailers.map((t) => t.key), ['Co-Authored-By', 'Signed-off-by']);
+  const b = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#8'))).body);
+  assert.equal(b.authorType, 'Bot');
+  assert.deepEqual(b.commitList[0].trailers.map((t) => t.key), ['Co-Authored-By', 'Claude-Session']);
+});
+
 test('GET /api/pr rejects unparseable refs and surfaces GitHub 404s', async () => {
   assert.equal((await get(port, '/api/pr?ref=nonsense')).status, 400);
   const r = await get(port, '/api/pr?ref=acme/docs%2399');
@@ -426,4 +439,21 @@ test('a Spec Kit PR loads with its markdown files, and its unchanged neighbours 
   const spec = await get(port, '/api/file?' + new URLSearchParams({ owner: 'acme', repo: 'docs', path: 'specs/001-login/spec.md', ref: SHA8 }));
   assert.match(spec.body, /\[NEEDS CLARIFICATION: SSO/);
   assert.equal((await get(port, '/api/file?' + new URLSearchParams({ owner: 'acme', repo: 'docs', path: '.specify/memory/missing.md', ref: SHA8 }))).status, 404);
+});
+
+test('a reply while a review is pending joins that review (GitHub refuses the plain reply)', async () => {
+  const c = { owner: 'acme', repo: 'docs', number: 7 };
+  const add = await post(port, '/api/pending/add', { ...c, comment: { commit_id: SHA, path: 'docs/plan.md', line: 5, body: 'Start a review.' } });
+  assert.equal(add.status, 200);
+  // without the thread id there is no way in: GitHub's own message comes back
+  const no = await post(port, '/api/reply', { ...c, commentId: 101, text: 'Me too.' });
+  assert.equal(no.status, 422);
+  assert.match(JSON.parse(no.body).error, /one pending review/);
+  const ok = await post(port, '/api/reply', { ...c, commentId: 101, text: 'Me too.', threadId: 'PRRT_101' });
+  assert.equal(ok.status, 200);
+  const j = JSON.parse(ok.body);
+  assert.deepEqual({ body: j.body, replyTo: j.replyTo, pending: j.pending }, { body: 'Me too.', replyTo: 101, pending: true });
+  assert.deepEqual(fake.ops.filter((o) => o.op === 'pending.reply').at(-1), { op: 'pending.reply', to: 101, body: 'Me too.' });
+  assert.equal((await post(port, '/api/reply', { ...c, commentId: 101, text: 'x', threadId: 'bad id!' })).status, 422); // a malformed id is not sent on
+  await post(port, '/api/pending/discard', c);
 });

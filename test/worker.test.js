@@ -113,6 +113,21 @@ test('usage: each signed-in /api/me writes the login to AU; preview and failures
   assert.equal((await worker.fetch(req('/api/me', { headers: { Cookie: cookie } }), broken)).status, 200, 'a failing dataset never breaks the app');
 });
 
+test('usage: review-flow events record a login and a short kind, nothing else; unknown kinds and signed-out calls record nothing', async () => {
+  const points = [];
+  const usageEnv = { ...env, AU: { writeDataPoint: (p) => points.push(p) } };
+  const { cookie } = await signIn();
+  const ev = (body, c = cookie) => worker.fetch(req('/api/event', { method: 'POST', headers: { 'X-Rico': '1', Cookie: c, Origin: ORIGIN }, body: JSON.stringify(body) }), usageEnv);
+  assert.equal((await ev({ kind: 'overlay-off', detail: 'hidden' })).status, 204);
+  assert.equal((await ev({ kind: 'step', detail: '3' })).status, 204);
+  assert.equal((await ev({ kind: 'comment', detail: 'questions' })).status, 204);
+  assert.deepEqual(points.map((p) => p.blobs), [['octo', 'flow', 'overlay-off:hidden'], ['octo', 'flow', 'step:3'], ['octo', 'flow', 'comment:questions']]);
+  assert.equal((await ev({ kind: 'secret', detail: 'x' })).status, 204);
+  assert.equal((await ev({ kind: 'step', detail: 'docs/private/plan.md' })).status, 204); // a file name is not a short kind
+  assert.equal((await ev({ kind: 'step', detail: '1' }, '')).status, 204);
+  assert.equal(points.length, 3);
+});
+
 test('usage: a comment posted through Rico is counted for its author, by kind; a failed or signed-out post is not', async () => {
   const points = [];
   const usageEnv = { ...env, AU: { writeDataPoint: (p) => points.push(p) } };

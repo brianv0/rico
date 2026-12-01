@@ -14,6 +14,9 @@ examples/<name>/
 | `spec-kit/` | Spec Kit: plan, research, data model and tasks beside a merged spec |
 | `superpowers/` | Superpowers: a plan for a merged design, and a new design with its plan |
 | `openspec/` | OpenSpec: a change beside the current spec |
+| `hidden-content/` | Layer *Not shown on the page*: a comment to an AI reviewer, an invisible character, a mismatched link |
+| `agent-instructions/` | Layer *Agent instructions*: a Cursor rule, a skill with `allowed-tools`, a `REVIEW.md` |
+| `multi-round/` | Layer *Since your review*: a review comment (`comments.json`), then a second commit (`head2/`) that also edits something unasked |
 
 `repo-README.md` is the README of the examples repository itself.
 
@@ -31,4 +34,6 @@ node scripts/seed-examples.mjs owner/rico-examples --dir ../rico-examples   # us
 
 It is safe to run again: an example whose pull request is already open is left alone. These paths are not matched by Rico's own review-flow detection (`specs/`, `openspec/` and `docs/superpowers/` are only recognised at a repository's root), so they do not change how pull requests to *this* repository are reviewed.
 
-To give an example a second round (to try "changes since your review"), add a commit to its `<name>/pr` branch in the examples repository.
+An example with a `head2/` folder and a `comments.json` is seeded in two rounds: the pull request is opened, the comments are posted as a review by the token's user, then the `head2/` files are committed. (The instruction files in `agent-instructions/` sit under `examples/…`, not at this repository's root, so they instruct no agent here.)
+
+To give another example a second round (to try "changes since your review"), add a commit to its `<name>/pr` branch in the examples repository.

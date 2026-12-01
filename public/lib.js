@@ -80,6 +80,30 @@ export function commitMessageParts(message) {
   return { body, coAuthors, trailers };
 }
 
+const TRAILER_KEYS = { 'co-authored-by': 'Co-Authored-By', 'assisted-by': 'Assisted-by', 'generated-by': 'Generated-by', 'signed-off-by': 'Signed-off-by' };
+/**
+ * The trailers in a commit message that say who or what helped: Co-Authored-By, Assisted-by, Generated-by, Signed-off-by and any
+ * `*-Session` (a link to the agent session). A trailer block is a paragraph made only of "Key: value" lines, so a squash-merge body
+ * that holds several commits' blocks yields all of them. Keys are matched case-insensitively and returned in a canonical case.
+ *   -> [{key, value}]
+ */
+export function parseTrailers(message) {
+  const out = [];
+  const paras = String(message || '').replace(/\r/g, '').split(/\n[ \t]*\n/);
+  paras.forEach((para, i) => {
+    if (i === 0) return; // the subject line (and anything glued to it) is not a trailer block
+    const lines = para.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.length || !lines.every((l) => /^[A-Za-z][\w-]*:\s*\S/.test(l))) return;
+    for (const l of lines) {
+      const k = l.indexOf(':');
+      const key = l.slice(0, k);
+      const canon = TRAILER_KEYS[key.toLowerCase()] || (/-session$/i.test(key) ? key : null);
+      if (canon) out.push({ key: canon, value: l.slice(k + 1).trim() });
+    }
+  });
+  return out;
+}
+
 /** Shorten a long multi-line quote for display: the first `head` lines, a gap marker, the last `tail` lines. */
 export function previewLines(text, head = 5, tail = 5) {
   const lines = String(text).split('\n');
@@ -1110,4 +1134,72 @@ export function suggestLookup(input, known = []) {
   if (q.kind === 'repo' && q.owner) return { owner: q.owner, text: q.repo };
   if (q.kind === 'text') return { text: q.text };
   return null; // empty, number-only, "name#n": the cached pool of the viewer's PRs is enough
+}
+
+// ---------- the review receipt ----------
+
+export const VERDICT_TEXT = { ok: 'looks right', changes: 'needs changes' };
+const NOT_REVIEWED = 'not reviewed';
+
+/**
+ * A short, visible markdown section for the review body that says what this review covered, and only what is true: the verdicts
+ * given, the files viewed, the steps never opened, the questions answered, and the changed files Rico does not show. No hidden
+ * comments (Rico's own "Not shown on the page" flow would rightly flag them). The line formats are fixed, so an agent can parse them:
+ *   **Reviewed with Rico** (head abc1234, Spec Kit flow)
+ *   - Spec: looks right
+ *   - Plan: needs changes
+ *   - Tasks: not reviewed
+ *   - Files viewed: 3 of 5
+ *   - Never opened: Research, Tasks
+ *   - Open questions: 3 answered, 1 open
+ *   - Not shown in Rico: 2 non-markdown files (contracts/api.yaml, src/x.ts)
+ * steps: the flow's steps; verdicts: {stepId: 'ok' | 'changes'}; viewed: Set of paths; questions: [{state: 'open' | 'answered' | 'settled'}];
+ * allFiles: every changed file ({filename, status}); meta: {head, flowName, opened: Set of step ids, reviewable: Set of paths shown in Rico}.
+ * Returns '' when there is nothing true to say (no steps).
+ */
+export function buildReceipt(steps, verdicts = {}, viewed = new Set(), questions = [], allFiles = [], meta = {}) {
+  const own = (steps || []).filter((s) => !s.ref);
+  if (!own.length) return '';
+  const name = (s) => (s.source === 'plain' && s.path ? s.path : s.sub && s.kind !== 'list' ? `${s.label} · ${s.sub}` : s.label); // a list step's `sub` is its count
+  const verdict = (s) => VERDICT_TEXT[verdicts[s.id]] || NOT_REVIEWED;
+  const head = meta.head ? `head ${String(meta.head).slice(0, 7)}${meta.flowName ? `, ${meta.flowName} flow` : ''}` : meta.flowName ? `${meta.flowName} flow` : '';
+  const lines = [`**Reviewed with Rico**${head ? ` (${head})` : ''}`];
+  const MAX = 12;
+  const given = own.filter((s) => verdicts[s.id]).length;
+  if (!given && own.length > 3) lines.push(`- No verdicts given (${own.length} steps)`); // nothing to list: say so in one line
+  else for (const s of own.slice(0, MAX)) lines.push(`- ${name(s)}: ${verdict(s)}`);
+  if (given && own.length > MAX) lines.push(`- and ${own.length - MAX} more steps (${own.slice(MAX).filter((s) => !verdicts[s.id]).length} not reviewed)`);
+  const paths = [...new Set(own.filter((s) => s.path).map((s) => s.path))];
+  if (paths.length) lines.push(`- Files viewed: ${paths.filter((p) => viewed.has(p)).length} of ${paths.length}`);
+  if (meta.opened) {
+    const never = own.filter((s) => !meta.opened.has(s.id)).map(name);
+    if (!given && own.length > 3) { if (never.length) lines.push(`- Never opened: ${never.length} of ${own.length} steps`); }
+    else if (never.length === own.length && own.length > 1) lines.push(`- Never opened: all ${own.length} steps`);
+    else if (never.length) lines.push(`- Never opened: ${never.slice(0, MAX).join(', ')}${never.length > MAX ? ', …' : ''}`);
+  }
+  if (questions.length) {
+    const n = (st) => questions.filter((q) => q.state === st).length;
+    lines.push(`- Open questions: ${[`${n('answered')} answered`, n('settled') ? `${n('settled')} settled` : '', `${n('open')} open`].filter(Boolean).join(', ')}`);
+  }
+  const shownPaths = meta.reviewable || new Set((steps || []).map((s) => s.path).filter(Boolean));
+  const outside = (allFiles || []).filter((f) => f.status !== 'removed' && !shownPaths.has(f.filename)).map((f) => f.filename);
+  if (outside.length) lines.push(`- Not shown in Rico: ${outside.length} non-markdown file${outside.length === 1 ? '' : 's'} (${outside.slice(0, 3).join(', ')}${outside.length > 3 ? ', …' : ''})`);
+  return lines.join('\n');
+}
+
+/** Agent signals found in the pull request's own data: branch name, commit trailers, who opened it. Never says "human-written". -> {found: [string], link} */
+export function agentSignals(pr) {
+  const found = [];
+  let link = '';
+  if (!pr || pr.kind === 'commit') return { found, link };
+  if (/^(claude|copilot|codex|cursor|devin|aider|openhands|jules)[/_-]/i.test(pr.headRef || '')) found.push(`branch ${pr.headRef}`);
+  if (pr.authorType === 'Bot') found.push(`opened by the bot ${pr.author}`);
+  const commits = pr.commitList || [];
+  const helper = (c) => (c.trailers || []).some((t) => /^(Co-Authored-By|Assisted-by|Generated-by)$/.test(t.key) && /claude|copilot|codex|cursor|gemini|devin|aider|anthropic|openai|\bai\b|bot/i.test(t.value));
+  const n = commits.filter(helper).length;
+  if (n) found.push(`${n} of ${commits.length} commits co-authored by an AI tool`);
+  const botCommits = commits.filter((c) => c.authorType === 'Bot').length;
+  if (botCommits) found.push(`${botCommits} of ${commits.length} commits made by a bot`);
+  for (const c of commits) for (const t of c.trailers || []) if (!link && /-Session$/i.test(t.key) && /^https:\/\/\S+$/.test(t.value)) link = t.value;
+  return { found, link };
 }

@@ -266,3 +266,29 @@ export function pairBlocks(olds, news, min = 0.35) {
   for (const [i, j, sim] of cand) if (!usedO.has(i) && !usedN.has(j)) { usedO.add(i); usedN.add(j); out.push([i, j, sim]); }
   return out;
 }
+
+// ---------- what changed that nobody asked for ----------
+
+/**
+ * The stretches of change since a review that are not near any comment thread: edits nobody asked for. A heuristic: "near" means
+ * within `window` lines of a thread's range (as re-anchored to the current text), so the page says "probably not about a comment".
+ *   runsByPath: {path: runs from sinceChanges(), …} (or a Map)     threads: [{path, start, end}] in current line numbers
+ *   -> [{path, from, to, kind: 'added' | 'edited' | 'removed', run}] in path then document order (from..to are new-side lines; a pure
+ *      removal sits between two lines, so its range is those two)
+ */
+export function unrequested(runsByPath, threads, window = 3) {
+  const out = [];
+  const entries = runsByPath instanceof Map ? [...runsByPath] : Object.entries(runsByPath || {});
+  for (const [path, runs] of entries) {
+    const mine = (threads || []).filter((t) => t.path === path);
+    for (const run of runs || []) {
+      const added = run.newFrom > 0;
+      const removed = run.oldFrom > 0;
+      const from = added ? run.newFrom : Math.max(1, run.afterNew);
+      const to = added ? run.newTo : Math.max(from, run.afterNew + 1);
+      if (mine.some((t) => from - window <= t.end && to + window >= t.start)) continue;
+      out.push({ path, from, to, kind: added && removed ? 'edited' : added ? 'added' : 'removed', run });
+    }
+  }
+  return out;
+}

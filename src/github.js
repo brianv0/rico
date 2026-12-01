@@ -1,9 +1,9 @@
 // The GitHub half of Rico, shared by the local Node server and the Cloudflare Worker.
 // Web-standard APIs only (fetch, Uint8Array): no Node built-ins, so it runs in both.
-import { parsePrRef, parseCommitRef, parseBranchRef, isBranchName, positionLine } from '../public/lib.js';
+import { parsePrRef, parseCommitRef, parseBranchRef, isBranchName, positionLine, parseTrailers } from '../public/lib.js';
 import { fetchIcon } from './icon.js';
 
-const MD_RE = /\.(md|markdown|mdown|mdx)$/i;
+const MD_RE = /\.(md|markdown|mdown|mdx|mdc)$/i; // .mdc: Cursor rules are markdown
 // '.' and '..' as owner/repo would normalise away in the API path (fetch collapses dot segments),
 // letting a crafted ref escape the /repos/{owner}/{repo}/ prefix.
 const NAME_RE = /^(?!\.+$)[\w.-]+$/;
@@ -436,6 +436,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       isPrivate: !!repoInfo.private,
       title: (nl < 0 ? message : message.slice(0, nl)).trim() || sha.slice(0, 7),
       message: nl < 0 ? '' : message.slice(nl + 1).trim(),
+      trailers: parseTrailers(message),
       url: commit.html_url,
       author: commit.author?.login || commit.commit?.author?.name || null,
       // who wrote it and who committed it (GitHub shows both when they differ: a rebase, a web edit, a cherry-pick)
@@ -463,6 +464,23 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     };
   }
 
+  /** The PR's commits (GitHub lists at most 250): who wrote each, and its trailers. Best effort: the review does not need them. */
+  async function prCommits(base) {
+    try {
+      const all = [];
+      for (let page = 1; page <= 3; page++) {
+        const batch = await ghJson(`${base}/commits?per_page=100&page=${page}`);
+        all.push(...batch);
+        if (batch.length < 100) break;
+      }
+      return all.slice(0, 250).map((c) => {
+        const msg = c.commit?.message || '';
+        const nl = msg.indexOf('\n');
+        return { sha: c.sha, headline: (nl < 0 ? msg : msg.slice(0, nl)).trim(), authorLogin: c.author?.login || null, authorType: c.author?.type || null, trailers: parseTrailers(msg) };
+      });
+    } catch { return []; }
+  }
+
   async function apiPr(q) {
     const cref = parseCommitRef(q.get('ref'));
     if (cref) return apiCommit(cref);
@@ -475,24 +493,28 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     if (!ref) throw new HttpError(400, 'Could not parse that as a GitHub PR, commit or branch (try https://github.com/owner/repo/pull/123, owner/repo#123, owner/repo@abc1234 or https://github.com/owner/repo/tree/my-branch).');
     const { owner, repo, number } = ref;
     const base = `/repos/${owner}/${repo}/pulls/${number}`;
-    const pull = await ghJson(base);
-    const files = [];
-    for (let page = 1; page <= 30; page++) {
-      const batch = await ghJson(`${base}/files?per_page=100&page=${page}`);
-      files.push(...batch);
-      if (batch.length < 100) break;
-    }
+    // Everything GitHub is asked for starts at once: the calls do not depend on each other (only the merge base needs the
+    // pull's two shas), so the load takes as long as the slowest call instead of the sum of them. A Worker keeps six
+    // connections open at a time and queues the rest, which is fine here.
+    const later = (p) => { p.catch(() => {}); return p; }; // awaited below; a failure must not be an unhandled rejection meanwhile
+    const pullP = ghJson(base);
+    const filesP = later((async () => {
+      const files = [];
+      for (let page = 1; page <= 30; page++) {
+        const batch = await ghJson(`${base}/files?per_page=100&page=${page}`);
+        files.push(...batch);
+        if (batch.length < 100) break;
+      }
+      return files;
+    })());
+    const loadedP = later(loadComments(owner, repo, number));
+    const reviewsP = readOnly || !getToken() ? [] : pages(`${base}/reviews`).catch(() => []);
+    const viewedP = viewedStates(owner, repo, number);
+    const commitsP = later(prCommits(base));
+    const pull = await pullP; // first, so a PR that is missing or out of reach is reported as that
     // The version GitHub diffs against is the merge base, not necessarily the base branch tip.
-    let baseSha = pull.base.sha;
-    try {
-      const cmp = await ghJson(`/repos/${owner}/${repo}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1`);
-      if (cmp.merge_base_commit?.sha) baseSha = cmp.merge_base_commit.sha;
-    } catch { /* fall back to the base sha */ }
-    const loaded = await loadComments(owner, repo, number);
-    const [reviews, viewedFiles] = await Promise.all([
-      readOnly || !getToken() ? [] : pages(`${base}/reviews`).catch(() => []),
-      viewedStates(owner, repo, number),
-    ]);
+    const baseP = ghJson(`/repos/${owner}/${repo}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1`).then((cmp) => cmp.merge_base_commit?.sha || pull.base.sha, () => pull.base.sha);
+    const [files, baseSha, loaded, reviews, viewedFiles, commitList] = await Promise.all([filesP, baseP, loadedP, reviewsP, viewedP, commitsP]);
     return {
       viewerBaseline: viewerBaseline(reviews, loaded.comments, loaded.viewer),
       viewedFiles,
@@ -506,7 +528,11 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       url: pull.html_url,
       draft: !!pull.draft,
       merged: !!pull.merged,
-      commits: pull.commits ?? null,
+      commits: pull.commits ?? null, // the count; the commits themselves are `commitList`
+      commitList,
+      body: pull.body || '',
+      authorType: pull.user?.type || null,
+      headRepo: pull.head?.repo?.full_name || null, // not the base repo when the PR comes from a fork
       changedFiles: pull.changed_files ?? files.length,
       additions: pull.additions ?? files.reduce((n, f) => n + f.additions, 0),
       deletions: pull.deletions ?? files.reduce((n, f) => n + f.deletions, 0),
@@ -598,8 +624,21 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     const { owner, repo, number, commentId, text } = body || {};
     if (!NAME_RE.test(owner || '') || !NAME_RE.test(repo || '') || !Number.isInteger(number) || !Number.isInteger(commentId)) throw new HttpError(400, 'bad request');
     if (typeof text !== 'string' || !text.trim() || text.length > 65536) throw new HttpError(400, 'empty or too long reply');
-    const out = await ghJson(`/repos/${owner}/${repo}/pulls/${number}/comments/${commentId}/replies`, { method: 'POST', body: { body: text } });
-    return compact(out);
+    try {
+      const out = await ghJson(`/repos/${owner}/${repo}/pulls/${number}/comments/${commentId}/replies`, { method: 'POST', body: { body: text } });
+      return compact(out);
+    } catch (e) {
+      // With a review pending, GitHub refuses the REST reply ("can only have one pending review"): the reply has to join that review.
+      const threadId = body.threadId;
+      if (!/pending review/i.test(e.message || '') || typeof threadId !== 'string' || !/^[\w=-]{4,200}$/.test(threadId)) throw e;
+      const { review } = await pendingState(owner, repo, number);
+      if (!review) throw e;
+      const d = await gql('mutation($r:ID!,$t:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewId:$r,pullRequestReviewThreadId:$t,body:$body}){comment{id databaseId body path createdAt url authorAssociation author{login avatarUrl}}}}', { r: review.id, t: threadId, body: text });
+      const n = d.addPullRequestReviewThreadReply.comment;
+      const out = compact({ id: n.databaseId, path: n.path, in_reply_to_id: commentId, user: { login: n.author?.login, avatar_url: n.author?.avatarUrl }, body: n.body, created_at: n.createdAt, html_url: n.url, author_association: n.authorAssociation, node_id: n.id });
+      out.pending = true;
+      return out;
+    }
   }
 
 
@@ -813,16 +852,20 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       if (method === 'GET' && p === '/api/me') return j(200, await apiMe());
       if (method === 'GET' && p === '/api/suggest') return j(200, await apiSuggest(url.searchParams));
       if (method === 'GET' && p === '/api/pr') return j(200, await apiPr(url.searchParams));
+      // A file or image at a full commit sha never changes: the browser may keep it for good, so a reload or a second visit
+      // asks for nothing. Kept in that browser only (private), and only for the session that fetched it (Vary: Cookie).
+      const pinned = /^[0-9a-f]{40}$/i.test(url.searchParams.get('ref') || '');
+      const FOREVER = 'private, max-age=31536000, immutable';
       if (method === 'GET' && p === '/api/raw') {
         const { type, data } = await apiRaw(url.searchParams);
-        return new Response(data, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=300', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff' } });
+        return new Response(data, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': pinned ? FOREVER : 'private, max-age=300', Vary: 'Cookie', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff' } });
       }
       if (method === 'GET' && p === '/api/icon') { // a D2 icon, fetched for the sandboxed diagram (see src/icon.js)
         const { type, data } = await fetchIcon(url.searchParams.get('u'));
         return new Response(data, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff' } });
       }
       if (method === 'GET' && p === '/api/dir') return j(200, await apiDir(url.searchParams));
-      if (method === 'GET' && p === '/api/file') return new Response(await apiFile(url.searchParams), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+      if (method === 'GET' && p === '/api/file') return new Response(await apiFile(url.searchParams), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...(pinned ? { 'Cache-Control': FOREVER, Vary: 'Cookie' } : { 'Cache-Control': 'no-store' }) } });
       if (method === 'POST' && p === '/api/review') return j(200, await apiReview(await readBody()));
       if (method === 'POST' && p === '/api/reply') return j(200, await apiReply(await readBody()));
       if (method === 'GET' && p === '/api/comments') return j(200, await apiRefresh(url.searchParams));

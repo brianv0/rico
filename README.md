@@ -152,6 +152,64 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 - **Viewed marks** are GitHub's own when GitHub answers (they follow you to github.com, and a file that changed since you ticked it is
   marked *changed since*); otherwise they are kept per PR in this browser, no longer lost when a push lands.
 
+- **Layers on top of a flow.** A flow can be *composed*: the base flow (one of the three above, or just the changed files) plus any
+  number of **layers** that add steps. The *Review flow* pill lists them under *Also show* with a count, each switched on or off on its
+  own (remembered in this browser). A layer with nothing to show on this PR is listed greyed out with the reason (*none here*,
+  *no earlier review of yours*); *Off: plain file list* switches the layers off too. Each layer says which rule produced what it shows, none calls a model or stores anything on the
+  server, and the plain file list is always one click away (*All files*). A layer that arrives late (a text loads, a thread is
+  posted) never moves you: new steps that would land before your step go right after it. Fixtures for each are in
+  [`examples/`](examples/README.md): `hidden-content`, `agent-instructions`, `multi-round`.
+  - **Not shown on the page.** Markdown has constructs that GitHub's page and Rico's page do not show: HTML comments (and the
+    `[//]: #` idiom), unused link definitions, zero-width, bidi and Unicode *tag* characters (which can carry hidden text, decoded
+    here), `hidden` and `style` attributes, the body of a closed `<details>`, image alt and link titles, and links whose text names a
+    different site than their target. Only what the PR adds or changes is listed. Known tool directives (`markdownlint-disable`,
+    `prettier-ignore`, TOC and all-contributors markers, Spec Kit's *Sync Impact Report*) and expected content are folded; the rest is
+    expanded, with invisible characters spelled out as `⟨U+200B⟩` and a *Show in source diff* link. A comment-only block gets a dashed
+    bar and a tick on the scrollbar, a change inside a closed `<details>` marks its summary, and the comment box warns when a selection
+    contains invisible characters. On by default only when something unknown is found.
+  - **Agent instructions.** `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/**`, skills (`SKILL.md` and what sits beside it), Copilot
+    instructions and prompts, Cursor and Windsurf rules (`.mdc` is markdown) and review instruction files (`REVIEW.md`,
+    `.cursor/BUGBOT.md`). Right after each such file: what it **applies to** before and after (`globs`, `applyTo`, `paths`,
+    `alwaysApply`, a new nested `AGENTS.md`), **standing permissions** (`allowed-tools`, hooks, MCP servers), **new rules** (added MUST,
+    NEVER, ALWAYS, “do not”, “only” lines), **new commands and URLs**, and **bundled files** that are not markdown. A banner says when the PR
+    changes the instructions its own AI reviewer reads. The hints are questions after vendor guidance, labelled as such.
+  - **Open questions.** Beyond `[NEEDS CLARIFICATION]`: the items under *Open questions*, *Unresolved questions*, *Questions for
+    reviewers*, *Review focus* and *Assumptions*, KEP `<<[UNRESOLVED]>>` blocks and unanswered *Clarifications* entries. One list step,
+    *Open questions · N*: **open** until a thread of yours (or a reply) is on its lines, **answered**, **settled** when the thread is
+    resolved. *Next* says how many are still unanswered and a second press moves on. On by default with a framework flow.
+  - **Since your review.** When you have reviewed before and the head moved: your threads as steps (the reply, and whether the text they were on
+    changed), then the stretches that changed since your review **near no thread of yours** (within about 3 lines), each labelled added,
+    edited or removed text and “probably not about a comment”. A proximity heuristic, said so on the step.
+- **Verdicts and a receipt.** Each step's footer has *Looks right*, *Needs changes* and *Not reviewed* (kept per PR and head commit,
+  marked in the sidebar). A verdict is not the same as *Viewed*: *Viewed* is GitHub's own mark that you have read a file (it follows
+  you to github.com and is cleared when the file changes); a verdict is your judgement of a step, which may be part of a file or a
+  list, and it stays in this browser until it goes out in the receipt. *Review changes* offers to add what the review covered to the summary, visibly and editable, on by default
+  while a flow is on (on its own it is enough to submit a *Comment* review):
+
+  ```
+  **Reviewed with Rico** (head abc1234, Spec Kit flow)
+  - Spec: looks right
+  - Plan: needs changes
+  - Tasks: not reviewed
+  - Files viewed: 2 of 3
+  - Never opened: Tasks
+  - Open questions: 3 answered, 1 open
+  - Not shown in Rico: 2 non-markdown files (contracts/api.yaml, src/x.ts)
+  ```
+
+  With no verdict given on a longer flow, the step lines collapse to `- No verdicts given (N steps)` and `- Never opened: M of N steps`.
+  The line formats are fixed (so an agent can parse them); lines appear only when they are true, and the receipt never says more than
+  was done. The same box lists each open question with the first line of your answer and a link to its thread.
+- **Agent signals.** The header lists what the PR's own data says: a branch like `claude/…`, a bot author, commits with
+  `Co-Authored-By`/`Assisted-by`/`Generated-by` trailers from an AI tool, and a `*-Session` link if a trailer holds a URL. It lists what
+  it found and never says a PR is “human-written”.
+- **Heading links.** Clicking a heading's permalink icon (or a `#heading` link in the text) scrolls there and puts `#heading` in the address bar,
+  so the link can be shared: opening `…/6/abc1234?file=docs/plan.md#out-of-scope` lands on that heading, below the sticky bars (a link without
+  `?file=` finds the first file that has it; one that matches nothing is dropped).
+- **Front matter** (`---` at the top of a skill, a rule, a template) renders as a table of keys and values, not a divider and a paragraph.
+- **Ids.** OpenSpec's `- [ ] 2.3` in `tasks.md` defines `Task 2.3`, and `### Requirement: <name>` defines that requirement (linked
+  where the full phrase appears).
+
 ## How it works
 - markdown-it stamps every rendered block with its source line range (`token.map`).
 - A selection is mapped to source lines; inside a hard-wrapped paragraph the line is refined by word position.
@@ -181,7 +239,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     CSP that blocks **all network requests**, so a `javascript:` link, an `onclick`, or an `icon:` URL pointing at
     another host can do nothing (tested, including that the CSP blocks the icon fetch).
 - Relative images are served from the PR's head commit (images only).
-- Gutter bars: green = changed, blue = commentable context, grey = outside the diff.
+- Gutter bars: green = changed, blue = commentable context, grey = outside the diff. A changed section (its heading, text, diagrams and subsections) is one bar; unchanged and context bars start again at each heading.
 - Existing review threads show in a margin beside the text (like Google Docs), aligned with the blocks they
   are anchored to. Hover a thread to highlight its text; click highlighted text to jump to the thread; reply
   from the margin. Outdated threads are labelled. Your unposted drafts appear there too, dashed.
@@ -232,17 +290,22 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
   else becomes a standalone block. If the old file can't be fetched, removals are still visible in the Source diff.
 - Resolve, thread permissions and pending reviews need GraphQL. If it is unavailable (some proxies block it) Rico still loads and
   comments, but resolve/reopen and *Start a review* are not offered or fail with GitHub's message.
-- Replying inside a thread while you have a pending review goes through the REST reply endpoint, which GitHub may refuse; finish the review first.
+- Replying inside a thread while you have a pending review adds the reply to that review (GitHub refuses a separate one), so it is
+  posted when you finish the review. This needs GraphQL.
 - GitHub doesn't document whether a multi-line comment may span hunks, so Rico stays within one (and says so).
 - The Conversation, Commits and Checks tabs open on GitHub; Rico only reviews files.
 - No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes or footnotes.
 - Mermaid element mapping covers flowcharts and sequence diagrams; other types comment on the whole block.
-- A PR gets one review flow, found from paths at the repository root. A monorepo that runs several flows in different project directories
-  (`packages/a/specs/…`, `services/b/openspec/…`) is not handled yet: those paths get no flow, and a PR that mixes flows follows the one with
-  the most files and lists the rest under *Other files*. Detecting per project directory (and a file in the repo that declares the flow) is
-  the next step.
+- A PR gets one *base* flow (plus layers), found from paths at the repository root. A monorepo that runs several flows in different
+  project directories (`packages/a/specs/…`, `services/b/openspec/…`) is not handled yet: those paths get no base flow, and a PR that
+  mixes flows follows the one with the most files and lists the rest under *Other files*. A declared flow file and per-project
+  detection are the next step.
 - Review flows read markdown only: non-markdown artifacts (Spec Kit's `contracts/*.yaml`) stay in the file tree and open on GitHub.
-  Presets and custom schemas can move artifacts; use the pill to force a workflow or switch the mode off. BMAD and GSD are not recognised yet.
+  Presets and custom schemas can move artifacts; use the pill to force a workflow or switch the mode off. BMAD, GSD, Kiro and others are not recognised yet.
+- The layers are heuristics and say which rule produced each row; each can be switched off. *Open questions* are found by heading and
+  list shape, *Since your review* by proximity to a thread, *Agent instructions* by imperative words. A line that was merely moved shows as
+  added. Layers read the markdown files only (non-markdown instruction files are named, not read), and they need the text of every
+  changed markdown file, which loads in the background once a flow is on (up to 30 files).
 - Re-anchoring needs the comment's commit from GitHub and the old file to still exist (a force-push can remove it); the fuzzy step
   declines to guess when two places fit about equally. Changes-since is drawn from the files at two commits, so a baseline that has
   been garbage-collected shows nothing.

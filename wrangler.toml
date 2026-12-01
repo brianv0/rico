@@ -43,6 +43,10 @@ dataset = "active_users"
 [observability]
 enabled = true
 
+# Traces: a span per GitHub call and KV read, so a slow load shows which call it was waiting on.
+[observability.traces]
+enabled = true
+
 # Per-IP request limits (fixed window). PREVIEW_LIMIT guards signed-out preview reads, which share one GitHub token and its
 # rate limit (cached reads do not count; a PR with many files makes one request per file, hence the headroom).
 # ERROR_LIMIT guards the browser error reports. namespace_id is any integer, unique within the account.
@@ -70,6 +74,9 @@ GITHUB_CLIENT_ID = "Ov23lijOuGwLW5Cqcg9L"   # the stage OAuth app (callback http
 OAUTH_SCOPE = "repo"
 
 [env.stage.observability]
+enabled = true
+
+[env.stage.observability.traces]
 enabled = true
 
 [[env.stage.ratelimits]]

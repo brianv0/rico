@@ -23,15 +23,16 @@ test('filesIn lists nested files relative to the folder, sorted', () => {
 
 test('the examples: each has a title, a description and files, and Rico recognises each as its own review flow', () => {
   const ex = plan();
-  assert.deepEqual(ex.map((e) => e.name), ['openspec', 'spec-kit', 'superpowers']);
-  const flow = { 'spec-kit': 'speckit', superpowers: 'superpowers', openspec: 'openspec' };
+  assert.deepEqual(ex.map((e) => e.name), ['agent-instructions', 'hidden-content', 'multi-round', 'openspec', 'spec-kit', 'superpowers']);
+  const flow = { 'spec-kit': 'speckit', superpowers: 'superpowers', openspec: 'openspec', 'agent-instructions': undefined, 'hidden-content': undefined, 'multi-round': undefined };
   for (const e of ex) {
     assert.ok(e.title.length > 10 && e.body.length > 200, e.name);
     assert.ok(e.base.length > 0 && e.head.length > 0, e.name);
+    assert.deepEqual(e.head2.filter((f) => !e.head.includes(f)), [], `${e.name}: the second round only changes files the first added`);
     assert.deepEqual(e.base.filter((f) => e.head.includes(f)), [], `${e.name}: the pull request only adds files that are not in its base`);
     const found = detectSpec(e.head);
-    assert.equal(found?.id, flow[e.name], e.name);
-    assert.equal(found.confidence, 'high', e.name);
+    assert.equal(found?.id, flow[e.name], e.name); // the layer examples have no framework flow
+    if (found) assert.equal(found.confidence, 'high', e.name);
   }
   assert.throws(() => plan(undefined, ['nope']), /no example "nope"/);
   assert.deepEqual(plan(undefined, ['openspec']).map((e) => e.name), ['openspec']);
@@ -51,5 +52,6 @@ test('--dry-run lists what would be made and pushes nothing', () => {
   const out = execFileSync(process.execPath, [path.join(import.meta.dirname, '../scripts/seed-examples.mjs'), 'o/r', '--dry-run'], { encoding: 'utf8' });
   assert.match(out, /openspec: branch openspec\/base \(\+2 files from main\), openspec\/pr \(\+5 files\)/);
   assert.match(out, /spec-kit: .*PR "Spec Kit: plan/);
+  assert.match(out, /multi-round: .*then a review of 1 comment and \+1 files in a second commit/);
   assert.match(out, /dry run: nothing was pushed to o\/r/);
 });
