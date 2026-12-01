@@ -239,7 +239,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     CSP that blocks **all network requests**, so a `javascript:` link, an `onclick`, or an `icon:` URL pointing at
     another host can do nothing (tested, including that the CSP blocks the icon fetch).
 - Relative images are served from the PR's head commit (images only).
-- Gutter bars: green = changed, blue = commentable context, grey = outside the diff.
+- Gutter bars: green = changed, blue = commentable context, grey = outside the diff. A changed section (its heading, text, diagrams and subsections) is one bar; unchanged and context bars start again at each heading.
 - Existing review threads show in a margin beside the text (like Google Docs), aligned with the blocks they
   are anchored to. Hover a thread to highlight its text; click highlighted text to jump to the thread; reply
   from the margin. Outdated threads are labelled. Your unposted drafts appear there too, dashed.

@@ -857,11 +857,11 @@ await step('linkable URL: /github.com/org/repo/PR[@commit]?file= loads the PR, f
   await p4.waitForSelector('#doc h1', { timeout: 10000 }); // the page and its assets loaded from the absolute paths
   await p4.close();
 });
-await step('change bars: one gutter column for every block (nested lists, quotes, tables), spanning the text only', async () => {
+await step('change bars: one gutter column for every block (nested lists, quotes, tables), spanning the text only, one bar per section', async () => {
   const p5 = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
   await p5.goto(`http://localhost:${PORT}/#pr=acme%2Fdocs%237&f=docs%2Fcomplex.md`);
   await p5.waitForSelector('#doc h1');
-  await p5.waitForFunction(() => document.querySelectorAll('#doc .rico-bars i').length > 8, null, { timeout: 15000 });
+  await p5.waitForFunction(() => document.querySelectorAll('#doc .rico-bars i').length >= 4, null, { timeout: 15000 });
   const res = await p5.evaluate(() => {
     const doc = document.getElementById('doc').getBoundingClientRect();
     const bars = [...document.querySelectorAll('#doc .rico-bars i')].map((b) => { const r = b.getBoundingClientRect(); return { x: Math.round(r.left - doc.left), top: r.top, bottom: r.bottom }; });
@@ -869,23 +869,32 @@ await step('change bars: one gutter column for every block (nested lists, quotes
     const h2 = [...document.querySelectorAll('#doc h2[data-l]:is(.chg,.ctx,.out)')][0];
     const hr = h2.getBoundingClientRect();
     const hb = bars.find((b) => Math.abs(b.top - (hr.top + 2)) < 1.5);
-    return { xs: [...new Set(bars.map((b) => b.x))], n: bars.length, kinds, headingBarEnd: hb && hb.bottom, headingTextEnd: hr.bottom - parseFloat(getComputedStyle(h2).paddingBottom) - parseFloat(getComputedStyle(h2).borderBottomWidth), pseudo: [...document.querySelectorAll('#doc [data-l]')].some((e) => getComputedStyle(e, '::before').content !== 'none' && !e.closest('.rm') && getComputedStyle(e, '::before').position === 'absolute' && getComputedStyle(e, '::before').width === '3px') };
+    const next = [...document.querySelectorAll('#doc h2[data-l]')][1].getBoundingClientRect();
+    return { xs: [...new Set(bars.map((b) => b.x))], n: bars.length, kinds, headingBarEnd: hb && hb.bottom, nextHeadingTop: next.top, pseudo: [...document.querySelectorAll('#doc [data-l]')].some((e) => getComputedStyle(e, '::before').content !== 'none' && !e.closest('.rm') && getComputedStyle(e, '::before').position === 'absolute' && getComputedStyle(e, '::before').width === '3px') };
   });
   assert.deepEqual(res.xs, [-16], 'every bar sits in the same column: ' + JSON.stringify(res.xs));
   assert.ok(res.kinds.list && res.kinds.nested && res.kinds.table, 'the document has lists, nested lists and tables: ' + JSON.stringify(res.kinds));
-  assert.ok(Math.abs(res.headingBarEnd - (res.headingTextEnd - 2)) < 1.5, `heading bar ends at its text (${res.headingBarEnd} vs ${res.headingTextEnd})`);
+  assert.ok(res.headingBarEnd && res.headingBarEnd < res.nextHeadingTop, `the section's bar starts at its heading and ends before the next one (${res.headingBarEnd} vs ${res.nextHeadingTop})`);
   assert.equal(res.pseudo, false, 'no leftover per-element ::before bars');
   const co = await p5.evaluate(() => {
     const bars = [...document.querySelectorAll('#doc .rico-bars i')].map((b) => ({ el: b, r: b.getBoundingClientRect() }));
     const barAt = (el) => { const r = el.getBoundingClientRect(); const y = r.top + r.height / 2; return bars.find((b) => y >= b.r.top && y <= b.r.bottom)?.el || null; };
     const lis = [...document.querySelectorAll('#doc > ol > li[data-l]')];
-    const ps = [...document.querySelectorAll('#doc > p[data-l]')];
-    const h1 = document.querySelector('#doc h1[data-l]');
+    const h = (t) => [...document.querySelectorAll(`#doc ${t}[data-l]`)];
+    const [h1] = h('h1'); const [lists, code, quote] = h('h2'); const [sub] = h('h3');
+    const intro = document.querySelector('#doc > p[data-l]');
     const tight = lis.length >= 2 && lis.every((l) => barAt(l) && barAt(l) === barAt(lis[0]));
-    return { tight, lis: lis.length, ps: ps.length, paraApart: ps.length >= 2 && barAt(ps[0]) !== barAt(ps[1]), headingOwn: barAt(h1) !== barAt(ps[0]) };
+    return {
+      tight, lis: lis.length,
+      // one kind (the file is new: all context) and one section: the heading, its text and its lists are one bar
+      section: !!barAt(h1) && barAt(h1) === barAt(intro) && barAt(lists) === barAt(lis[0]),
+      // context follows the outline: every heading, a subsection too, starts a bar
+      breaks: barAt(lists) !== barAt(h1) && barAt(code) !== barAt(lists) && barAt(quote) !== barAt(code),
+      sub: !!sub && barAt(sub) !== barAt(quote),
+    };
   });
   assert.ok(co.tight, 'consecutive list items share one bar: ' + JSON.stringify(co));
-  assert.ok(co.paraApart && co.headingOwn, 'paragraphs and headings keep their own bars: ' + JSON.stringify(co));
+  assert.ok(co.section && co.breaks && co.sub, 'one bar per section: ' + JSON.stringify(co));
   await p5.screenshot({ path: path.join(root, 'e2e', 'bars.png'), clip: { x: 280, y: 150, width: 900, height: 800 } });
   await p5.close();
 });
