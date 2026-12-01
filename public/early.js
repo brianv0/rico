@@ -10,3 +10,13 @@ if (at && at.instance === 'github.com' && !window.__ricoBooted) { // the same re
   res.catch(() => {}); // app.js reports a failure when it reads this
   window.__ricoEarly = { url, res };
 }
+
+// The start page of someone who was signed in last time: their "may need your review" list is a slow GitHub search, so it is
+// asked for now too. app.js keeps the flag (set when signed in, cleared when not), and picks the response up in showWho.
+let wasSignedIn = false;
+try { wasSignedIn = localStorage.getItem('rico:signed-in') === '1'; } catch { /* private mode */ }
+if (location.pathname === '/' && wasSignedIn && !window.__ricoBooted) {
+  const res = fetch('/api/suggest?needs=review');
+  res.catch(() => {});
+  window.__ricoEarlyNeeds = res;
+}
