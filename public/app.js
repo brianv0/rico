@@ -275,6 +275,7 @@ async function showWho() {
     state.me = me.login || null;
     state.meAvatar = me.avatar || null;
     state.preview = !!me.preview;
+    try { if (res.ok && me.login && !me.preview) localStorage.setItem('rico:signed-in', '1'); else localStorage.removeItem('rico:signed-in'); } catch { /* private mode */ } // early.js reads it on the next visit
     document.body.dataset.auth = (res.ok && me.preview) || (res.status === 401 && me.signin) ? 'preview' : 'user'; // what the start page offers
     if ((res.ok && me.preview) || (res.status === 401 && me.signin)) { // signed out (or the token was revoked at GitHub): reading public PRs
       state.preview = true;
@@ -288,7 +289,7 @@ async function showWho() {
       const out = pop.appendChild(el('button', 'menu-item'));
       out.innerHTML = `${icon('sign-out')} Sign out`;
       out.type = 'button';
-      out.addEventListener('click', async () => { await fetch('/auth/logout', { method: 'POST', headers: { 'X-Rico': '1' } }); location.reload(); });
+      out.addEventListener('click', async () => { try { localStorage.removeItem('rico:signed-in'); } catch { /* ignore */ } await fetch('/auth/logout', { method: 'POST', headers: { 'X-Rico': '1' } }); location.reload(); });
     }
   } catch { /* offline: leave it empty */ }
 }
@@ -3719,7 +3720,9 @@ showWho().then(() => {
     showExplore($('#explore-list'));
   } else {
     const nr = document.getElementById('needs-review');
-    if (nr && !state.preview) showNeedsReview(nr);
+    const early = window.__ricoEarlyNeeds; // asked for by early.js, before this script had loaded
+    window.__ricoEarlyNeeds = null;
+    if (nr && !state.preview) showNeedsReview(nr, early ? () => early.then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))) : undefined);
   }
 });
 

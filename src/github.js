@@ -242,12 +242,13 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       queries = [`is:pr user:${owner} ${text} ${sort}`];
     } else if (text) queries = [`is:pr in:title ${text} ${sort}`];
     else queries = [`is:pr involves:@me ${sort}`, `is:pr review-requested:@me ${sort}`];
-    const vars = Object.fromEntries(queries.map((s, i) => ['q' + i, s]));
-    const decl = queries.map((_, i) => `$q${i}:String!`).join(',');
-    const body = queries.map((_, i) => `s${i}:search(query:$q${i},type:ISSUE,first:${text || repo || owner || needs ? 10 : 30}){nodes{${PR_FIELDS}}}`).join(' ');
+    // One request per search, all at once: several searches in one GraphQL query take as long as their sum.
+    const first = text || repo || owner || needs ? 10 : 30;
+    const SEARCH_Q = `query($q:String!){s:search(query:$q,type:ISSUE,first:${first}){nodes{${PR_FIELDS}}}}`;
+    const searches = Promise.all(queries.map((s) => gql(SEARCH_Q, { q: s }))).then((all) => Object.fromEntries(all.map((r, i) => ['s' + i, r.s])));
     const exact = repo && /^\d+$/.test(q.get('number') || '') ? Number(q.get('number')) : 0;
     const [d, one] = await Promise.all([
-      gql(`query(${decl}){${body}}`, vars),
+      searches,
       exact && NAME_RE.test(repo.split('/')[0]) ? gql(PR_ONE_Q, { owner: repo.split('/')[0], repo: repo.split('/')[1], number: exact }).catch(() => null) : null,
     ]);
     const items = [];
