@@ -219,7 +219,9 @@ test('the base version of a file can be fetched at the merge base', async () => 
 });
 
 test('GET /api/suggest: the viewer pool, repo scope with an exact number, and text sanitising', async () => {
-  const searches = () => fake.ops.filter((o) => o.op === 'search').at(-1).queries;
+  // each search is its own request to GitHub (they run together): the searches of the last call are those since `mark`
+  let mark = fake.ops.length;
+  const searches = () => { const q = fake.ops.slice(mark).filter((o) => o.op === 'search').flatMap((o) => o.queries).sort(); mark = fake.ops.length; return q; };
   let r = await get(port, '/api/suggest');
   assert.equal(r.status, 200);
   assert.deepEqual(JSON.parse(r.body).items[0], { owner: 'acme', repo: 'docs', number: 7, title: 'Update the docs', state: 'OPEN', draft: false, author: 'alice', updatedAt: '2026-11-20T00:00:00Z' });
@@ -228,15 +230,19 @@ test('GET /api/suggest: the viewer pool, repo scope with an exact number, and te
   assert.equal(JSON.parse(r.body).items[0].number, 99); // the exact PR comes first, whatever its age
   assert.match(searches()[0], /repo:acme\/docs/);
   await get(port, '/api/suggest?text=' + encodeURIComponent('fix user:evil "x"'));
-  assert.ok(!searches()[0].includes(':evil') && !searches()[0].includes('"'), searches()[0]); // no qualifier smuggling
+  const smuggled = searches()[0];
+  assert.ok(!smuggled.includes(':evil') && !smuggled.includes('"'), smuggled); // no qualifier smuggling
   assert.equal((await get(port, '/api/suggest?repo=../x')).status, 400);
 });
 
 test('GET /api/suggest?needs=review: open non-draft PRs awaiting the viewer, direct review requests first, then team ones; recent only; each PR once', async () => {
+  const mark = fake.ops.length;
   const r = await get(port, '/api/suggest?needs=review');
   assert.equal(r.status, 200);
-  const q = fake.ops.filter((o) => o.op === 'search').at(-1).queries;
-  assert.equal(q.length, 3);
+  const ops = fake.ops.slice(mark).filter((o) => o.op === 'search');
+  assert.equal(ops.length, 3, 'three searches, each its own request, so they run together');
+  const all = ops.flatMap((o) => o.queries);
+  const q = [all.find((x) => / user-review-requested:@me /.test(x) && !x.includes('-user-review')), all.find((x) => x.includes('-user-review-requested:@me')), all.find((x) => x.includes('involves:@me'))];
   assert.match(q[0], /^is:pr is:open archived:false draft:false user-review-requested:@me updated:>=\d{4}-\d\d-\d\d /, 'asked of the viewer directly, and recent');
   assert.match(q[1], /review-requested:@me -user-review-requested:@me updated:>=\d{4}-\d\d-\d\d /, 'then team requests');
   assert.match(q[2], /^is:pr is:open archived:false involves:@me updated:>=\d{4}-\d\d-\d\d /, 'the fallback: the viewer\'s own recent PRs');
