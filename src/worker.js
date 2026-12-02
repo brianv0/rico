@@ -7,6 +7,7 @@ import { seal, open, readCookie, setCookie } from './session.js';
 import { secure } from './security.js';
 import { parsePrPath } from '../public/lib.js';
 import { MAX_STORED, stripMetadata, imageName, IMG_PATH, typeOfExt } from './images.js';
+import { imageStore } from './image-store.js';
 
 const SESSION = 'rico_session';
 const OAUTH = 'rico_oauth';
@@ -187,7 +188,7 @@ async function api(request, env, url) {
   if (url.pathname === '/api/me' && res.ok) {
     const me = await res.json();
     record(env, me.login, 'load');
-    return json(200, { ...me, hosted: true });
+    return json(200, { ...me, hosted: true, images: storeOf(env)?.kind || false });
   }
   if (request.method === 'POST' && res.ok && Object.hasOwn(COMMENT_KINDS, url.pathname)) {
     const out = await res.clone().json().catch(() => ({}));
@@ -197,9 +198,10 @@ async function api(request, env, url) {
 }
 
 // ---- images (#25) ----------------------------------------------------------------------------------
-// A signed-in reviewer's pasted image goes to R2 (Standard storage: its free tier covers this, and R2 never charges for
-// egress) under the SHA-256 of its stripped bytes, and is served from /img/<hash>.<ext>. The name cannot be guessed, but the
-// image is public to anyone who has the link, as GitHub's own attachments are; GitHub's image proxy fetches it from there.
+// Optional: a pasted image goes to the store src/image-store.js picks (an R2 binding, or any S3-compatible bucket), under the
+// SHA-256 of its stripped bytes, and is linked from the comment. Without a store the page does not take images at all.
+// The name cannot be guessed, but anyone with the link can open the image, as with GitHub's own attachments; GitHub's image
+// proxy fetches it from there.
 const IMG_HEADERS = {
   'Cache-Control': 'public, max-age=31536000, immutable',
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -207,10 +209,12 @@ const IMG_HEADERS = {
   'Cross-Origin-Resource-Policy': 'cross-origin',
   'Content-Disposition': 'inline',
 };
+const storeOf = (env) => { try { return imageStore(env); } catch (e) { console.error(JSON.stringify({ event: 'image_config', message: e.message })); return null; } };
 
 async function uploadImage(request, env, url) {
   if (request.method !== 'POST') return json(405, { error: 'method not allowed' });
-  if (!env.IMAGES) return json(501, { error: 'Image uploads are not set up on this server.' });
+  const store = storeOf(env);
+  if (!store) return json(501, { error: 'Image uploads are not set up on this server.' });
   if (!(await allowed(env.IMAGE_LIMIT, request))) return json(429, { error: 'Too many images at once. Wait a minute and try again.' }, { 'Retry-After': '60' });
   const big = () => json(413, { error: `An image can be at most ${MAX_STORED / 1024 / 1024} MB once shrunk.` });
   if (Number(request.headers.get('Content-Length') || 0) > MAX_STORED) return big();
@@ -220,22 +224,24 @@ async function uploadImage(request, env, url) {
   let img;
   try { img = stripMetadata(raw); } catch (e) { return json(e.status || 415, { error: e.message }); }
   const name = await imageName(img.bytes, img.kind);
-  const key = 'img/' + name;
-  if (!(await env.IMAGES.head(key))) {
-    await env.IMAGES.put(key, img.bytes, { httpMetadata: { contentType: typeOfExt(name.split('.')[1]), cacheControl: IMG_HEADERS['Cache-Control'] } });
+  try {
+    const link = await store.put({ bytes: img.bytes, kind: img.kind, name, origin: url.origin });
+    return json(200, { url: link, bytes: img.bytes.length });
+  } catch (e) {
+    return json(e.status || 502, { error: e.message || 'The image could not be stored.' });
   }
-  return json(200, { url: `${url.origin}/img/${name}`, bytes: img.bytes.length });
 }
 
 async function serveImage(request, env, url) {
   const m = IMG_PATH.exec(url.pathname);
-  if (!m || !env.IMAGES || (request.method !== 'GET' && request.method !== 'HEAD')) return new Response('Not found', { status: 404 });
+  const store = m && storeOf(env);
+  if (!store?.servesImg || (request.method !== 'GET' && request.method !== 'HEAD')) return new Response('Not found', { status: 404 });
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   const ckey = new Request(url.origin + url.pathname, { method: 'GET' });
-  if (cache) { const hit = await cache.match(ckey); if (hit) return hit; } // the edge copy spares an R2 read
-  const obj = await env.IMAGES.get('img/' + m[1] + '.' + m[2]);
-  if (!obj) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
-  const res = new Response(request.method === 'HEAD' ? null : obj.body, { status: 200, headers: { 'Content-Type': typeOfExt(m[2]), ETag: obj.httpEtag, ...IMG_HEADERS } });
+  if (cache) { const hit = await cache.match(ckey); if (hit) return hit; } // the edge copy spares a read from the store
+  const bytes = await store.get(m[1] + '.' + m[2]).catch(() => null);
+  if (!bytes) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  const res = new Response(request.method === 'HEAD' ? null : bytes, { status: 200, headers: { 'Content-Type': typeOfExt(m[2]), ...IMG_HEADERS } });
   if (cache && request.method === 'GET') await cache.put(ckey, res.clone());
   return res;
 }

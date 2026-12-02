@@ -10,6 +10,7 @@ import { createGithub, HttpError } from './src/github.js';
 import { vendorFiles } from './src/vendor-map.js';
 import { SEC, secure } from './src/security.js';
 import { MAX_STORED, stripMetadata, imageName, IMG_PATH, typeOfExt } from './src/images.js';
+import { imageStore } from './src/image-store.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const API = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '');
@@ -81,9 +82,22 @@ function readJson(req) {
   });
 }
 
-// Pasted images (#25). GitHub cannot fetch an image from your own machine, so the local server keeps none unless
-// RICO_IMAGE_DIR names a folder (the tests do this); the hosted app stores them in R2.
+// Pasted images (#25): optional, off unless configured (see src/image-store.js for every setting). Locally that is
+// RICO_GITHUB_SESSION (GitHub's own attachments, with your github.com session), an S3-compatible bucket (IMAGE_S3_*), or
+// RICO_IMAGE_DIR (files on this machine: for development and tests, since GitHub cannot load them from here).
 const IMAGE_DIR = process.env.RICO_IMAGE_DIR || '';
+const images = imageStore(process.env, {
+  local: true,
+  dir: {
+    write: async (name, bytes) => { fs.mkdirSync(IMAGE_DIR, { recursive: true }); fs.writeFileSync(path.join(IMAGE_DIR, name), bytes); },
+    read: async (name) => { try { return new Uint8Array(fs.readFileSync(path.join(IMAGE_DIR, name))); } catch { return null; } },
+  },
+  repoId: async (owner, repo) => {
+    const r = await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { headers: { Authorization: `Bearer ${token()}`, Accept: 'application/vnd.github+json', 'User-Agent': 'rico' } });
+    if (!r.ok) throw new HttpError(r.status, `GitHub: could not read ${owner}/${repo} (${r.status}).`);
+    return (await r.json()).id;
+  },
+});
 function readBytes(req, max) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -93,14 +107,16 @@ function readBytes(req, max) {
     req.on('error', reject);
   });
 }
-async function uploadImage(req) {
-  if (!IMAGE_DIR) throw new HttpError(501, 'Pasting images needs the hosted Rico: a local server has nowhere GitHub can read them from.');
+async function uploadImage(req, url) {
+  if (!images) throw new HttpError(501, 'Image uploads are not set up on this server.');
   let img;
   try { img = stripMetadata(await readBytes(req, MAX_STORED)); } catch (e) { throw new HttpError(e.status || 415, e.message); }
   const name = await imageName(img.bytes, img.kind);
-  fs.mkdirSync(IMAGE_DIR, { recursive: true });
-  fs.writeFileSync(path.join(IMAGE_DIR, name), img.bytes);
-  return { url: `http://${req.headers.host}/img/${name}`, bytes: img.bytes.length };
+  const q = url.searchParams;
+  const ctx = { owner: q.get('owner') || '', repo: q.get('repo') || '', number: /^\d+$/.test(q.get('number') || '') ? q.get('number') : '' };
+  try {
+    return { url: await images.put({ bytes: img.bytes, kind: img.kind, name, ctx, origin: `http://${req.headers.host}` }), bytes: img.bytes.length };
+  } catch (e) { throw new HttpError(e.status || 502, e.message); }
 }
 
 const HOST_OK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -116,18 +132,18 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const im = IMG_PATH.exec(url.pathname);
     if (im) {
-      const f = IMAGE_DIR && path.join(IMAGE_DIR, `${im[1]}.${im[2]}`);
-      if (!f || !fs.existsSync(f)) return send(404, { error: 'not found' });
+      const bytes = images?.servesImg ? await images.get(`${im[1]}.${im[2]}`).catch(() => null) : null;
+      if (!bytes) return send(404, { error: 'not found' });
       res.writeHead(200, { ...SEC, 'Content-Type': typeOfExt(im[2]), 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
-      return res.end(fs.readFileSync(f));
+      return res.end(bytes);
     }
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res);
     if (req.method === 'POST' && req.headers['x-rico'] !== '1') throw new HttpError(403, 'missing X-Rico header');
-    if (url.pathname === '/api/image' && req.method === 'POST') return send(200, await uploadImage(req));
+    if (url.pathname === '/api/image' && req.method === 'POST') return send(200, await uploadImage(req, url));
     if (url.pathname === '/api/event') { res.writeHead(204); return res.end(); } // usage events are only counted by the hosted app
     if (url.pathname === '/api/me') { // local: the server's own token, nothing to sign into; its login is "you" for edit/delete
       const me = await github.route('GET', url, async () => ({}));
-      return send(200, { hosted: false, ...(me.ok ? await me.json() : {}) });
+      return send(200, { hosted: false, ...(me.ok ? await me.json() : {}), images: images?.kind || false });
     }
     const out = secure(await github.route(req.method, url, () => readJson(req))); // the route's own headers (e.g. /api/raw's stricter CSP) win
     res.writeHead(out.status, Object.fromEntries(out.headers));
@@ -143,4 +159,6 @@ const port = Number(argPort > 0 ? process.argv[argPort + 1] : process.env.PORT |
 server.listen(port, '127.0.0.1', () => { // port 0 picks a free one (the tests do this); print the real port
   console.log(`Rico running at http://localhost:${server.address().port}`);
   if (!process.env.GITHUB_TOKEN && !process.env.GH_TOKEN) console.log('Using `gh auth token` for GitHub access (or set GITHUB_TOKEN).');
+  const why = { github: 'GitHub attachments, with your github.com session (RICO_GITHUB_SESSION)', s3: `S3 bucket ${process.env.IMAGE_S3_BUCKET}`, dir: `${IMAGE_DIR} (GitHub cannot load these: for development only)` };
+  console.log(images ? `Pasted images: ${why[images.kind]}.` : 'Pasted images: off (set RICO_GITHUB_SESSION, IMAGE_S3_* or RICO_IMAGE_DIR to turn them on).');
 });

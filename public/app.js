@@ -256,8 +256,11 @@ async function api(path, opts, pending) { // pending: a request for `path` that 
   return text;
 }
 // Pasted or dropped images (#25): shrunk and stripped in paste.js, stored by the hosted app, linked from the comment.
-const uploadImage = async (blob) => JSON.parse(await api('/api/image', { method: 'POST', headers: { 'Content-Type': blob.type, 'X-Rico': '1' }, body: blob })).url;
-const takeImages = (ta, errEl) => acceptImages(ta, { upload: uploadImage, report: (m) => { if (errEl) errEl.textContent = m; else status(m, true); } });
+// Optional: only when the server has somewhere to put them (/api/me says which store); otherwise a paste stays the browser's.
+const imageCtx = () => { const p = state.pr; return p ? new URLSearchParams({ owner: p.owner, repo: p.repo, ...(isCommit() ? {} : { number: String(p.number) }) }) : ''; };
+const uploadImage = async (blob) => JSON.parse(await api('/api/image?' + imageCtx(), { method: 'POST', headers: { 'Content-Type': blob.type, 'X-Rico': '1' }, body: blob })).url;
+const takeImages = (ta, errEl) => acceptImages(ta, { enabled: () => !!state.images && !state.preview, upload: uploadImage, report: (m) => { if (errEl) errEl.textContent = m; else status(m, true); } });
+const imgHint = () => (state.images && !state.preview ? '; paste or drop an image' : '');
 
 /** POST JSON to one of our own write routes and parse the reply. */
 const COMMENT_PATHS = new Set(['/api/comment', '/api/reply', '/api/pr-comment', '/api/pending/add']);
@@ -281,6 +284,7 @@ async function showWho() {
     state.me = me.login || null;
     state.meAvatar = me.avatar || null;
     state.preview = !!me.preview;
+    state.images = me.images || false; // where pasted images go, or false: the feature is off
     document.body.dataset.auth = (res.ok && me.preview) || (res.status === 401 && me.signin) ? 'preview' : 'user'; // what the start page offers
     if ((res.ok && me.preview) || (res.status === 401 && me.signin)) { // signed out (or the token was revoked at GitHub): reading public PRs
       state.preview = true;
@@ -1382,7 +1386,7 @@ function threadCard(th, rerender) {
     const openReply = (text = '', focus = true) => {
       const form = el('div', 'reply');
       const ta = el('textarea');
-      ta.rows = 2; ta.placeholder = 'Reply… (Ctrl/Cmd+Enter to send; paste or drop an image)'; ta.value = text;
+      ta.rows = 2; ta.placeholder = `Reply… (Ctrl/Cmd+Enter to send${imgHint()})`; ta.value = text;
       th.pinned = true; card.classList.add('opened'); // replying shows the whole thread
       const row = el('div', 'row');
       const send = btn('Reply', 'btn btn-primary');
@@ -2479,7 +2483,7 @@ function showComposer(sel, suggest = sel.suggest) {
   $('#c-qedit').setAttribute('aria-expanded', 'false');
   $('#c-body').value = sel.body || '';
   $('#c-suggest').hidden = !sel.suggest;
-  $('#c-body').placeholder = sel.suggest ? SUG_PLACEHOLDER : 'Leave a comment…  (Ctrl/Cmd+Enter to post, Esc to dismiss; paste or drop an image)';
+  $('#c-body').placeholder = sel.suggest ? SUG_PLACEHOLDER : `Leave a comment…  (Ctrl/Cmd+Enter to post, Esc to dismiss${imgHint()})`;
   if (sel.suggest) {
     $('#c-sugtext').value = sel.sugText ?? srcOf(sel).join('\n');
     $('#c-quote').hidden = true;

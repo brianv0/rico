@@ -645,3 +645,4 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .brand-hero .eyebrow { color: #e2a34b; } }
 :root[data-theme="dark"] .brand-hero .eyebrow { color: #e2a34b; }
 .brand-hero .wordmark { margin: 0 0 6px; font-size: 44px; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; color: var(--fg); }
+.rico textarea.drop, textarea.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }

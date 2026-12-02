@@ -69,13 +69,14 @@ function replaceIn(ta, from, to) {
 }
 
 /**
- * Let a textarea take pasted and dropped images. `upload(blob)` resolves to the image's URL; `report(message)` shows a
- * problem to the user. Returns nothing; safe to call once per textarea.
+ * Let a textarea take pasted and dropped images while `enabled()` (the server has an image store). `upload(blob)` resolves
+ * to the image's URL; `report(message)` shows a problem to the user. Returns nothing; safe to call once per textarea.
  */
-export function acceptImages(ta, { upload, report }) {
+export function acceptImages(ta, { upload, report, enabled = () => true }) {
   if (ta.dataset.images) return;
   ta.dataset.images = '1';
   const take = (files) => {
+    if (!enabled()) return false; // the feature is off: the browser does what it always does
     const imgs = [...files].filter((f) => OK.test(f.type));
     if (!imgs.length) return false;
     for (const f of imgs) {
@@ -94,11 +95,11 @@ export function acceptImages(ta, { upload, report }) {
     return true;
   };
   ta.addEventListener('paste', (e) => { if (e.clipboardData?.files?.length && take(e.clipboardData.files)) e.preventDefault(); });
-  ta.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')) { e.preventDefault(); ta.classList.add('drop'); } });
+  ta.addEventListener('dragover', (e) => { if (enabled() && [...(e.dataTransfer?.items || [])].some((i) => i.kind === 'file')) { e.preventDefault(); ta.classList.add('drop'); } });
   ta.addEventListener('dragleave', () => ta.classList.remove('drop'));
   ta.addEventListener('drop', (e) => {
     ta.classList.remove('drop');
-    if (!e.dataTransfer?.files?.length) return;
+    if (!e.dataTransfer?.files?.length || !enabled()) return;
     e.preventDefault();
     ta.focus();
     if (!take(e.dataTransfer.files)) report('Only images can be attached (PNG, JPEG, WebP, GIF).');

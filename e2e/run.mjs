@@ -523,6 +523,20 @@ await step('pasting an image into the comment box uploads a shrunken copy and in
   // not an image: nothing is inserted
   await page.evaluate(() => { const dt = new DataTransfer(); dt.items.add(new File(['hello'], 'notes.txt', { type: 'text/plain' })); document.getElementById('c-body').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
   assert.doesNotMatch(await page.inputValue('#c-body'), /notes/);
+  // the feature is optional: with no image store (/api/me says images: false) a pasted image is left to the browser
+  assert.equal(await page.evaluate(() => window.__rico.state.images), 'dir');
+  const before = await page.inputValue('#c-body');
+  const handled = await page.evaluate(async () => {
+    window.__rico.state.images = false;
+    const c = document.createElement('canvas'); c.width = 4; c.height = 4;
+    const dt = new DataTransfer(); dt.items.add(new File([await new Promise((r) => c.toBlob(r, 'image/png'))], 'image.png', { type: 'image/png' }));
+    const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    document.getElementById('c-body').dispatchEvent(ev);
+    window.__rico.state.images = 'dir';
+    return ev.defaultPrevented;
+  });
+  assert.equal(handled, false, 'not taken over');
+  assert.equal(await page.inputValue('#c-body'), before, 'nothing inserted');
   await page.click('#c-cancel');
 });
 // ---- diagrams (D2 + Mermaid + Graphviz), all client-side in sandboxed frames ----
