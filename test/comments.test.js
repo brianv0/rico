@@ -34,7 +34,7 @@ const line = (o = {}) => ({ commit_id: SHA, path: 'docs/plan.md', line: 6, side:
 
 test('/api/me locally returns the token owner so "your own" works', async () => {
   const { get } = await setup();
-  assert.deepEqual((await get('/api/me')).json, { hosted: false, login: 'me', avatar: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==' });
+  assert.deepEqual((await get('/api/me')).json, { hosted: false, images: false, login: 'me', avatar: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==' });
 });
 
 test('/api/pr carries PR-level comments, the viewer, thread state and per-comment permissions', async () => {

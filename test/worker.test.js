@@ -94,7 +94,7 @@ test('api: signed out is preview mode; signed in reaches GitHub with the user to
   assert.deepEqual(await out.json(), { hosted: true, preview: true });
   const { cookie } = await signIn();
   const me = await worker.fetch(req('/api/me', { headers: { Cookie: cookie } }), env);
-  assert.deepEqual(await me.json(), { login: 'octo', avatar: 'a', hosted: true });
+  assert.deepEqual(await me.json(), { login: 'octo', avatar: 'a', hosted: true, images: false });
   assert.equal(calls.findLast((c) => c.url.endsWith('/user')).opts.headers.Authorization, 'Bearer gho_usertoken');
 });
 
