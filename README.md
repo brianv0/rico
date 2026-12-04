@@ -122,7 +122,12 @@ Below 700px wide the comments leave the margin (`public/mobile.js`):
 - The page never scrolls sideways; the top toolbar keeps only the menus (review flow, changes, needs you) and scrolls away, and the
   file's name has its own line.
 
-Selecting text is the phone's own press-and-hold. Still to come: a list of every thread, and a docked bar for the selection.
+- **Selecting text is the phone's own press-and-hold** (handles and all). When the selection settles, a bar docks to the bottom of the
+  screen, where the phone's own menu is not: *Line 8 · 17 words selected*, **Grow to** *Sentence / Paragraph / Section* (each only ever
+  makes the selection bigger, so you rarely drag handles), and **Comment** / **Suggest edit**. If the bar would cover the end of the
+  selection the page lifts it clear. Comment opens the same sheet as above, with the selection quoted.
+
+Still to come: a list of every thread.
 
 ## Review flows
 Spec-driven AI workflows write markdown into the repo (a spec, a plan, a task list) and ask a person to read it before the agent

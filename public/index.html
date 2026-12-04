@@ -159,8 +159,12 @@
         <p class="cta"><a class="btn btn-primary btn-lg for-preview" href="/auth/login">Sign in with GitHub</a></p>
       </section></div>
     <div id="selbar" role="toolbar" aria-label="Comment on selection" hidden>
-      <button type="button" id="sb-comment" title="Comment (Ctrl/Cmd+Alt+M)" aria-label="Comment on the selection"></button>
-      <button type="button" id="sb-suggest" title="Suggest an edit" aria-label="Suggest an edit"></button>
+      <div class="sb-info"><span id="sb-info"></span><button type="button" id="sb-clear" aria-label="Clear the selection">×</button></div>
+      <div class="sb-grow" role="group" aria-label="Grow the selection"><span>Grow to</span><button type="button" data-grow="sentence">Sentence</button><button type="button" data-grow="paragraph">Paragraph</button><button type="button" data-grow="section">Section</button></div>
+      <div class="sb-actions">
+        <button type="button" id="sb-comment" title="Comment (Ctrl/Cmd+Alt+M)" aria-label="Comment on the selection"></button>
+        <button type="button" id="sb-suggest" title="Suggest an edit" aria-label="Suggest an edit"></button>
+      </div>
     </div>
     <div id="composer" hidden>
       <blockquote id="c-quote"></blockquote>

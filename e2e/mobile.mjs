@@ -135,6 +135,70 @@ try {
     await pop.waitFor({ state: 'hidden' });
   });
 
+  const selectWords = (w) => page.evaluate(([card, words]) => {
+    const doc = document.querySelector(`${card} .rico-doc`);
+    const tw = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+    for (let n; (n = tw.nextNode());) {
+      const i = n.nodeValue.indexOf(words);
+      if (i < 0) continue;
+      n.parentElement.scrollIntoView({ block: 'center' });
+      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + words.length);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      return true;
+    }
+    return false;
+  }, [PLAN, w]);
+  const selText = () => page.evaluate(() => getSelection().toString().replace(/\s+/g, ' ').trim());
+
+  await step('selecting text docks a bar at the bottom: where, how many words, grow, comment', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+    await page.waitForSelector(`${PLAN} .rico-doc [data-l]`, { timeout: 10000 });
+    assert.ok(await selectWords('paragraph here'));
+    const bar = page.locator('#selbar');
+    await bar.waitFor({ state: 'visible', timeout: 4000 });
+    const b = await bar.boundingBox();
+    assert.equal(Math.round(b.x), 0);
+    assert.equal(Math.round(b.width), 390);
+    assert.equal(Math.round(b.y + b.height), 844, 'docked to the bottom');
+    assert.match(await page.textContent('#sb-info'), /^Line \d+ · 2 words selected$/);
+    for (const sel of ['#sb-comment', '#sb-suggest', '[data-grow="sentence"]', '[data-grow="paragraph"]', '[data-grow="section"]', '#sb-clear']) {
+      const t = await page.locator(`#selbar ${sel}`).boundingBox();
+      assert.ok(t.height >= 44, `${sel} is ${t.height}px tall`);
+    }
+    await shot('7-selection');
+  });
+
+  await step('Grow to: sentence, paragraph, then section; each only ever bigger', async () => {
+    await page.locator('#selbar [data-grow="sentence"]').tap();
+    await page.waitForFunction(() => getSelection().toString().trim() === 'First paragraph here.');
+    await page.locator('#selbar [data-grow="section"]').tap();
+    await page.waitForFunction(() => /Plan/.test(getSelection().toString()) && /Far away paragraph/.test(getSelection().toString()));
+    await page.waitForFunction(() => /Lines \d+–\d+/.test(document.querySelector('#sb-info').textContent));
+    assert.ok(await page.locator('#selbar').isVisible());
+  });
+
+  await step('Comment from the bar opens the sheet with the selection quoted; the bar steps aside', async () => {
+    await selectWords('across two lines');
+    await page.waitForFunction(() => /^Line \d+ · 3 words selected$/.test(document.querySelector('#sb-info').textContent)); // the bar has caught up
+    await page.locator('#selbar [data-grow="paragraph"]').tap();
+    await page.waitForFunction(() => getSelection().toString().replace(/\s+/g, ' ').trim() === 'Second paragraph is hard wrapped across two lines for testing.');
+    await page.waitForFunction(() => /^Lines \d+–\d+ · 10 words/.test(document.querySelector('#sb-info').textContent));
+    await page.locator('#sb-comment').tap();
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#selbar').isVisible(), false);
+    assert.match(await page.textContent('#c-quote'), /Second paragraph/);
+    await page.locator('#c-cancel').tap();
+    await page.locator('#composer').waitFor({ state: 'hidden' });
+  });
+
+  await step('the cross clears the selection and the bar', async () => {
+    await selectWords('item two');
+    await page.waitForFunction(() => /^Line \d+ · 2 words selected$/.test(document.querySelector('#sb-info').textContent));
+    await page.locator('#sb-clear').tap();
+    await page.waitForFunction(() => document.querySelector('#selbar').hidden);
+    assert.equal(await selText(), '');
+  });
+
   await step('in a review flow the bar says which step, and the sheet lists the steps', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/8`);
     await page.waitForFunction(() => window.__rico?.state.flow?.steps.length === 6, null, { timeout: 10000 });

@@ -42,3 +42,21 @@ test('the bottom bar says where you are in the flow, or just Files', () => {
   assert.equal(stepsLabel('6 steps', true), 'Steps');
   assert.equal(stepsLabel('', false), 'Files');
 });
+
+import { selectionSummary, sentenceBounds } from '../public/mobile.js';
+test('the selection bar says the line and the word count', () => {
+  assert.equal(selectionSummary({ start: 8, end: 8, side: 'RIGHT', quote: 'keeps none of the text' }), 'Line 8 · 5 words selected');
+  assert.equal(selectionSummary({ start: 8, end: 11, side: 'RIGHT', quote: 'one' }), 'Lines 8–11 · 1 word selected');
+  assert.equal(selectionSummary({ start: 2, end: 2, side: 'LEFT', quote: 'a b' }), 'Removed line 2 · 2 words selected');
+});
+test('growing to a sentence covers whole sentences, and never shrinks', () => {
+  const t = 'First one. The server reads the threads (FR-001) when asked! Then it stops? Yes.';
+  const at = (x) => t.indexOf(x);
+  const second = [at('The server'), at('asked!') + 6];
+  assert.deepEqual(sentenceBounds(t, at('server'), at('server') + 6), second); // a word inside
+  assert.deepEqual(sentenceBounds(t, at('The server'), at('asked!') + 6), second); // already a sentence
+  assert.deepEqual(sentenceBounds(t, at('The server'), at('asked!') + 7), second); // plus the space after it
+  assert.deepEqual(sentenceBounds(t, at('reads'), at('Then') + 4), [second[0], at('stops?') + 6]); // across two
+  assert.deepEqual(sentenceBounds('No terminator here', 3, 6), [0, 18]);
+  assert.deepEqual(sentenceBounds('He said "stop." Then left.', 9, 11), [0, 15]); // the closing quote stays with it
+});

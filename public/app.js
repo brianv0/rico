@@ -10,7 +10,7 @@ import { detectSpec, buildSteps, referencePlan, referencesFromListing, reference
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
 import { instructionKind } from './instructions.js';
-import { createPhone, createBar } from './mobile.js';
+import { createPhone, createBar, selectionSummary, growRange, PHONE_QUERY } from './mobile.js';
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
@@ -2186,8 +2186,8 @@ function rangeText(start, end, anchor, side = 'RIGHT') {
 // Two icons: Comment (a speech bubble) and Suggest (a +/- change). The quote is added by itself when it helps.
 const BUBBLE = '<path d="M3 2.5h14A1.5 1.5 0 0 1 18.5 4v9a1.5 1.5 0 0 1-1.5 1.5H9.5L5.5 18v-3.5H3A1.5 1.5 0 0 1 1.5 13V4A1.5 1.5 0 0 1 3 2.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>';
 const GLYPH_PLUS = '<path d="M10 5.6v5.6M7.2 8.4h5.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/>';
-$('#sb-comment').innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${BUBBLE}${GLYPH_PLUS}</svg>`;
-$('#sb-suggest').innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.5h9.5a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 15V5A1.5 1.5 0 0 1 3 3.5Z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 7.5h5.8M4.6 11.8h5.8M7.5 9.6v4.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M15.5 2.5v5M13 5h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+$('#sb-comment').innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${BUBBLE}${GLYPH_PLUS}</svg><span class=\"sb-lbl\">Comment</span>`;
+$('#sb-suggest').innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.5h9.5a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 15V5A1.5 1.5 0 0 1 3 3.5Z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 7.5h5.8M4.6 11.8h5.8M7.5 9.6v4.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M15.5 2.5v5M13 5h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="sb-lbl">Suggest edit</span>';
 const selbar = $('#selbar');
 
 function marginSlot(range, rect) {
@@ -2210,6 +2210,7 @@ function showSelbar(sel, pt) {
     pt = { x: last.right, y: last.bottom - 8 };
   }
   sel.pt = pt;
+  $('#sb-info').textContent = selectionSummary(sel);
   const cs = suggestable(sel);
   const sg = $('#sb-suggest');
   sg.disabled = !cs.ok;
@@ -2241,6 +2242,31 @@ $('#sb-comment').addEventListener('click', () => {
 });
 
 // the selection was cleared (click elsewhere, Esc, ...): the icons go away. An open composer manages itself.
+const phoneMq = matchMedia(PHONE_QUERY);
+let touchSel = 0;
+let sbPress = false; // a finger is on the bar: the selection may blink out, the bar stays until its button has been pressed
+selbar.addEventListener('pointerdown', (e) => { sbPress = true; e.preventDefault(); });
+for (const t of ['pointerup', 'pointercancel']) selbar.addEventListener(t, () => setTimeout(() => { sbPress = false; }, 400));
+// on a phone the selection settles after a pause: show the bar, and lift the page if the bar would cover the end of the selection
+function onTouchSelect() {
+  if (state.pending || !phoneMq.matches) return;
+  const was = !selbar.hidden;
+  onSelect();
+  if (was || selbar.hidden || !state.sel) return;
+  const r = state.sel.range.getBoundingClientRect();
+  const room = innerHeight - selbar.offsetHeight - 16;
+  if (r.bottom > room) window.scrollBy({ top: r.bottom - room, behavior: 'smooth' });
+}
+$('#selbar').addEventListener('click', (e) => { // Grow to: sentence, paragraph, section
+  const b = e.target.closest('[data-grow]');
+  if (!b || !state.sel || !cur) return;
+  const r = growRange(cur.doc, state.sel.range, b.dataset.grow);
+  if (!r) return;
+  const s = window.getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+});
+$('#sb-clear').addEventListener('click', () => { window.getSelection().removeAllRanges(); hideSelbar(); });
 document.addEventListener('selectionchange', () => {
   const s = window.getSelection();
   const gone = !s || s.isCollapsed || !s.rangeCount;
@@ -2248,7 +2274,8 @@ document.addEventListener('selectionchange', () => {
     if (gone && !composer.contains(document.activeElement) && !$('#c-body').value.trim() && !state.pending.about && !state.pending.rows) hideComposer();
     return;
   }
-  if (!selbar.hidden && gone) hideSelbar();
+  if (!selbar.hidden && gone && !sbPress) hideSelbar();
+  if (!gone && phoneMq.matches && !state.pending) { clearTimeout(touchSel); touchSel = setTimeout(onTouchSelect, 220); } // a long-press selection sends no mouse events
 });
 // Ctrl/Cmd+Alt+M: comment on the current selection (like Google Docs)
 document.addEventListener('keydown', (e) => {
