@@ -2405,7 +2405,7 @@ function showComposer(sel, suggest = sel.suggest) {
   $('#c-qedit').setAttribute('aria-expanded', 'false');
   $('#c-body').value = sel.body || '';
   $('#c-suggest').hidden = !sel.suggest;
-  $('#c-body').placeholder = sel.suggest ? SUG_PLACEHOLDER : 'Leave a comment…  (Ctrl/Cmd+Enter to post, Esc to dismiss)';
+  $('#c-body').placeholder = (sel.suggest ? SUG_PLACEHOLDER : 'Leave a comment…  (Ctrl/Cmd+Enter to post, Esc to dismiss)').replace(matchMedia(PHONE_QUERY).matches ? /\s*\(Ctrl.*$/ : /$^/, ''); // no keyboard shortcuts on a phone
   if (sel.suggest) {
     $('#c-sugtext').value = sel.sugText ?? srcOf(sel).join('\n');
     $('#c-quote').hidden = true;
