@@ -641,3 +641,63 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .brand-hero .eyebrow { color: #e2a34b; } }
 :root[data-theme="dark"] .brand-hero .eyebrow { color: #e2a34b; }
 .brand-hero .wordmark { margin: 0 0 6px; font-size: 44px; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; color: var(--fg); }
+
+/* ---------- phone (mobile.js): the comments leave the margin ----------
+   Reading: a rail of chips at the right edge, one per passage that has threads. Tapping a chip turns the (hidden) margin into a full
+   screen showing only that passage's threads, with the passage quoted on top and a button to comment on it. */
+.octicon.flip { transform: rotate(180deg); }
+@media (min-width: 701px) { .m-rail, .m-head, .m-quote, .m-foot { display: none; } }
+@media (max-width: 700px) {
+  .file-body { position: relative; padding: 14px 4px 18px 10px; }
+  .file-body .rico-doc { margin-right: 44px; }
+  .rico-margin { display: none; }
+  .m-rail { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; pointer-events: none; }
+  .m-chip { position: absolute; right: 0; width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+  .m-chip::before { content: ''; position: absolute; inset: 5px 4px; border: 1px solid; border-radius: 6px; }
+  .m-chip > * { position: relative; }
+  .m-chip.open { color: var(--accent); } .m-chip.open::before { background: var(--accent-subtle); border-color: var(--accent); }
+  .m-chip.pending { color: var(--attention); } .m-chip.pending::before { background: var(--attention-subtle); border: 1px dashed var(--attention); }
+  .m-chip.resolved { color: var(--fg-muted); } .m-chip.resolved::before { background: var(--bg-inset); border-color: var(--border); }
+  .m-chip:focus-visible { outline: 0; } .m-chip:focus-visible::before, .m-chip.on::before { box-shadow: 0 0 0 2px var(--accent); }
+
+  body.m-threads { overflow: hidden; }
+  body.m-threads .file-card.m-active .rico-margin { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 80; width: auto; height: auto !important; background: var(--bg-inset); overflow-y: auto; overscroll-behavior: contain; }
+  .m-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; min-height: 52px; background: var(--bg-header); border-bottom: 1px solid var(--border); }
+  .m-head button { display: grid; place-items: center; width: 44px; height: 48px; flex: none; padding: 0; color: var(--fg-muted); background: none; border: 0; cursor: pointer; }
+  .m-head button:disabled { color: var(--fg-subtle); opacity: .5; cursor: default; }
+  .m-titles { flex: 1; min-width: 0; }
+  .m-title { font-size: 15px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-sub { font-size: 12px; line-height: 16px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-quote { display: block; padding: 10px 16px; color: var(--fg); background: var(--bg); border-bottom: 1px solid var(--border); font-size: 15px; line-height: 22px; text-decoration: none; }
+  .rico-margin .rico-track { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+  .rico-margin .thread:not(.m-show), .rico-margin .note, .rico-margin .cnt { display: none; }
+  .rico-margin .thread { position: static; font-size: 15px; }
+  .rico-margin .thread .mid { display: block; } .rico-margin .thread .more, .rico-margin .thread .showmore { display: none; }
+  .rico-margin .thread.clamped .text { max-height: none; -webkit-mask-image: none; mask-image: none; }
+  .rico-margin .thread .tacts, .rico-margin .thread .reply .row { flex-wrap: wrap; }
+  .rico-margin .thread .tacts button, .rico-margin .thread .reply button { min-height: 44px; padding: 0 14px; font-size: 14px; }
+  .rico-margin .thread .reply textarea { font-size: 16px; }
+  .m-foot { position: sticky; bottom: 0; z-index: 2; padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
+  .m-new { width: 100%; min-height: 44px; justify-content: center; font-weight: 600; }
+
+  /* the comment box is a sheet at the bottom, over the threads screen when that is open */
+  #composer { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; width: auto !important; max-height: 85vh; overflow-y: auto; z-index: 90; border-radius: 12px 12px 0 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  #composer[hidden] { display: none !important; }
+  #composer textarea { font-size: 16px; }
+  #composer .row .btn { flex: 1; justify-content: center; min-height: 44px; }
+}
+@media (max-width: 700px) {
+  /* nothing may make the page wider than the screen: wide content scrolls inside its own box */
+  .layout, #main, #cards, .file-card, .file-body, .rico-doc { min-width: 0; max-width: 100%; }
+  .tabnav { overflow-x: auto; flex-wrap: nowrap; }
+  #legend { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  /* the sticky bars stay slim, so the text keeps the screen: one row for the toolbar, the file's name above its controls */
+  .toolbar-in { gap: 8px; padding: 6px 12px; }
+  #totals, #since-bar { display: none; }
+  .toolbar-in .bar { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-header { flex-wrap: wrap; row-gap: 2px; padding-right: 6px; }
+  .file-header .fname { flex: 1 1 calc(100% - 90px); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; }
+  html, body { overflow-x: clip; }
+}

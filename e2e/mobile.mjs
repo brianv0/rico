@@ -1,0 +1,109 @@
+// End-to-end for the phone layer: a 390px-wide window with touch, the fake GitHub. The comments leave the margin: a rail of chips
+// at the text's edge, one passage's threads on a full screen, replying and commenting from there. Writes e2e/mobile-*.png.
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startFake } from '../test/fake-github.js';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const fake = await startFake();
+const PORT = 5700 + Math.floor(Math.random() * 300);
+const srv = spawn('node', ['server.js'], { cwd: root, env: { ...process.env, PORT, GITHUB_TOKEN: 't', GITHUB_API_URL: `http://127.0.0.1:${fake.port}` } });
+await new Promise((r) => srv.stdout.on('data', (d) => String(d).includes('running') && r()));
+const browser = await chromium.launch();
+const errors = [];
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await ctx.newPage();
+page.on('pageerror', (e) => errors.push(e.message));
+let failed = false;
+const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name); } catch (e) { failed = true; console.log('FAIL ' + name + '\n     ' + e.message.split('\n').slice(0, 8).join(' | ')); } };
+const PLAN = '.file-card[data-path="docs/plan.md"]';
+const ACT = '.file-card.m-active';
+const shot = (n) => page.screenshot({ path: path.join(root, 'e2e', `mobile-${n}.png`) });
+
+try {
+  await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+  await page.waitForSelector('#cards .file-card[data-path="docs/plan.md"] .rico-doc [data-l]', { timeout: 10000 });
+  await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
+
+  await step('the margin is hidden and each passage with threads has a chip on the rail', async () => {
+    assert.equal(await page.locator(`${PLAN} .rico-margin`).isVisible(), false);
+    const chips = await page.$$eval(`${PLAN} .m-chip`, (cs) => cs.map((c) => ({ label: c.getAttribute('aria-label'), w: c.offsetWidth, h: c.offsetHeight, top: c.offsetTop })));
+    assert.ok(chips.length >= 1, 'at least one chip');
+    for (const c of chips) assert.ok(c.w >= 44 && c.h >= 36, `tap target ${c.w}x${c.h}`);
+    const tops = chips.map((c) => c.top);
+    for (let i = 1; i < tops.length; i++) assert.ok(tops[i] - tops[i - 1] >= 36, 'chips keep their gap');
+    const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth) - 390);
+    assert.ok(overflow <= 0, `no sideways scroll (${overflow}px over)`);
+    await page.locator(`${PLAN} .m-chip`).first().evaluate((c) => c.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(300);
+    await shot('1-reading');
+  });
+
+  await step('tapping a chip opens that passage on its own full screen, and Back returns', async () => {
+    await page.locator(`${PLAN} .m-chip`).first().tap();
+    const m = page.locator('.file-card.m-active .rico-margin');
+    await m.waitFor({ state: 'visible' });
+    const box = await m.boundingBox();
+    assert.equal(Math.round(box.width), 390);
+    assert.equal(Math.round(box.height), 844);
+    assert.ok(await page.locator('.file-card.m-active .thread.m-show').count() >= 1);
+    const other = await page.locator('.file-card.m-active .thread:not(.m-show)').evaluateAll((l) => l.every((e) => getComputedStyle(e).display === 'none'));
+    assert.ok(other, 'other passages stay hidden');
+    assert.match(await page.textContent(`${ACT} .m-sub`), /passage 1 of \d+/);
+    assert.ok((await page.textContent(`${ACT} .m-quote`)).length > 10);
+    await shot('2-threads');
+    await page.locator(`${ACT} .m-back`).tap();
+    await page.locator('.file-card.m-active').waitFor({ state: 'detached' });
+    assert.equal(await page.locator(`${PLAN} .rico-margin`).isVisible(), false);
+  });
+
+  await step('the phone Back button closes the screen instead of leaving the page', async () => {
+    await page.locator(`${PLAN} .m-chip`).first().tap();
+    await page.locator('.file-card.m-active .rico-margin').waitFor({ state: 'visible' });
+    await page.goBack();
+    await page.locator('.file-card.m-active').waitFor({ state: 'detached' });
+    assert.match(page.url(), /\/github\.com\/acme\/docs\/7/);
+  });
+
+  await step('Next and Previous step through the passages that have comments', async () => {
+    const n = await page.locator(`${PLAN} .m-chip`).count();
+    if (n < 2) return;
+    await page.locator(`${PLAN} .m-chip`).first().tap();
+    assert.equal(await page.locator(`${ACT} .m-nav`).first().isDisabled(), true);
+    await page.locator(`${ACT} .m-nav`).nth(1).tap();
+    assert.match(await page.textContent(`${ACT} .m-sub`), /passage 2 of/);
+    await page.locator(`${ACT} .m-nav`).first().tap();
+    assert.match(await page.textContent(`${ACT} .m-sub`), /passage 1 of/);
+    await page.locator(`${ACT} .m-back`).tap();
+  });
+
+  await step('New comment on this passage opens the comment sheet over the screen, and posting shows it there', async () => {
+    await page.locator(`${PLAN} .m-chip`).first().tap();
+    const before = await page.locator('.file-card.m-active .thread.m-show').count();
+    await page.locator(`${ACT} .m-new`).tap();
+    const sheet = page.locator('#composer');
+    await sheet.waitFor({ state: 'visible' });
+    const b = await sheet.boundingBox();
+    assert.equal(Math.round(b.x), 0);
+    assert.equal(Math.round(b.width), 390);
+    assert.ok(Math.round(b.y + b.height) >= 843, 'sheet sits at the bottom');
+    await page.fill('#c-body', 'From the phone.');
+    await page.waitForTimeout(800);
+    await shot('3-compose');
+    await page.locator('#c-add').tap();
+    await page.waitForFunction((n) => document.querySelectorAll('.file-card.m-active .thread.m-show').length > n, before, { timeout: 8000 });
+    assert.ok(await page.locator('.file-card.m-active').count() === 1, 'the screen stayed open');
+    await shot('4-posted');
+  });
+} finally {
+  await browser.close();
+  srv.kill();
+  fake.close?.();
+}
+if (errors.length) { console.log('page errors:', errors); failed = true; }
+process.exit(failed ? 1 : 0);

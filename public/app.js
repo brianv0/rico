@@ -10,6 +10,7 @@ import { detectSpec, buildSteps, referencePlan, referencesFromListing, reference
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
 import { instructionKind } from './instructions.js';
+import { createPhone } from './mobile.js';
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
@@ -1631,11 +1632,15 @@ let marginMode = (() => { try { const m = localStorage.getItem('rico:margin'); r
 const FOCUS = 0.35; // where in the window the "current" text is
 const toolbarH = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')) || 49;
 
+// On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
+const phone = createPhone({ el, getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s) });
+
 function layoutMargin() {
   if (!margin) return;
   if (doc) layoutBars(doc);
   const v = cur;
   const wide = !matchMedia('(max-width: 1150px)').matches;
+  if (!wide || v.rail) phone.layoutRail(v);
   const note = margin.querySelector('[data-note]');
   const body = margin.parentElement;
   v.pts = null;

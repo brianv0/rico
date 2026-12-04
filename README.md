@@ -107,6 +107,20 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
 - Threads show avatars, the author association (Owner / Member / …), "commented 2 days ago", and GitHub-flavoured
   markdown bodies; replies post straight to GitHub. In the rendered view they sit in a margin beside their text.
 
+## On a phone
+Below 700px wide the comments leave the margin (`public/mobile.js`):
+- **A rail of chips** sits at the right edge of the text, one beside each passage that has threads: the count, blue for open, dashed
+  amber for your pending comments, grey for resolved. Chips keep a 44px-wide, 36px-tall tap target and are spread apart where passages
+  are close.
+- **Tap a chip** and that passage's threads open on their own full screen: the passage quoted at the top, its threads (the same
+  cards as the desktop margin, so reply, edit, resolve and reactions all work), arrows to the previous and next passage that has
+  comments, and **New comment on this passage** at the bottom. The phone's Back button closes the screen.
+- **The comment box** is a sheet at the bottom of the screen.
+- The page never scrolls sideways; the toolbar is one row and the file's name has its own line.
+
+Selecting text is the phone's own press-and-hold. Still to come: a bottom bar with the review steps and *Finish review*, a list of
+every thread, and a docked bar for the selection.
+
 ## Review flows
 Spec-driven AI workflows write markdown into the repo (a spec, a plan, a task list) and ask a person to read it before the agent
 goes on. Rico calls these **review flows**: it recognises three of them from the files a PR changes and reviews them as a sequence. Everything below is a layer on top
@@ -254,7 +268,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 ```bash
 npm test         # pure logic + server integration (security checks, GitHub proxying) against a fake GitHub API
 npx playwright install chromium   # once
-npm run e2e      # headless Chromium with real mouse drags against the same fake (the PR, a commit, and spec review: e2e/spec.mjs); writes e2e/*.png
+npm run e2e      # headless Chromium with real mouse drags against the same fake (the PR, a commit, spec review, and a 390px touch window: e2e/mobile.mjs); writes e2e/*.png
 ```
 
 ### Real browser, real input (Linux)
