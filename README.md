@@ -116,10 +116,13 @@ Below 700px wide the comments leave the margin (`public/mobile.js`):
   cards as the desktop margin, so reply, edit, resolve and reactions all work), arrows to the previous and next passage that has
   comments, and **New comment on this passage** at the bottom. The phone's Back button closes the screen.
 - **The comment box** is a sheet at the bottom of the screen.
-- The page never scrolls sideways; the toolbar is one row and the file's name has its own line.
+- **A bottom bar** holds two buttons. *Steps · 4 of 8* (or *Files*, when there is no review flow) lifts the sidebar over the page as
+  a sheet: the review steps, with the switch to *All files*, or the changed files; choosing one closes it. *Finish review* (with
+  the pending count) opens the review dialog as a screen of its own.
+- The page never scrolls sideways; the top toolbar keeps only the menus (review flow, changes, needs you) and scrolls away, and the
+  file's name has its own line.
 
-Selecting text is the phone's own press-and-hold. Still to come: a bottom bar with the review steps and *Finish review*, a list of
-every thread, and a docked bar for the selection.
+Selecting text is the phone's own press-and-hold. Still to come: a list of every thread, and a docked bar for the selection.
 
 ## Review flows
 Spec-driven AI workflows write markdown into the repo (a spec, a plan, a task list) and ask a person to read it before the agent

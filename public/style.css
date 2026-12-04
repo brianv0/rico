@@ -695,7 +695,7 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 @media (max-width: 700px) {
   /* the sticky bars stay slim, so the text keeps the screen: one row for the toolbar, the file's name above its controls */
   .toolbar-in { gap: 8px; padding: 6px 12px; }
-  #totals, #since-bar { display: none; }
+  #totals { display: none; }
   .toolbar-in .bar { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file-header { flex-wrap: wrap; row-gap: 2px; padding-right: 6px; }
   .file-header .fname { flex: 1 1 calc(100% - 90px); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; }
@@ -712,3 +712,45 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .file-header .viewed { margin-left: auto; min-height: 36px; padding: 0 10px; }
   .file-header .seg button { min-height: 36px; padding: 0 10px; }
 }
+
+/* phone: the bottom bar, the steps sheet and the review dialog as a screen */
+@media (min-width: 701px) { #m-bar, #m-scrim, .m-sheet-head { display: none; } }
+@media (max-width: 700px) {
+  :root { --toolbar-h: 0px; }
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  /* the top toolbar keeps only the menus (flow, changes, needs you); steps and finishing live in the bottom bar */
+  .toolbar { position: static; }
+  .toolbar-in { flex-wrap: wrap; }
+  #tree-toggle, #review-btn, #spec-prev, #spec-pos, #spec-next, .toolbar-in > .spacer { display: none; }
+  #m-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; display: flex; align-items: center; gap: 8px; height: calc(64px + env(safe-area-inset-bottom)); padding: 0 12px env(safe-area-inset-bottom) 8px; background: var(--bg); border-top: 1px solid var(--border); }
+  #m-bar[hidden], #m-finish[hidden] { display: none; }
+  .m-barbtn { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; color: var(--fg); background: none; border: 0; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
+  .m-barbtn:active { background: var(--bg-hover); }
+  #m-finish { min-height: 44px; font-weight: 600; }
+  #m-scrim { position: fixed; inset: 0; z-index: 84; background: rgba(1, 4, 9, .45); opacity: 0; pointer-events: none; transition: opacity .15s; }
+  body.m-sheet #m-scrim { opacity: 1; pointer-events: auto; }
+
+  /* the sidebar becomes a sheet that rises over the page */
+  #side, .layout.tree-hidden #side { display: none; }
+  body.m-sheet .layout #side { display: block; position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 85; flex: none; width: auto; max-height: 82vh; padding: 0 12px calc(16px + env(safe-area-inset-bottom)); background: var(--bg); border-radius: 12px 12px 0 0; box-shadow: var(--shadow); overflow-y: auto; overscroll-behavior: contain; }
+  body.m-sheet { overflow: hidden; }
+  .m-sheet-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; min-height: 56px; margin: 0 -12px 8px; padding: 14px 4px 0 16px; background: var(--bg); border-bottom: 1px solid var(--border); font-size: 16px; }
+  .m-sheet-head strong { flex: 1; }
+  .m-grab { position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--border); }
+  .m-sheet-x { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--fg-muted); background: none; border: 0; cursor: pointer; }
+  #tree-filter { min-height: 44px; font-size: 16px; }
+  #tree-mode { display: flex; width: 100%; }
+  #tree-mode[hidden] { display: none; }
+  #tree-mode button { flex: 1; min-height: 44px; font-size: 14px; }
+  #files .tree-file, #files .tree-dir { min-height: 44px; font-size: 15px; }
+
+  /* Finish your review is a screen of its own */
+  .Popover { position: fixed; inset: 0; z-index: 100; width: auto; max-height: none !important; border: 0; border-radius: 0; }
+  .pop-body { flex: 1; min-height: 0; padding-bottom: 8px; }
+  .pop-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .pop-head .btn-link { min-width: 44px; min-height: 44px; }
+  .Popover textarea { font-size: 16px; }
+  .radios label { min-height: 44px; align-items: flex-start; }
+  .Popover .btn { min-height: 44px; }
+}
+@media (max-width: 700px) { button, summary, a, label { -webkit-tap-highlight-color: transparent; } }

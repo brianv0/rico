@@ -35,3 +35,10 @@ test('the chip says what it counts, for a screen reader', () => {
   assert.equal(chipLabel([th({ pending: true })]), '1 pending comment on this passage');
   assert.equal(chipLabel([th({ info: { resolved: true } })]), '1 resolved thread on this passage');
 });
+
+import { stepsLabel } from '../public/mobile.js';
+test('the bottom bar says where you are in the flow, or just Files', () => {
+  assert.equal(stepsLabel('Step 4 of 8 · Plan', true), 'Steps · 4 of 8');
+  assert.equal(stepsLabel('6 steps', true), 'Steps');
+  assert.equal(stepsLabel('', false), 'Files');
+});

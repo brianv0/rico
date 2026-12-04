@@ -101,6 +101,51 @@ try {
     assert.ok(await page.locator('.file-card.m-active').count() === 1, 'the screen stayed open');
     await shot('4-posted');
   });
+
+  await step('the bottom bar stays at the bottom, and Files opens the changed files as a sheet', async () => {
+    await page.locator(`${ACT} .m-back`).tap(); // leave the threads screen the last step left open
+    await page.locator(ACT).waitFor({ state: 'detached' });
+    const bar = await page.locator('#m-bar').boundingBox();
+    assert.equal(Math.round(bar.y + bar.height), 844);
+    assert.equal(await page.textContent('#m-steps-label'), 'Files');
+    await page.locator('#m-steps').tap();
+    const side = page.locator('#side');
+    await side.waitFor({ state: 'visible' });
+    const b = await side.boundingBox();
+    assert.equal(Math.round(b.width), 390);
+    assert.equal(Math.round(b.y + b.height), 844, 'rises from the bottom');
+    assert.equal(await page.textContent('#m-sheet-title'), 'Changed files');
+    await page.waitForTimeout(250);
+    await shot('5-sheet');
+    await page.locator('#files .tree-file', { hasText: 'complex.md' }).tap();
+    await page.waitForFunction(() => !document.body.classList.contains('m-sheet'));
+    assert.equal(await side.isVisible(), false);
+  });
+
+  await step('Finish review is a screen of its own, with Submit reachable', async () => {
+    await page.locator('#m-finish').tap();
+    const pop = page.locator('#review-pop');
+    await pop.waitFor({ state: 'visible' });
+    const b = await pop.boundingBox();
+    assert.deepEqual([Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)], [0, 0, 390, 844]);
+    const sb = await page.locator('#submit').boundingBox();
+    assert.ok(sb.y + sb.height <= 844 && sb.y > 0, 'Submit is on screen');
+    await shot('6-finish');
+    await page.locator('#review-close').tap();
+    await pop.waitFor({ state: 'hidden' });
+  });
+
+  await step('in a review flow the bar says which step, and the sheet lists the steps', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/8`);
+    await page.waitForFunction(() => window.__rico?.state.flow?.steps.length === 6, null, { timeout: 10000 });
+    assert.match(await page.textContent('#m-steps-label'), /^Steps · 5 of 6$/);
+    await page.locator('#m-steps').tap();
+    await page.locator('#side').waitFor({ state: 'visible' });
+    assert.equal(await page.textContent('#m-sheet-title'), 'Review steps');
+    assert.ok(await page.locator('#files .tree-file.step').count() >= 5);
+    await page.locator('#files .tree-file.step').first().tap();
+    await page.waitForFunction(() => !document.body.classList.contains('m-sheet'));
+  });
 } finally {
   await browser.close();
   srv.kill();

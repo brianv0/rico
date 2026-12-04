@@ -10,7 +10,7 @@ import { detectSpec, buildSteps, referencePlan, referencesFromListing, reference
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
 import { instructionKind } from './instructions.js';
-import { createPhone } from './mobile.js';
+import { createPhone, createBar } from './mobile.js';
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
@@ -1634,6 +1634,8 @@ const toolbarH = () => parseFloat(getComputedStyle(document.documentElement).get
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
 const phone = createPhone({ el, getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s) });
+
+createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
 
 function layoutMargin() {
   if (!margin) return;

@@ -207,3 +207,68 @@ export function createPhone(api) {
 
   return { layoutRail, close: () => close(), isOpen: () => !!open };
 }
+
+/** The bottom bar's button for the sidebar: where you are in the review flow, or just the files. posText is the toolbar's own "Step 4 of 8 · Plan". */
+export function stepsLabel(posText, hasSteps) {
+  const m = /Step (\d+) of (\d+)/.exec(posText || '');
+  if (m) return `Steps · ${m[1]} of ${m[2]}`;
+  return hasSteps ? 'Steps' : 'Files';
+}
+
+/** The phone's bottom bar and the sheet the sidebar becomes: [Steps · 4 of 8] opens the review steps (or the files) over the page,
+ * [Finish review] opens the review dialog. Both are views of controls that already exist (#spec-pos, #tree-mode, #files, #review-btn),
+ * so nothing here knows how a review works; it reads their text and clicks them. */
+export function createBar() {
+  const $ = (id) => document.getElementById(id);
+  const mq = matchMedia(PHONE_QUERY);
+  const side = $('side');
+  const steps = $('m-steps');
+  if (!side || !steps) return { close() {} };
+  const head = document.createElement('div');
+  head.className = 'm-sheet-head';
+  head.innerHTML = '<span class="m-grab" aria-hidden="true"></span><strong id="m-sheet-title">Review steps</strong>';
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.className = 'm-sheet-x';
+  x.setAttribute('aria-label', 'Close');
+  x.innerHTML = icon('x', { size: 16 });
+  head.append(x);
+  side.prepend(head);
+  $('m-steps-ic').innerHTML = icon('filter', { size: 18 });
+
+  const sync = () => {
+    const pos = $('spec-pos')?.textContent || '';
+    const hasSteps = !!$('tree-mode') && !$('tree-mode').hidden;
+    $('m-steps-label').textContent = stepsLabel(pos, hasSteps);
+    const rb = $('review-btn');
+    $('m-finish').hidden = !!rb?.hidden;
+    $('m-finish-label').textContent = $('rc-label')?.textContent || 'Review changes';
+    const n = $('rc-count');
+    $('m-finish-count').textContent = n?.textContent || '';
+    $('m-finish-count').hidden = !!n?.hidden;
+  };
+  const watch = new MutationObserver(sync);
+  for (const id of ['spec-bar', 'rc-count', 'rc-label', 'tree-mode', 'review-btn']) {
+    const e = $(id);
+    if (e) watch.observe(e, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+  }
+  sync();
+
+  const setOpen = (on) => {
+    document.body.classList.toggle('m-sheet', on);
+    steps.setAttribute('aria-expanded', String(on));
+    if (on) {
+      $('m-sheet-title').textContent = $('tree-mode') && !$('tree-mode').hidden ? 'Review steps' : 'Changed files';
+      document.querySelector('#files [aria-current="true"]')?.scrollIntoView({ block: 'center' });
+      x.focus({ preventScroll: true });
+    } else if (document.activeElement && side.contains(document.activeElement)) steps.focus({ preventScroll: true });
+  };
+  steps.addEventListener('click', () => setOpen(!document.body.classList.contains('m-sheet')));
+  x.addEventListener('click', () => setOpen(false));
+  $('m-scrim').addEventListener('click', () => setOpen(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('m-sheet')) setOpen(false); });
+  $('files').addEventListener('click', (e) => { if (mq.matches && e.target.closest('.tree-file')) setTimeout(() => setOpen(false), 0); }); // chosen: on to it
+  $('m-finish').addEventListener('click', () => { setOpen(false); $('review-btn').click(); });
+  mq.addEventListener?.('change', () => { if (!mq.matches) setOpen(false); });
+  return { close: () => setOpen(false) };
+}
