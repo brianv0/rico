@@ -199,6 +199,35 @@ try {
     assert.equal(await selText(), '');
   });
 
+  await step('the Threads tab lists every thread by file; a tap goes to that passage; Back returns', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+    await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
+    await page.waitForFunction(() => !document.querySelector('#m-threads .Counter').hidden);
+    await page.locator('#m-threads').tap();
+    await page.locator('#m-inbox').waitFor({ state: 'visible' });
+    const b = await page.locator('#m-inbox').boundingBox();
+    assert.equal(Math.round(b.y + b.height), 844 - 64, 'sits above the bar, which stays');
+    assert.ok(await page.locator('#m-bar').isVisible());
+    const chips = await page.$$eval('.mi-chip', (c) => c.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
+    assert.equal(chips.length, 4);
+    assert.match(chips[1], /^Open \d+$/);
+    const files = await page.$$eval('.mi-file strong', (c) => c.map((x) => x.textContent));
+    assert.ok(files.includes('plan.md'));
+    const edge = await page.$eval('#m-finish', (e) => e.getBoundingClientRect().right);
+    assert.ok(edge <= 390, `the bar fits the screen (right edge ${edge})`);
+    await shot('8-threads-list');
+    await page.locator('.mi-chip', { hasText: 'Resolved' }).tap();
+    assert.ok(await page.locator('.mi-row, .mi-empty').count() >= 1);
+    await page.locator('.mi-chip', { hasText: /^Open/ }).tap();
+    await page.locator('.mi-row', { hasText: 'Line' }).first().tap();
+    await page.locator('.file-card.m-active .rico-margin').waitFor({ state: 'visible', timeout: 8000 });
+    assert.equal(await page.locator('#m-inbox').isVisible(), false);
+    assert.ok(await page.locator('.file-card.m-active .thread.m-show').count() >= 1);
+    await page.goBack();
+    await page.locator('.file-card.m-active').waitFor({ state: 'detached' });
+    assert.match(page.url(), /\/github\.com\/acme\/docs\/7/);
+  });
+
   await step('in a review flow the bar says which step, and the sheet lists the steps', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/8`);
     await page.waitForFunction(() => window.__rico?.state.flow?.steps.length === 6, null, { timeout: 10000 });

@@ -10,7 +10,7 @@ import { detectSpec, buildSteps, referencePlan, referencesFromListing, reference
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
 import { instructionKind } from './instructions.js';
-import { createPhone, createBar, selectionSummary, growRange, PHONE_QUERY } from './mobile.js';
+import { createPhone, createBar, createInbox, selectionSummary, growRange, PHONE_QUERY } from './mobile.js';
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
@@ -1633,9 +1633,20 @@ const FOCUS = 0.35; // where in the window the "current" text is
 const toolbarH = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')) || 49;
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
-const phone = createPhone({ el, getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s) });
+const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s) });
 
 createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
+const inbox = createInbox({ // every thread in the PR on one screen; a tap goes to that passage's threads
+  el, parseQuote,
+  getThreads: () => [...state.threads, ...state.leftThreads].filter((t) => t.kind === 'review'),
+  getQueue: () => state.queue || [],
+  fileOrder: () => [...views.keys()],
+  goTo: async (th) => {
+    await openFile(th.path);
+    await new Promise((r) => requestAnimationFrame(r));
+    if (!phone.openThread(th)) await focusThread(th);
+  },
+});
 
 function layoutMargin() {
   if (!margin) return;
@@ -3609,6 +3620,7 @@ function updateQueue() {
   const bar = $('#queue-bar');
   const items = queueItems();
   state.queue = items;
+  inbox.refresh();
   const sig = items.map((it) => `${it.th.id}:${it.reply ? 'r' : ''}${it.changed ? 'c' : ''}:${it.th.msgs.length}`).join('|');
   if (bar.dataset.sig === sig && (items.length ? !bar.hidden : bar.hidden)) return; // nothing changed: leave the list alone (it may be open, or in the middle of a click)
   bar.dataset.sig = sig;

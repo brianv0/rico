@@ -7,6 +7,12 @@
 // The pure parts (grouping, chip state, spreading) are exported and tested; the DOM part is `createPhone`.
 import { icon } from './icons.js';
 
+// One history entry stands for "an overlay is open" (the threads screen, the thread list), so the phone's Back button closes it, and
+// moving from one overlay to another does not stack entries.
+let entry = false;
+const enter = () => { if (!entry) { history.pushState({ ricoOverlay: 1 }, '', location.href); entry = true; } };
+const leave = (fromPop) => { if (entry && !fromPop) history.back(); entry = false; };
+
 export const PHONE_QUERY = '(max-width: 700px)';
 export const CHIP_GAP = 36; // px between chips down the rail (a chip is a 44px-wide, 36px-tall tap target)
 
@@ -65,7 +71,6 @@ export function createPhone(api) {
   const { el } = api;
   const mq = matchMedia(PHONE_QUERY);
   let open = null; // {v, key}
-  let pushed = false;
 
   const keyOf = (b) => b.dataset.l || ('rm:' + b.textContent.slice(0, 40));
   const cmp = (a, b) => (a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
@@ -161,7 +166,7 @@ export function createPhone(api) {
     open = { v, key };
     document.body.classList.add('m-threads');
     v.card.classList.add('m-active');
-    if (!pushed) { history.pushState({ ricoThreads: 1 }, '', location.href); pushed = true; }
+    enter();
     show();
     if (!was) v.mBack.focus({ preventScroll: true });
     else v.margin.scrollTop = 0;
@@ -176,14 +181,14 @@ export function createPhone(api) {
   }
 
   // fromQuote: leave the screen and land on the passage in the text
-  function close(toText, fromPop) {
+  function close(toText, fromPop, keepEntry) {
     if (!open) return;
     const { v, key } = open;
     const g = (v.groups || []).find((x) => x.key === key);
     open = null;
     document.body.classList.remove('m-threads');
     v.card.classList.remove('m-active');
-    if (pushed && !fromPop) { pushed = false; history.back(); } else pushed = false;
+    if (!keepEntry) leave(fromPop);
     if (g && toText) g.block.scrollIntoView({ block: 'center' });
     const chip = [...(v.rail?.children || [])][(v.groups || []).indexOf(g)];
     if (!toText) chip?.focus({ preventScroll: true });
@@ -201,11 +206,24 @@ export function createPhone(api) {
     if (sel) api.showComposer(sel);
   }
 
-  window.addEventListener('popstate', () => { if (open) { pushed = false; close(false, true); } });
+  window.addEventListener('popstate', () => { entry = false; if (open) close(false, true); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('#composer:not([hidden])')) close(); });
   mq.addEventListener?.('change', () => { if (!mq.matches && open) close(); });
 
-  return { layoutRail, close: () => close(), isOpen: () => !!open };
+  // from the thread list: show the threads of the passage this thread is on (the file is already open and laid out)
+  function openThread(th) {
+    const v = [...(api.views?.() || [])].find((x) => x.file?.filename === th.path);
+    const it = v?.marginItems?.find((m) => String(m.th.id) === String(th.id));
+    if (!v || !it?.blocks?.[0]) return false;
+    if (!v.groups || !v.mHead) layoutRail(v);
+    const g = (v.groups || []).find((x) => x.items.includes(it));
+    if (!g) return false;
+    g.block.scrollIntoView({ block: 'center' });
+    openGroup(v, g.key);
+    return true;
+  }
+
+  return { layoutRail, close: () => close(), isOpen: () => !!open, openThread };
 }
 
 /** The bottom bar's button for the sidebar: where you are in the review flow, or just the files. posText is the toolbar's own "Step 4 of 8 · Plan". */
@@ -354,4 +372,142 @@ export function growRange(doc, range, kind) {
   tail.selectNodeContents(leaves[z]);
   out.setEnd(tail.endContainer, tail.endOffset);
   return out;
+}
+
+// ---------- the thread list ----------
+/** What a thread is, for the list: 'needs' (waiting on you), 'pending' (your unposted comment), 'resolved', or plain 'open'. */
+export function threadStatus(th, needs) {
+  if (th.pending) return 'pending';
+  if (th.info?.resolved) return 'resolved';
+  return needs ? 'needs' : 'open';
+}
+export const THREAD_FILTERS = [['needs', 'Needs you'], ['open', 'Open'], ['pending', 'Pending'], ['resolved', 'Resolved']];
+/** rows: [{th, status}]. "Open" is every thread still going, whoever it waits on; the others are one status each. */
+export function filterRows(rows, filter) {
+  if (filter === 'open') return rows.filter((r) => r.status === 'open' || r.status === 'needs');
+  return rows.filter((r) => r.status === filter);
+}
+export function countRows(rows) { return Object.fromEntries(THREAD_FILTERS.map(([f]) => [f, filterRows(rows, f).length])); }
+
+/** The thread list: every thread in the pull request on one screen, by file, filtered. Tapping one goes to its passage's threads.
+ * api: {el, parseQuote, getThreads(): [th], getQueue(): [{th, reply, changed, bot}], fileOrder(): [path], goTo(th): Promise}. */
+export function createInbox(api) {
+  const { el } = api;
+  const mq = matchMedia(PHONE_QUERY);
+  const tab = document.getElementById('m-threads');
+  if (!tab) return { refresh() {}, close() {} };
+  let filter = null; // null: the first that has anything
+  let isOpen = false;
+
+  const root = el('div', 'm-inbox');
+  root.id = 'm-inbox';
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-label', 'Threads');
+  root.hidden = true;
+  const head = el('div', 'm-head');
+  const back = el('button', 'm-back');
+  back.type = 'button';
+  back.setAttribute('aria-label', 'Back to the text');
+  back.innerHTML = icon('chevron-right', { size: 18, cls: 'flip' });
+  back.addEventListener('click', () => close());
+  const titles = el('div', 'm-titles');
+  const title = el('div', 'm-title', 'Threads');
+  const sub = el('div', 'm-sub');
+  titles.append(title, sub);
+  head.append(back, titles);
+  const bar = el('div', 'mi-filters');
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Filter threads');
+  const list = el('div', 'mi-list');
+  root.append(head, bar, list);
+  document.body.append(root);
+  tab.insertAdjacentHTML('afterbegin', `<span class="m-tabic" aria-hidden="true">${icon('comment-discussion', { size: 20 })}</span>`);
+
+  const rows = () => {
+    const needs = new Map(api.getQueue().map((q) => [String(q.th.id), q]));
+    const order = new Map(api.fileOrder().map((p, i) => [p, i]));
+    return api.getThreads()
+      .filter((th) => th.path && !th.local)
+      .map((th) => ({ th, q: needs.get(String(th.id)) || null, status: threadStatus(th, needs.has(String(th.id))) }))
+      .sort((a, b) => (order.get(a.th.path) ?? 1e9) - (order.get(b.th.path) ?? 1e9) || a.th.start - b.th.start);
+  };
+
+  function draw() {
+    const all = rows();
+    const counts = countRows(all);
+    const n = counts.needs;
+    const badge = tab.querySelector('.Counter');
+    const total = counts.open + counts.pending;
+    badge.textContent = String(n || total);
+    badge.hidden = !(n || total);
+    badge.classList.toggle('plain', !n);
+    tab.setAttribute('aria-label', `Threads: ${n} waiting on you, ${counts.open} open, ${counts.pending} pending, ${counts.resolved} resolved`);
+    if (!isOpen) return;
+    const f = filter || THREAD_FILTERS.find(([k]) => counts[k])?.[0] || 'open';
+    sub.textContent = `${all.length} in all`;
+    bar.textContent = '';
+    for (const [k, label] of THREAD_FILTERS) {
+      const b = el('button', 'mi-chip');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(k === f));
+      b.append(label + ' ', el('span', null, String(counts[k])));
+      b.addEventListener('click', () => { filter = k; draw(); list.scrollTop = 0; });
+      bar.append(b);
+    }
+    list.textContent = '';
+    const shown = filterRows(all, f);
+    if (!shown.length) list.append(el('p', 'mi-empty', f === 'needs' ? 'Nothing is waiting on you.' : 'Nothing here.'));
+    let lastPath = null;
+    for (const r of shown) {
+      if (r.th.path !== lastPath) {
+        lastPath = r.th.path;
+        const i = lastPath.lastIndexOf('/');
+        const h = el('div', 'mi-file');
+        h.append(el('strong', null, lastPath.slice(i + 1)), el('span', null, i > 0 ? lastPath.slice(0, i) : ''));
+        list.append(h);
+      }
+      const last = r.th.msgs[r.th.msgs.length - 1] || { user: '', body: '' };
+      const row = el('button', `mi-row ${r.status}`);
+      row.type = 'button';
+      const top = el('span', 'mi-top');
+      top.append(el('strong', null, r.th.start === r.th.end ? `Line ${r.th.start}` : `Lines ${r.th.start}–${r.th.end}`));
+      const bad = { needs: 'Needs you', pending: 'Pending', resolved: 'Resolved', open: 'Open' }[r.status];
+      top.append(el('span', `mi-badge ${r.status}`, bad));
+      const why = r.q ? [r.q.reply ? `${last.user}${r.q.bot ? ' (agent)' : ''} replied` : '', r.q.changed ? 'text changed' : ''].filter(Boolean).join(' · ') : r.th.outdated ? 'Outdated' : `${r.th.msgs.length} message${r.th.msgs.length === 1 ? '' : 's'}`;
+      const text = el('span', 'mi-text');
+      text.append(el('b', null, last.user + ' '), (api.parseQuote(last.body).rest || last.body).replace(/\s+/g, ' ').trim());
+      row.append(top, el('span', 'mi-why', why), text, Object.assign(el('span', 'mi-go'), { innerHTML: icon('chevron-right', { size: 16 }) }));
+      row.addEventListener('click', () => go(r.th));
+      list.append(row);
+    }
+  }
+
+  async function go(th) {
+    closeView(true); // the history entry stays: the passage's screen takes it over
+    try { await api.goTo(th); } catch { /* the file may not load: stay on the page */ }
+  }
+  function openView() {
+    isOpen = true;
+    filter = null;
+    root.hidden = false;
+    document.body.classList.add('m-inbox-open');
+    tab.setAttribute('aria-pressed', 'true');
+    enter();
+    draw();
+    list.scrollTop = 0;
+  }
+  function closeView(keepEntry, fromPop) {
+    if (!isOpen) return;
+    isOpen = false;
+    root.hidden = true;
+    document.body.classList.remove('m-inbox-open');
+    tab.setAttribute('aria-pressed', 'false');
+    if (!keepEntry) leave(fromPop);
+  }
+  const close = () => closeView(false);
+  tab.addEventListener('click', () => (isOpen ? close() : openView()));
+  window.addEventListener('popstate', () => { entry = false; closeView(true, true); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen && !document.querySelector('#composer:not([hidden])')) close(); });
+  mq.addEventListener?.('change', () => { if (!mq.matches) closeView(false); });
+  return { refresh: draw, close };
 }

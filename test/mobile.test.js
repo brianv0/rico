@@ -60,3 +60,16 @@ test('growing to a sentence covers whole sentences, and never shrinks', () => {
   assert.deepEqual(sentenceBounds('No terminator here', 3, 6), [0, 18]);
   assert.deepEqual(sentenceBounds('He said "stop." Then left.', 9, 11), [0, 15]); // the closing quote stays with it
 });
+
+import { threadStatus, filterRows, countRows } from '../public/mobile.js';
+test('a thread is pending, resolved, waiting on you, or just open, in that order of precedence', () => {
+  assert.equal(threadStatus({ pending: true, info: { resolved: true } }, true), 'pending');
+  assert.equal(threadStatus({ info: { resolved: true } }, true), 'resolved');
+  assert.equal(threadStatus({ info: {} }, true), 'needs');
+  assert.equal(threadStatus({}, false), 'open');
+});
+test('the list filters: Open includes the threads waiting on you', () => {
+  const rows = ['needs', 'open', 'open', 'pending', 'resolved'].map((status, i) => ({ th: { id: i }, status }));
+  assert.deepEqual(filterRows(rows, 'open').map((r) => r.th.id), [0, 1, 2]);
+  assert.deepEqual(countRows(rows), { needs: 1, open: 3, pending: 1, resolved: 1 });
+});
