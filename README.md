@@ -127,7 +127,7 @@ Below 700px wide the comments leave the margin (`public/mobile.js`):
   makes the selection bigger, so you rarely drag handles), and **Comment** / **Suggest edit**. If the bar would cover the end of the
   selection the page lifts it clear. Comment opens the same sheet as above, with the selection quoted.
 
-**Threads** in the bottom bar opens a list of every thread in the pull request, grouped by file. Filter by Needs you, Open, Pending or Resolved; tap a row to jump to that passage's threads screen. Back returns to the list.
+**Threads** in the bottom bar opens a list of every thread in the pull request, grouped by file. Filter by Needs you, Open, Pending or Resolved; tap a row to jump to that passage's threads screen. Back returns to the text.
 
 ## Review flows
 Spec-driven AI workflows write markdown into the repo (a spec, a plan, a task list) and ask a person to read it before the agent

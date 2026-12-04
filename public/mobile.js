@@ -10,8 +10,22 @@ import { icon } from './icons.js';
 // One history entry stands for "an overlay is open" (the threads screen, the thread list), so the phone's Back button closes it, and
 // moving from one overlay to another does not stack entries.
 let entry = false;
-const enter = () => { if (!entry) { history.pushState({ ricoOverlay: 1 }, '', location.href); entry = true; } };
+const enter = () => { if (!entry) { try { history.scrollRestoration = 'manual'; } catch { /* old browser */ } history.pushState({ ricoOverlay: 1 }, '', location.href); entry = true; } };
 const leave = (fromPop) => { if (entry && !fromPop) history.back(); entry = false; };
+/** Give the overlay's entry back and wait until the browser has done so, so what follows (opening another file, which rewrites the
+ * address) lands on the page's own entry and not on the overlay's. */
+const leaveDone = () => new Promise((done) => {
+  if (!entry) return done();
+  const t = setTimeout(fin, 500);
+  function fin() { clearTimeout(t); removeEventListener('popstate', fin); done(); }
+  addEventListener('popstate', fin);
+  leave();
+});
+// Going back to the page's entry must not put the scroll back where it was when the overlay opened (the reader may have jumped to
+// another passage since): the entry is marked before the overlay's is pushed, and unmarked once the overlay is gone.
+if (typeof addEventListener === 'function') addEventListener('popstate', () => { entry = false; setTimeout(() => { if (!entry) try { history.scrollRestoration = 'auto'; } catch { /* old browser */ } }, 100); });
+/** Escape pressed in a comment box (or anything typed in) belongs to that box, not to the screen behind it. */
+const typing = (e) => !!e.target?.closest?.('textarea, input, select, [contenteditable], #composer');
 
 export const PHONE_QUERY = '(max-width: 700px)';
 export const CHIP_GAP = 36; // px between chips down the rail (a chip is a 44px-wide, 36px-tall tap target)
@@ -64,6 +78,9 @@ export function headingFor(doc, block) {
   return found;
 }
 
+/** Names a passage. A removed block carries the OLD file's lines, which can equal a new block's, so the side is part of the name. */
+export const blockKey = (b) => (b.closest?.('.rm') ? 'L:' : 'R:') + (b.dataset?.l || b.textContent.slice(0, 40));
+
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 
 /** api: {el, getView, use, describeSelection, showComposer, viewOf}. Returns {layoutRail, close, isOpen}. */
@@ -72,7 +89,7 @@ export function createPhone(api) {
   const mq = matchMedia(PHONE_QUERY);
   let open = null; // {v, key}
 
-  const keyOf = (b) => b.dataset.l || ('rm:' + b.textContent.slice(0, 40));
+  const keyOf = blockKey;
   const cmp = (a, b) => (a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
   const groupsOf = (v) => groupByBlock(v.marginItems || [], keyOf, cmp);
   const makeBtn = (cls, label, html, onClick) => {
@@ -158,7 +175,6 @@ export function createPhone(api) {
     v.mQuote.textContent = clip(g.block.textContent.replace(/\s+/g, ' ').trim(), 220);
     v.mPrev.disabled = i === 0;
     v.mNext.disabled = i === groups.length - 1;
-    v.margin.scrollTop = 0;
   }
 
   function openGroup(v, key) {
@@ -168,8 +184,8 @@ export function createPhone(api) {
     v.card.classList.add('m-active');
     enter();
     show();
+    v.margin.scrollTop = 0; // a new passage starts at its top; a re-layout of the same one (a reply, the keyboard) leaves the scroll alone
     if (!was) v.mBack.focus({ preventScroll: true });
-    else v.margin.scrollTop = 0;
   }
 
   function step(d) {
@@ -206,8 +222,8 @@ export function createPhone(api) {
     if (sel) api.showComposer(sel);
   }
 
-  window.addEventListener('popstate', () => { entry = false; if (open) close(false, true); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('#composer:not([hidden])')) close(); });
+  window.addEventListener('popstate', () => { if (open) close(false, true); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !typing(e) && !document.querySelector('#composer:not([hidden])')) close(); });
   mq.addEventListener?.('change', () => { if (!mq.matches && open) close(); });
 
   // from the thread list: show the threads of the passage this thread is on (the file is already open and laid out)
@@ -317,7 +333,9 @@ export function sentenceBounds(text, s, e) {
   }
   let end = n;
   const endsAt = (j) => { let k = j; while (k + 1 < n && CLOSER.test(text[k + 1])) k++; return k + 1 >= n || /\s/.test(text[k + 1]) ? k + 1 : -1; };
-  if (e > 0 && TERM.test(text[e - 1]) && (e >= n || /\s/.test(text[e]))) end = e; // already ends on a sentence end
+  let t = e;
+  while (t > 0 && CLOSER.test(text[t - 1])) t--; // "stop." ends on the full stop, closing quote and all
+  if (t > 0 && TERM.test(text[t - 1]) && (e >= n || /\s/.test(text[e]))) end = e; // already ends on a sentence end
   else {
     for (let j = Math.max(e, s); j < n; j++) {
       if (TERM.test(text[j])) { const k = endsAt(j); if (k > 0) { end = k; break; } }
@@ -347,7 +365,7 @@ export function growRange(doc, range, kind) {
     const s = flat(first, range.startContainer, range.startOffset);
     const e = flat(lastB, range.endContainer, range.endOffset);
     const [s0] = sentenceBounds(first.textContent, s, s);
-    const [, e1] = sentenceBounds(lastB.textContent, e, e);
+    const [, e1] = sentenceBounds(lastB.textContent, first === lastB ? s : 0, e);
     out.setStart(...pointAt(first, s0));
     out.setEnd(...pointAt(lastB, e1));
     return out;
@@ -398,6 +416,7 @@ export function createInbox(api) {
   if (!tab) return { refresh() {}, close() {} };
   let filter = null; // null: the first that has anything
   let isOpen = false;
+  let drawn = null; // what the open list shows, so a refresh that changes nothing rebuilds nothing
 
   const root = el('div', 'm-inbox');
   root.id = 'm-inbox';
@@ -444,6 +463,9 @@ export function createInbox(api) {
     tab.setAttribute('aria-label', `Threads: ${n} waiting on you, ${counts.open} open, ${counts.pending} pending, ${counts.resolved} resolved`);
     if (!isOpen) return;
     const f = filter || THREAD_FILTERS.find(([k]) => counts[k])?.[0] || 'open';
+    const sig = f + '|' + all.map((r) => `${r.th.id}:${r.status}:${r.th.msgs.length}:${r.q ? (r.q.reply ? 'r' : '') + (r.q.changed ? 'c' : '') : ''}`).join('|');
+    if (sig === drawn) return; // nothing changed: leave the rows alone (a finger may be on one)
+    drawn = sig;
     sub.textContent = `${all.length} in all`;
     bar.textContent = '';
     for (const [k, label] of THREAD_FILTERS) {
@@ -483,12 +505,14 @@ export function createInbox(api) {
   }
 
   async function go(th) {
-    closeView(true); // the history entry stays: the passage's screen takes it over
+    closeView(true);
+    await leaveDone(); // the list's entry goes first: opening the file rewrites the address, and that must be the page's own entry
     try { await api.goTo(th); } catch { /* the file may not load: stay on the page */ }
   }
   function openView() {
     isOpen = true;
     filter = null;
+    drawn = null;
     root.hidden = false;
     document.body.classList.add('m-inbox-open');
     tab.setAttribute('aria-pressed', 'true');
@@ -506,8 +530,8 @@ export function createInbox(api) {
   }
   const close = () => closeView(false);
   tab.addEventListener('click', () => (isOpen ? close() : openView()));
-  window.addEventListener('popstate', () => { entry = false; closeView(true, true); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen && !document.querySelector('#composer:not([hidden])')) close(); });
+  window.addEventListener('popstate', () => closeView(true, true));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen && !typing(e) && !document.querySelector('#composer:not([hidden])')) close(); });
   mq.addEventListener?.('change', () => { if (!mq.matches) closeView(false); });
   return { refresh: draw, close };
 }

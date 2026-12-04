@@ -73,3 +73,16 @@ test('the list filters: Open includes the threads waiting on you', () => {
   assert.deepEqual(filterRows(rows, 'open').map((r) => r.th.id), [0, 1, 2]);
   assert.deepEqual(countRows(rows), { needs: 1, open: 3, pending: 1, resolved: 1 });
 });
+
+import { blockKey } from '../public/mobile.js';
+test('a removed block and a new block on the same line numbers are different passages', () => {
+  const mk = (l, rm) => ({ dataset: { l }, textContent: 'x', closest: (sel) => (rm && sel === '.rm' ? {} : null) });
+  assert.notEqual(blockKey(mk('20-21', true)), blockKey(mk('20-21', false)));
+  assert.equal(blockKey(mk('20-21', false)), blockKey(mk('20-21', false)));
+});
+test('a sentence that ends in a closing quote, or is followed by a space, is already whole', () => {
+  const t = 'He said "stop." Then left.';
+  const end = t.indexOf('"', 9) + 1; // just after the closing quote
+  assert.deepEqual(sentenceBounds(t, 0, end), [0, end]);
+  assert.deepEqual(sentenceBounds(t, 0, end + 1), [0, end], 'a trailing space is dropped, not grown from');
+});

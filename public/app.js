@@ -1630,7 +1630,7 @@ function barRuns(root, kindOf) {
 // Ribbons (SVG) tie every card to its words either way.
 let marginMode = (() => { try { const m = localStorage.getItem('rico:margin'); return ['auto', 'aligned', 'sync'].includes(m) ? m : 'auto'; } catch { return 'auto'; } })();
 const FOCUS = 0.35; // where in the window the "current" text is
-const toolbarH = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')) || 49;
+const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
 const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s) });
@@ -1837,7 +1837,7 @@ function activateAt(block) {
 }
 /** Scroll a heading to just below the sticky toolbar and its card's sticky file header (a plain scrollIntoView would leave it behind them). */
 function scrollToHeading(h) {
-  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')) || 49;
+  const bar = toolbarH();
   const head = h.closest('.file-card')?.querySelector('.file-header')?.offsetHeight || 44;
   window.scrollTo({ top: Math.max(0, h.getBoundingClientRect().top + scrollY - bar - head - 12) });
 }
@@ -2257,7 +2257,7 @@ const phoneMq = matchMedia(PHONE_QUERY);
 let touchSel = 0;
 let sbPress = false; // a finger is on the bar: the selection may blink out, the bar stays until its button has been pressed
 selbar.addEventListener('pointerdown', (e) => { sbPress = true; e.preventDefault(); });
-for (const t of ['pointerup', 'pointercancel']) selbar.addEventListener(t, () => setTimeout(() => { sbPress = false; }, 400));
+for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (sbPress) setTimeout(() => { sbPress = false; }, 400); }); // on the window: the press may be released off the bar
 // on a phone the selection settles after a pause: show the bar, and lift the page if the bar would cover the end of the selection
 function onTouchSelect() {
   if (state.pending || !phoneMq.matches) return;

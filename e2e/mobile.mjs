@@ -232,6 +232,23 @@ try {
     assert.match(page.url(), /\/github\.com\/acme\/docs\/7/);
   });
 
+  await step('a thread in another file, from the list: the address names that file after closing; no dead Back', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+    await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
+    await page.waitForFunction(() => !document.querySelector('#m-threads .Counter').hidden);
+    const depth = await page.evaluate(() => history.length);
+    await page.locator('#m-threads').tap();
+    await page.locator('.mi-row', { hasText: 'Why drop this paragraph' }).tap();
+    await page.locator('.file-card.m-active .rico-margin').waitFor({ state: 'visible', timeout: 8000 });
+    assert.match(await page.locator('.file-card.m-active').getAttribute('data-path'), /removed\.md$/);
+    await page.locator('.file-card.m-active .m-back').tap();
+    await page.locator('.file-card.m-active').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => /file=docs(%2F|\/)removed\.md/.test(location.search), null, { timeout: 3000 });
+    assert.ok(await page.evaluate(() => history.length) <= depth + 1, 'no stacked entries');
+    const top = await page.locator('.file-card[data-path="docs/removed.md"]').evaluate((e) => e.getBoundingClientRect().top);
+    assert.ok(top < 844, `still at the file it jumped to (card top ${top})`);
+  });
+
   await step('source diff: threads use the full width and the add-comment button is on screen', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
     await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
