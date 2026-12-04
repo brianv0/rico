@@ -2307,6 +2307,15 @@ $('#selbar').addEventListener('click', (e) => { // Select: sentence, paragraph, 
   markGrown();
   putSelection(r);
 });
+$('#sb-copy').addEventListener('click', async () => { // the phone's own Copy went with its bubble: this one stands in
+  const b = $('#sb-copy');
+  const text = window.getSelection().toString() || state.sel?.quote || '';
+  if (!text) return;
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch { try { ok = document.execCommand('copy'); } catch { /* no clipboard */ } }
+  b.textContent = ok ? 'Copied' : 'Could not copy';
+  setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+});
 $('#sb-clear').addEventListener('click', () => { window.getSelection().removeAllRanges(); hideSelbar(); });
 document.addEventListener('selectionchange', () => {
   const s = window.getSelection();

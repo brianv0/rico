@@ -169,6 +169,11 @@ try {
       const t = await page.locator(`#selbar ${sel}`).boundingBox();
       assert.ok(t.height >= 44, `${sel} is ${t.height}px tall`);
     }
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.locator('#sb-copy').tap();
+    await page.waitForFunction(() => document.querySelector('#sb-copy').textContent === 'Copied');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.evaluate(() => getSelection().toString()));
+    assert.ok(await page.locator('#selbar').isVisible(), 'the bar and selection stay');
     await shot('7-selection');
   });
 

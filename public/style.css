@@ -766,6 +766,7 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   #sb-info { flex: 1; min-width: 0; }
   #sb-info::first-line { color: var(--fg); }
   #selbar .sb-info button { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; color: var(--fg-muted); font-size: 22px; line-height: 1; }
+  #selbar .sb-info #sb-copy { display: block; width: auto; min-width: 64px; height: 36px; margin: 0; padding: 0 12px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
   .sb-grow { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-items: center; gap: 6px; font-size: 13px; color: var(--fg-muted); }
   #selbar .sb-grow button { width: auto; height: 44px; padding: 0 4px; font-size: 14px; font-weight: 500; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
   #selbar .sb-grow button[aria-pressed="true"] { color: var(--accent); background: var(--accent-subtle); border-color: var(--accent); font-weight: 600; }
