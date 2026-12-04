@@ -768,6 +768,7 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   #selbar .sb-info button { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; color: var(--fg-muted); font-size: 22px; line-height: 1; }
   .sb-grow { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-items: center; gap: 6px; font-size: 13px; color: var(--fg-muted); }
   #selbar .sb-grow button { width: auto; height: 44px; padding: 0 4px; font-size: 14px; font-weight: 500; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
+  #selbar .sb-grow button[aria-pressed="true"] { color: var(--accent); background: var(--accent-subtle); border-color: var(--accent); font-weight: 600; }
   .sb-actions { display: flex; gap: 8px; }
   #selbar .sb-actions button { flex: 2; display: flex; align-items: center; justify-content: center; gap: 8px; width: auto; height: 48px; padding: 0 12px; font-size: 15px; font-weight: 500; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
   #selbar #sb-comment { flex: 3; font-weight: 600; color: #fff; background: var(--success-emph); border-color: rgba(31, 35, 40, .15); }

@@ -172,13 +172,21 @@ try {
     await shot('7-selection');
   });
 
-  await step('Grow to: sentence, paragraph, then section; each only ever bigger', async () => {
+  await step('Select: sentence and section measure from the hand-made selection, so they go back down too', async () => {
+    await page.evaluate(() => { window.__handText = getSelection().toString(); });
     await page.locator('#selbar [data-grow="sentence"]').tap();
     await page.waitForFunction(() => getSelection().toString().trim() === 'First paragraph here.');
     await page.locator('#selbar [data-grow="section"]').tap();
     await page.waitForFunction(() => /Plan/.test(getSelection().toString()) && /Far away paragraph/.test(getSelection().toString()));
     await page.waitForFunction(() => /Lines \d+–\d+/.test(document.querySelector('#sb-info').textContent));
     assert.ok(await page.locator('#selbar').isVisible());
+    const hand = await page.evaluate(() => window.__handText);
+    await page.locator('#selbar [data-grow="sentence"]').tap(); // back down from the section
+    await page.waitForFunction(() => getSelection().toString().trim() === 'First paragraph here.');
+    assert.equal(await page.getAttribute('#selbar [data-grow="sentence"]', 'aria-pressed'), 'true');
+    assert.equal(await page.getAttribute('#selbar [data-grow="section"]', 'aria-pressed'), 'false');
+    await page.locator('#selbar [data-grow="sentence"]').tap(); // pressed again: the selection made by hand
+    await page.waitForFunction((h) => getSelection().toString() === h, hand);
   });
 
   await step('Comment from the bar opens the sheet with the selection quoted; the bar steps aside', async () => {

@@ -2259,8 +2259,35 @@ let sbPress = false; // a finger is on the bar: the selection may blink out, the
 selbar.addEventListener('pointerdown', (e) => { sbPress = true; e.preventDefault(); });
 for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (sbPress) setTimeout(() => { sbPress = false; }, 400); }); // on the window: the press may be released off the bar
 // on a phone the selection settles after a pause: show the bar, and lift the page if the bar would cover the end of the selection
+// The selection the reader made by hand, kept so Sentence / Paragraph / Section always measure from it: Section then Sentence goes
+// back down, and pressing the chosen size again returns to the hand-made selection.
+let handSel = null; // a Range
+let ourSel = null; // the Range we last put in place (a size, or the hand-made one put back): not a new hand-made selection
+let grown = ''; // which size is on
+let fingers = 0;
+document.addEventListener('touchstart', (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
+for (const t of ['touchend', 'touchcancel']) document.addEventListener(t, (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
+const sameRange = (a, b) => !!a && !!b && a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
+function putSelection(r) {
+  ourSel = r.cloneRange();
+  const s = window.getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+}
+const markGrown = () => { for (const b of selbar.querySelectorAll('[data-grow]')) b.setAttribute('aria-pressed', String(b.dataset.grow === grown)); };
 function onTouchSelect() {
   if (state.pending || !phoneMq.matches) return;
+  const s = window.getSelection();
+  const live = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null;
+  if (live && !sameRange(live, ourSel)) { // a new selection by hand
+    if (fingers > 0) { clearTimeout(touchSel); touchSel = setTimeout(onTouchSelect, 220); return; } // still dragging a handle: wait
+    handSel = live.cloneRange();
+    grown = '';
+    // Putting the same selection back from script makes the phone drop its own Copy / Look Up bubble, which would sit on the text
+    // above while our bar offers what a reviewer came for. The selection itself stays.
+    putSelection(live.cloneRange());
+  }
+  markGrown();
   const was = !selbar.hidden;
   onSelect();
   if (was || selbar.hidden || !state.sel) return;
@@ -2268,14 +2295,17 @@ function onTouchSelect() {
   const room = innerHeight - selbar.offsetHeight - 16;
   if (r.bottom > room) window.scrollBy({ top: r.bottom - room, behavior: 'smooth' });
 }
-$('#selbar').addEventListener('click', (e) => { // Grow to: sentence, paragraph, section
+$('#selbar').addEventListener('click', (e) => { // Select: sentence, paragraph, section, each measured from the hand-made selection
   const b = e.target.closest('[data-grow]');
   if (!b || !state.sel || !cur) return;
-  const r = growRange(cur.doc, state.sel.range, b.dataset.grow);
+  const base = handSel && cur.doc.contains(handSel.commonAncestorContainer) ? handSel : state.sel.range;
+  if (!handSel || base !== handSel) handSel = base.cloneRange();
+  const back = grown === b.dataset.grow; // pressed again: back to the hand-made selection
+  const r = back ? handSel.cloneRange() : growRange(cur.doc, handSel, b.dataset.grow);
   if (!r) return;
-  const s = window.getSelection();
-  s.removeAllRanges();
-  s.addRange(r);
+  grown = back ? '' : b.dataset.grow;
+  markGrown();
+  putSelection(r);
 });
 $('#sb-clear').addEventListener('click', () => { window.getSelection().removeAllRanges(); hideSelbar(); });
 document.addEventListener('selectionchange', () => {

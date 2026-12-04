@@ -123,8 +123,9 @@ Below 700px wide the comments leave the margin (`public/mobile.js`):
   file's name has its own line.
 
 - **Selecting text is the phone's own press-and-hold** (handles and all). When the selection settles, a bar docks to the bottom of the
-  screen, where the phone's own menu is not: *Line 8 · 17 words selected*, **Grow to** *Sentence / Paragraph / Section* (each only ever
-  makes the selection bigger, so you rarely drag handles), and **Comment** / **Suggest edit**. If the bar would cover the end of the
+  screen, where the phone's own menu is not: *Line 8 · 17 words selected*, **Select** *Sentence / Paragraph / Section* (each measured
+  from the selection you made by hand, so Section then Sentence goes back down, and pressing the chosen one again returns to your own
+  selection), and **Comment** / **Suggest edit**. If the bar would cover the end of the
   selection the page lifts it clear. Comment opens the same sheet as above, with the selection quoted.
 
 **Threads** in the bottom bar opens a list of every thread in the pull request, grouped by file. Filter by Needs you, Open, Pending or Resolved; tap a row to jump to that passage's threads screen. Back returns to the text.
