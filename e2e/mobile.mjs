@@ -41,6 +41,10 @@ try {
     assert.ok(overflow <= 0, `no sideways scroll (${overflow}px over)`);
     await page.locator(`${PLAN} .m-chip`).first().evaluate((c) => c.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(300);
+    await page.evaluate(() => scrollTo(0, 0));
+    await shot('0-top');
+    await page.locator(`${PLAN} .m-chip`).first().evaluate((c) => c.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(200);
     await shot('1-reading');
     await page.locator(`${PLAN} .file-header`).screenshot({ path: path.join(root, 'e2e', 'mobile-1b-header.png') });
   });
@@ -238,6 +242,10 @@ try {
     assert.ok(await page.locator('#files .tree-file.step').count() >= 5);
     await page.locator('#files .tree-file.step').first().tap();
     await page.waitForFunction(() => !document.body.classList.contains('m-sheet'));
+    await page.locator('.file-card.m-active .file-next:not([hidden])').first().scrollIntoViewIfNeeded().catch(() => {});
+    const over = await page.evaluate(() => [...document.querySelectorAll('.fp-foot .btn, .file-next .btn')].filter((b) => b.getBoundingClientRect().right > innerWidth + 1).map((b) => b.textContent));
+    assert.deepEqual(over, [], 'verdict and Next buttons stay on screen');
+    await shot('9-step-footer');
   });
 } finally {
   await browser.close();
