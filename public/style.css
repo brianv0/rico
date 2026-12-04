@@ -789,7 +789,7 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .mi-filters { display: flex; gap: 6px; flex: none; padding: 8px 10px; overflow-x: auto; border-bottom: 1px solid var(--border); }
   .mi-chip { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 11px; font-size: 13px; font-weight: 500; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 2em; cursor: pointer; }
   .mi-chip span { color: var(--fg-muted); }
-  .mi-chip[aria-pressed="true"] { color: #fff; background: var(--fg); border-color: var(--fg); font-weight: 600; }
+  .mi-chip[aria-pressed="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); font-weight: 600; }
   .mi-chip[aria-pressed="true"] span { color: inherit; }
   .mi-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .mi-file { display: flex; align-items: baseline; gap: 8px; padding: 8px 16px; background: var(--bg-inset); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--fg-muted); }
@@ -826,4 +826,15 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .tabnav { margin-top: 8px; }
   .tabnav a { padding: 8px 12px; }
   #legend { gap: 4px 12px; margin-bottom: 8px; font-size: 11px; }
+}
+
+/* phone: the source diff gives threads the full width (no 144px gutter), narrower line numbers, and diagram controls are thumb-sized */
+@media (max-width: 700px) {
+  .thread-row > td { padding: 8px !important; }
+  .thread-row .thread { max-width: none; }
+  .diff-table col:nth-child(-n+2) { width: 36px !important; }
+  .d-num { padding: 0 6px !important; }
+  .d-plus { left: 4px; width: 28px; }
+  .dia-tools { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px; }
+  .dia-zoom, .dia-tools summary { display: inline-flex; align-items: center; min-height: 44px; }
 }

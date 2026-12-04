@@ -232,6 +232,29 @@ try {
     assert.match(page.url(), /\/github\.com\/acme\/docs\/7/);
   });
 
+  await step('source diff: threads use the full width and the add-comment button is on screen', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+    await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
+    await page.locator(`${PLAN} button`, { hasText: 'Source diff' }).tap();
+    await page.locator(`${PLAN} .thread-row .thread`).first().waitFor({ state: 'visible' });
+    const w = await page.locator(`${PLAN} .thread-row .thread`).first().evaluate((e) => e.getBoundingClientRect().width);
+    assert.ok(w >= 330, `thread is ${w}px wide`);
+    await page.locator(`${PLAN} .d-row .d-num`).nth(2).tap();
+    const plus = await page.locator(`${PLAN} .d-plus`).evaluateAll((l) => l.filter((b) => getComputedStyle(b).display !== 'none').map((b) => b.getBoundingClientRect().left));
+    assert.ok(plus.length >= 1 && plus.every((x) => x >= 0), 'the plus is not clipped');
+  });
+
+  await step('dark theme: the selected filter chip stays readable', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+    await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await page.locator('#m-threads').tap();
+    await page.locator('#m-inbox').waitFor({ state: 'visible' });
+    const [fg, bg] = await page.$eval('.mi-chip[aria-pressed="true"]', (e) => { const c = getComputedStyle(e); return [c.color, c.backgroundColor]; });
+    assert.notEqual(fg, bg, 'text differs from its background');
+    await page.goBack();
+  });
+
   await step('in a review flow the bar says which step, and the sheet lists the steps', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/8`);
     await page.waitForFunction(() => window.__rico?.state.flow?.steps.length === 6, null, { timeout: 10000 });
