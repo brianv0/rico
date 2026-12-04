@@ -252,8 +252,27 @@ export function stepsLabel(posText, hasSteps) {
 /** The phone's bottom bar and the sheet the sidebar becomes: [Steps · 4 of 8] opens the review steps (or the files) over the page,
  * [Finish review] opens the review dialog. Both are views of controls that already exist (#spec-pos, #tree-mode, #files, #review-btn),
  * so nothing here knows how a review works; it reads their text and clicks them. */
+/** The on-screen keyboard covers the bottom of the page without resizing it (iOS), so anything docked to the bottom would sit under
+ * the keys. --kb is how much of the bottom is covered and --vvh how much is left to see; the sheets and screens stand on them. */
+export function keyboardInset(layoutH, vv) { return Math.max(0, Math.round(layoutH - vv.height - vv.offsetTop)); }
+function trackKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const root = document.documentElement;
+  const set = () => {
+    const kb = keyboardInset(window.innerHeight, vv);
+    root.style.setProperty('--kb', (kb > 60 ? kb : 0) + 'px'); // small differences are browser bars moving, not a keyboard
+    root.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+    root.classList.toggle('kb-open', kb > 60);
+  };
+  vv.addEventListener('resize', set);
+  vv.addEventListener('scroll', set);
+  set();
+}
+
 export function createBar() {
   const $ = (id) => document.getElementById(id);
+  trackKeyboard();
   const mq = matchMedia(PHONE_QUERY);
   const side = $('side');
   const steps = $('m-steps');

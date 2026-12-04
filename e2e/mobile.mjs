@@ -204,6 +204,10 @@ try {
     await page.locator('#composer').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#selbar').isVisible(), false);
     assert.match(await page.textContent('#c-quote'), /Second paragraph/);
+    await page.evaluate(() => { document.documentElement.style.setProperty('--kb', '336px'); }); // as the keyboard would
+    const bottom = await page.locator('#composer').evaluate((e) => e.getBoundingClientRect().bottom);
+    assert.equal(Math.round(bottom), 844 - 336, 'the sheet stands on the keyboard');
+    await page.evaluate(() => { document.documentElement.style.setProperty('--kb', '0px'); });
     await page.locator('#c-cancel').tap();
     await page.locator('#composer').waitFor({ state: 'hidden' });
   });

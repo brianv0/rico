@@ -86,3 +86,10 @@ test('a sentence that ends in a closing quote, or is followed by a space, is alr
   assert.deepEqual(sentenceBounds(t, 0, end), [0, end]);
   assert.deepEqual(sentenceBounds(t, 0, end + 1), [0, end], 'a trailing space is dropped, not grown from');
 });
+
+import { keyboardInset } from '../public/mobile.js';
+test('the keyboard inset is what the visual viewport leaves uncovered at the bottom', () => {
+  assert.equal(keyboardInset(844, { height: 844, offsetTop: 0 }), 0);
+  assert.equal(keyboardInset(844, { height: 508, offsetTop: 0 }), 336);
+  assert.equal(keyboardInset(844, { height: 508, offsetTop: 100 }), 236, 'the page was pushed up by 100');
+});

@@ -840,3 +840,11 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .dia-tools { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px; }
   .dia-zoom, .dia-tools summary { display: inline-flex; align-items: center; min-height: 44px; }
 }
+
+/* phone: with the keyboard up, the comment sheet and the full screens stand on top of it instead of under it */
+@media (max-width: 700px) {
+  #composer { bottom: var(--kb, 0px) !important; max-height: min(85vh, calc(var(--vvh, 100vh) - 8px)); }
+  .kb-open #composer { padding-bottom: 12px; }
+  body.m-threads .file-card.m-active .rico-margin { bottom: var(--kb, 0px); }
+  .Popover { bottom: var(--kb, 0px); }
+}
