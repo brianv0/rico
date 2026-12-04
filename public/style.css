@@ -701,3 +701,14 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .file-header .fname { flex: 1 1 calc(100% - 90px); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; }
   html, body { overflow-x: clip; }
 }
+@media (max-width: 700px) {
+  /* the text gets the width: the page's side padding shrinks, and the file header is two tidy rows (name; then stats and controls) */
+  .container { padding: 0 8px; }
+  .file-header { gap: 6px 8px; padding: 6px 8px 8px 4px; }
+  .file-header .chev { width: 32px; }
+  .file-header .copy { order: 2; margin-left: auto; width: 32px; height: 32px; }
+  .file-header .sqs { display: none; }
+  .file-header .diffstat, .file-header .seg, .file-header .viewed { order: 3; }
+  .file-header .viewed { margin-left: auto; min-height: 36px; padding: 0 10px; }
+  .file-header .seg button { min-height: 36px; padding: 0 10px; }
+}

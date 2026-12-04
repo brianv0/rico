@@ -42,6 +42,7 @@ try {
     await page.locator(`${PLAN} .m-chip`).first().evaluate((c) => c.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(300);
     await shot('1-reading');
+    await page.locator(`${PLAN} .file-header`).screenshot({ path: path.join(root, 'e2e', 'mobile-1b-header.png') });
   });
 
   await step('tapping a chip opens that passage on its own full screen, and Back returns', async () => {
