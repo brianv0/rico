@@ -56,6 +56,8 @@ try {
     await page.mouse.move(box.x1, box.y1); await page.mouse.down(); await page.mouse.move(box.x2, box.y2, { steps: 8 }); await page.mouse.up();
     await page.waitForSelector('#selbar:not([hidden])');
     assert.equal(await page.isDisabled('#sb-suggest'), true); // suggestions are a PR feature
+    assert.equal(await page.isDisabled('.file-card[data-path="docs/plan.md"] .fcomment'), true); // and so are file comments
+    assert.match(await page.getAttribute('.file-card[data-path="docs/plan.md"] .fcomment', 'title'), /commit has no file comments/);
     await page.click('#sb-comment');
     await page.waitForSelector('#composer:not([hidden])');
     assert.equal(await page.isHidden('#c-review'), true);

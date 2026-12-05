@@ -685,7 +685,15 @@ function makeView(f) {
   vcb.checked = state.viewed.has(f.filename);
   viewed.append(vcb, ' Viewed');
   viewed.hidden = !!f.ref;
-  head.append(chev, name, copy, stat, seg, viewed);
+  // GitHub's "Comment on this file": a file-level review thread, about the file as a whole rather than any text in it
+  const fc = el('button', 'fcomment');
+  fc.type = 'button';
+  fc.innerHTML = icon('comment');
+  const noFile = f.ref ? 'This file is not part of the pull request, so it cannot have a file comment.' : isCommit() ? 'A commit has no file comments: comment on a line, or on the commit.' : '';
+  fc.disabled = !!noFile;
+  fc.title = noFile || 'Comment on this file';
+  fc.setAttribute('aria-label', noFile ? 'Comment on this file (not available)' : 'Comment on this file');
+  head.append(chev, name, copy, stat, seg, viewed, fc);
 
   const v = {
     file: f, card, lines: [], diff: { hunks: [], added: new Set() }, rows: [], loaded: false, loading: null, mode: 'rendered', marginItems: [],
@@ -714,6 +722,7 @@ function makeView(f) {
   if (f.ref) chev.setAttribute('aria-expanded', 'false');
   chev.addEventListener('click', () => { const c = card.classList.toggle('collapsed'); chev.setAttribute('aria-expanded', String(!c)); if (!c) openFile(f.filename); });
   vcb.addEventListener('change', () => setViewed(f.filename, vcb.checked));
+  fc.addEventListener('click', () => startFileComment(v));
   seg.addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(v, b.dataset.mode); });
   return v;
 }
@@ -1088,8 +1097,9 @@ function paintBlocks() {
     if (changed && !wholeFileAdded) el.classList.add('chg');
     else if (state.diff.hunks.some((h) => overlaps(b, h.start, h.end))) el.classList.add('ctx');
     else el.classList.add('out');
-    if (state.threads.some((t) => t.pending && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-c');
-    if (state.threads.some((t) => t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
+    // a file-level thread has no lines (GitHub says line 1): it marks no block; its quote, if any, is highlighted by itself
+    if (state.threads.some((t) => t.pending && !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-c');
+    if (state.threads.some((t) => !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
   }
   for (const d of doc.querySelectorAll('details')) d.classList.toggle('has-change', !d.open && !!d.querySelector('.chg')); // a change inside a closed <details> marks its summary
   renderMargin();
@@ -1515,8 +1525,10 @@ function renderMargin() {
   const raw = [
     ...state.threads.filter((t) => t.path === path).map((t) => {
       // a file-level thread has no lines: it goes where its quote (or the L-range Rico wrote) points, else beside the file's first block
-      const blocks = t.fileLevel ? issueBlocks(t, path, newLeaves) || (newLeaves.length ? [newLeaves[0].e] : null) : null;
-      return { th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'RIGHT', ...(blocks ? { blocks, fixed: true } : {}) };
+      const about = t.fileLevel ? issueBlocks(t, path, newLeaves) : null;
+      const blocks = t.fileLevel ? about || (newLeaves.length ? [newLeaves[0].e] : null) : null;
+      // about the whole file: it sits by the top of the file but is not about that block, so hovering it lights up nothing
+      return { th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'RIGHT', whole: t.fileLevel && !about, ...(blocks ? { blocks, fixed: true } : {}) };
     }),
     ...state.leftThreads.filter((t) => t.path === path).map((t) => ({ th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'LEFT' })),
   ];
@@ -1551,7 +1563,7 @@ function renderMargin() {
     if (it.th.sinceChanged) it.card.querySelector('.who')?.append(el('span', 'badge changed', 'Text changed'));
     const q = parseQuote(it.th.msgs[0].body).quote; // outdated lines found no block of their own, so there is nothing exact to show
     it.ranges = q && it.exact !== false ? quoteRanges(blocks, q) : [];
-    it.card.addEventListener('mouseenter', () => { if (it.ranges.length) hoverRanges(it.ranges); else it.blocks.forEach((b) => b.classList.add('hl')); });
+    it.card.addEventListener('mouseenter', () => { if (it.ranges.length) hoverRanges(it.ranges); else if (!it.whole) it.blocks.forEach((b) => b.classList.add('hl')); });
     it.card.addEventListener('mouseleave', () => { hoverRanges(null); it.blocks.forEach((b) => b.classList.remove('hl')); });
     cur.track.append(it.card);
     it.ribbon = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -1719,6 +1731,7 @@ function drawRibbons(v, br) {
   const clip = v.pts ? mr : null; // synced: cards outside the sticky window are not visible, so neither are their ribbons
   for (const it of v.marginItems || []) {
     if (!it.ribbon || !it.blocks?.length) continue;
+    if (it.whole) { it.ribbon.style.display = 'none'; continue; } // about the whole file: no text to tie it to
     const ay = it.blocks[0].getBoundingClientRect().top + 12;
     const cy = it.card.getBoundingClientRect().top + 16;
     const hidden = (clip && (cy < clip.top || cy > clip.bottom)) || (ay < -40 && cy < -40) || (ay > innerHeight + 40 && cy > innerHeight + 40);
@@ -2294,6 +2307,25 @@ function renderSugDiff() {
 }
 $('#c-sugtext').addEventListener('input', () => { renderSugDiff(); persistComposer(); placeComposer(state.pending.range, state.pending.rect); });
 
+/**
+ * Open the comment box for a comment on the whole file (no quote, no lines). It sits where the thread will: beside the top of
+ * the file in the margin (below the file header in the Source diff). `draft` brings back unsent text.
+ */
+async function startFileComment(v, draft = null) {
+  if (state.pending && $('#c-body').value.trim()) { composer.classList.remove('pulse'); void composer.offsetWidth; composer.classList.add('pulse'); return; } // don't clobber a draft
+  if (!v.loaded || v.card.classList.contains('collapsed') || cur !== v) await openFile(v.file.filename);
+  else v.card.scrollIntoView({ block: 'start' });
+  if (!v.loaded) return;
+  use(v);
+  const first = v.mode === 'rendered' ? leafBlocks(v.doc).find((e) => !isRemoved(e)) : null;
+  const range = document.createRange();
+  if (first) { range.setStartBefore(first); range.setEndAfter(first); } else range.selectNodeContents(v.card.querySelector('.file-header'));
+  showComposer({
+    fileComment: true, view: v, start: 1, end: 1, side: 'RIGHT', quote: '', segments: [], quoteMd: '', anchor: null, includeDefault: false,
+    range, rect: first ? null : v.card.querySelector('.file-header').getBoundingClientRect(), body: draft?.body || '',
+  });
+}
+
 function showComposer(sel, suggest = sel.suggest) {
   sel.view = sel.view || cur;
   if (isCommit() && sel.anchor && sel.anchor.start < sel.anchor.end) { // a commit comment sits on one line: its last, and the body says the rest
@@ -2314,7 +2346,7 @@ function showComposer(sel, suggest = sel.suggest) {
     q.append(pv.tail.join('\n'));
   }
   const fileLevel = fileLevelOk(sel);
-  const rt = rangeText(sel.start, sel.end, sel.anchor, sel.side, fileLevel);
+  const rt = sel.fileComment ? { text: 'Comment on this file, not on any of its lines', warn: false } : rangeText(sel.start, sel.end, sel.anchor, sel.side, fileLevel);
   $('#c-err').textContent = '';
   const rv = $('#c-review');
   const batching = !!state.pendingReview || hasPending();
@@ -2344,7 +2376,7 @@ function showComposer(sel, suggest = sel.suggest) {
     renderSugDiff();
   }
   composer.hidden = false;
-  setSelHighlight(sel.about || sel.rows ? null : sel.range); // an element or a diff line highlights itself, not a text range
+  setSelHighlight(sel.about || sel.rows || sel.fileComment ? null : sel.range); // an element or a diff line highlights itself, not a text range
   for (const r of sel.rows || []) r.classList.add('d-sel');
   placeComposer(sel.range, sel.rect);
   (sel.suggest ? $('#c-sugtext') : $('#c-body')).focus({ preventScroll: true });
@@ -2412,8 +2444,8 @@ function persistComposer() {
   const body = $('#c-body').value;
   const edited = !!p?.suggest && $('#c-sugtext').value !== srcOf(p).join('\n');
   if (!p || (!body.trim() && !edited) || !p.view) return draftSet('composer', null);
-  const { start, end, side, quote, quoteMd, anchor, includeDefault, touchesRemoved, about, aboutShort, diagram, suggest } = p;
-  draftSet('composer', { path: p.view.file.filename, start, end, side, quote, quoteMd, anchor, includeDefault, touchesRemoved, about, aboutShort, diagram, body, suggest, sugText: suggest ? $('#c-sugtext').value : undefined });
+  const { start, end, side, quote, quoteMd, anchor, includeDefault, touchesRemoved, about, aboutShort, diagram, suggest, fileComment } = p;
+  draftSet('composer', { path: p.view.file.filename, start, end, side, quote, quoteMd, anchor, includeDefault, touchesRemoved, about, aboutShort, diagram, body, suggest, fileComment, sugText: suggest ? $('#c-sugtext').value : undefined });
 }
 
 const hasPending = () => [...state.threads, ...state.leftThreads].some((t) => t.msgs.some((m) => m.pending));
@@ -2442,6 +2474,7 @@ async function submitComposer(mode) {
   hideComposer();
   window.getSelection().removeAllRanges();
   c.fileLevel = fileLevelOk(p, view);
+  c.fileComment = !!p.fileComment; // the whole file: the comment is just what was typed
   postThread(view, c, (p.anchor || c.fileLevel) && !isCommit() ? mode : 'single'); // other text outside the diff can only be a PR (or commit) comment; a commit has no reviews
 }
 
@@ -2461,8 +2494,8 @@ function postThread(view, c, mode) {
       : mode === 'review'
       ? (await apiPost('/api/pending/add', { ...prRef(), comment: { ...line, commit_id: state.pr.headSha } })).comment
       : apiPost('/api/comment', { ...prRef(), comment: { ...line, commit_id: state.pr.headSha } }));
-  } else if (c.fileLevel) { // a file-level review thread: the body names the lines and quotes them, as a PR comment would
-    msg.body = buildPrComment(c);
+  } else if (c.fileLevel) { // a file-level review thread: about some text, the body names its lines and quotes it; about the file, it is just the comment
+    msg.body = c.fileComment ? c.body : buildPrComment(c);
     th = { id: msg.id, kind: 'review', path: c.path, start: c.start, end: c.end, side: 'RIGHT', msgs: [msg], outdated: false, fileLevel: true, info: null, local: true, pending: mode === 'review' };
     state.threads.push(th);
     const comment = { path: c.path, subject_type: 'file', body: msg.body, commit_id: state.pr.headSha };
@@ -2655,6 +2688,7 @@ async function restoreComposer() {
   const v = views.get(d.path);
   if (!v) return;
   try {
+    if (d.fileComment) return void await startFileComment(v, d);
     if (!v.loaded) await loadView(v);
     use(v);
     if (v.mode !== 'rendered') return;
