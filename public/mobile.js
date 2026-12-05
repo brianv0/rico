@@ -176,6 +176,7 @@ export function createPhone(api) {
     const n = g.items.length;
     v.mSub.textContent = `${path} · ${n} thread${n > 1 ? 's' : ''}${whole ? '' : ` · passage ${i + 1} of ${groups.length}`}`;
     v.mQuote.textContent = whole ? '' : clip(g.block.textContent.replace(/\s+/g, ' ').trim(), 220); // a file comment is about no passage
+    if (!whole) v.mQuote.append(el('span', 'm-totext', 'Show in text ›'));
     v.mQuote.hidden = whole;
     v.mNew.innerHTML = `${icon('plus', { size: 16 })} New comment on this ${whole ? 'file' : 'passage'}`;
     v.mPrev.disabled = i === 0;
@@ -420,13 +421,15 @@ export function growRange(doc, range, kind) {
 // ---------- the thread list ----------
 /** What a thread is, for the list: 'needs' (waiting on you), 'pending' (your unposted comment), 'resolved', or plain 'open'. */
 export function threadStatus(th, needs) {
+  if (th.kind === 'issue') return 'comment'; // a comment on the pull request: not a review thread, so never open or resolved
   if (th.pending) return 'pending';
   if (th.info?.resolved) return 'resolved';
   return needs ? 'needs' : 'open';
 }
-export const THREAD_FILTERS = [['needs', 'Needs you'], ['open', 'Open'], ['pending', 'Pending'], ['resolved', 'Resolved']];
+export const THREAD_FILTERS = [['needs', 'Needs you'], ['open', 'Unresolved'], ['pending', 'Pending'], ['resolved', 'Resolved'], ['all', 'All']];
 /** rows: [{th, status}]. "Open" is every thread still going, whoever it waits on; the others are one status each. */
 export function filterRows(rows, filter) {
+  if (filter === 'all') return rows;
   if (filter === 'open') return rows.filter((r) => r.status === 'open' || r.status === 'needs');
   return rows.filter((r) => r.status === filter);
 }
@@ -467,13 +470,24 @@ export function createInbox(api) {
   document.body.append(root);
   tab.insertAdjacentHTML('afterbegin', `<span class="m-tabic" aria-hidden="true">${icon('comment-discussion', { size: 20 })}</span>`);
 
+  // where a row sorts and what it says: a file-level thread and a PR comment have no line of their own, only the one their quote names
+  const quoted = (th) => (th.fileLevel || th.kind === 'issue' ? api.parseQuote(th.msgs[0]?.body).lines : null);
+  const lineOf = (th) => (th.fileLevel || th.kind === 'issue' ? quoted(th)?.start ?? 0 : th.start);
+  const span = (a, b, cap) => `${cap ? 'L' : 'l'}ine${a === b ? '' : 's'} ${a}${a === b ? '' : `–${b}`}`;
+  const whereOf = (th) => {
+    const q = quoted(th);
+    if (th.kind === 'issue') return `On the pull request${q ? ` · ${span(q.start, q.end)}` : ''}`;
+    if (th.fileLevel) return q ? `${span(q.start, q.end, true)} · outside the diff` : 'On the file';
+    return span(th.start, th.end, true);
+  };
   const rows = () => {
     const needs = new Map(api.getQueue().map((q) => [String(q.th.id), q]));
     const order = new Map(api.fileOrder().map((p, i) => [p, i]));
     return api.getThreads()
       .filter((th) => th.path && !th.local)
       .map((th) => ({ th, q: needs.get(String(th.id)) || null, status: threadStatus(th, needs.has(String(th.id))) }))
-      .sort((a, b) => (order.get(a.th.path) ?? 1e9) - (order.get(b.th.path) ?? 1e9) || a.th.start - b.th.start);
+      .map((r) => ({ ...r, at: lineOf(r.th) }))
+      .sort((a, b) => (order.get(a.th.path) ?? 1e9) - (order.get(b.th.path) ?? 1e9) || a.at - b.at);
   };
 
   function draw() {
@@ -485,7 +499,7 @@ export function createInbox(api) {
     badge.textContent = String(n || total);
     badge.hidden = !(n || total);
     badge.classList.toggle('plain', !n);
-    tab.setAttribute('aria-label', `Threads: ${n} waiting on you, ${counts.open} open, ${counts.pending} pending, ${counts.resolved} resolved`);
+    tab.setAttribute('aria-label', `Threads: ${n} need you, ${counts.open} unresolved, ${counts.pending} pending, ${counts.resolved} resolved`);
     if (!isOpen) return;
     const f = filter || THREAD_FILTERS.find(([k]) => counts[k])?.[0] || 'open';
     const sig = f + '|' + all.map((r) => `${r.th.id}:${r.status}:${r.th.msgs.length}:${r.q ? (r.q.reply ? 'r' : '') + (r.q.changed ? 'c' : '') : ''}`).join('|');
@@ -517,9 +531,8 @@ export function createInbox(api) {
       const row = el('button', `mi-row ${r.status}`);
       row.type = 'button';
       const top = el('span', 'mi-top');
-      const where = r.th.fileLevel ? api.parseQuote(r.th.msgs[0]?.body).lines : null; // a file comment has no line of its own (GitHub says 1)
-      top.append(el('strong', null, r.th.fileLevel ? (where ? `File comment · ${where.start === where.end ? `line ${where.start}` : `lines ${where.start}–${where.end}`}` : 'File comment') : r.th.start === r.th.end ? `Line ${r.th.start}` : `Lines ${r.th.start}–${r.th.end}`));
-      const bad = { needs: 'Needs you', pending: 'Pending', resolved: 'Resolved', open: 'Open' }[r.status];
+      top.append(el('strong', null, whereOf(r.th)));
+      const bad = { needs: 'Needs you', pending: 'Pending', resolved: 'Resolved', open: 'Unresolved', comment: 'Comment' }[r.status];
       top.append(el('span', `mi-badge ${r.status}`, bad));
       const why = r.q ? [r.q.reply ? `${last.user}${r.q.bot ? ' (agent)' : ''} replied` : '', r.q.changed ? 'text changed' : ''].filter(Boolean).join(' · ') : r.th.outdated ? 'Outdated' : `${r.th.msgs.length} message${r.th.msgs.length === 1 ? '' : 's'}`;
       const text = el('span', 'mi-text');

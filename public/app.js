@@ -892,7 +892,7 @@ function renderSource(v) {
     }
     const fileLevel = all.filter((t) => t.fileLevel && !placed.has(t.id));
     if (fileLevel.length) { // comments on the file, not on lines (GitHub's subject_type "file"): under the last row, apart from outdated ones
-      const note = el('div', 'src-note', `${fileLevel.length} comment${fileLevel.length > 1 ? 's' : ''} on this file (text outside the diff)`);
+      const note = el('div', 'src-note', `${fileLevel.length} thread${fileLevel.length > 1 ? 's' : ''} on this file`);
       tb.append(threadRow([note, ...fileLevel.map((t) => { placed.add(t.id); return threadCard(t); })]));
     }
     const rest = all.filter((t) => !placed.has(t.id));
@@ -1349,8 +1349,8 @@ function threadCard(th, rerender) {
   const mid = el('div', 'mid');
   th.msgs.forEach((m, i) => {
     const d = msgEl(m, th, rerender);
-    if (i === 0 && (th.outdated || th.fileLevel)) d.querySelector('.who').append(el('span', 'badge', th.fileLevel ? 'File comment' : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? 'Outdated · probably here' : 'Outdated · moved') : state.reanchored.get(rkey(th)) === null ? 'Outdated · text not found' : 'Outdated'));
-    if (m.bot) d.querySelector('.who')?.append(el('span', 'badge bot', 'agent'));
+    if (i === 0 && (th.outdated || th.fileLevel)) d.querySelector('.who').append(el('span', 'badge', th.fileLevel ? (parseQuote(th.msgs[0].body).lines ? 'Outside the diff' : 'On the file') : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? 'Outdated · probably here' : 'Outdated · moved') : state.reanchored.get(rkey(th)) === null ? 'Outdated · text not found' : 'Outdated'));
+    if (m.bot) d.querySelector('.who')?.append(el('span', 'badge bot', 'Agent'));
     if (i === 0 && th.kind === 'issue') d.querySelector('.who').append(el('span', 'badge', `On the ${where()}`));
     if (folded && i > 0 && i < n - 1) mid.append(d); else card.append(d);
     if (i === 0 && th.reanchor) { const tn = thenNowEl(th); if (tn) card.append(tn); }
@@ -1509,7 +1509,7 @@ function renderGeneral() {
   box.textContent = '';
   box.hidden = !items.length;
   if (!items.length) return;
-  box.append(el('h3', null, `General · ${items.length} comment${items.length > 1 ? 's' : ''} on the ${where()}`));
+  box.append(el('h3', null, `On the ${where()} · ${items.length} comment${items.length > 1 ? 's' : ''}`));
   for (const t of items) box.append(threadCard(t, renderGeneral));
 }
 function renderMargin() {
@@ -1662,7 +1662,8 @@ const phone = createPhone({ el, views: () => views.values(), getView: () => cur,
 createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
 const inbox = createInbox({ // every thread in the PR on one screen; a tap goes to that passage's threads
   el, parseQuote,
-  getThreads: () => [...state.threads, ...state.leftThreads].filter((t) => t.kind === 'review'),
+  // review threads, and the pull request's own comments that Rico placed beside the text they quote (they have a chip there too)
+  getThreads: () => [...[...state.threads, ...state.leftThreads].filter((t) => t.kind === 'review'), ...state.prThreads.filter((t) => state.placed.has(t.id)).map((t) => ({ ...t, path: state.placed.get(t.id) }))],
   getQueue: () => state.queue || [],
   fileOrder: () => [...views.keys()],
   goTo: async (th) => {
@@ -3727,7 +3728,7 @@ function updateQueue() {
   menu.open = wasOpen;
   const sum = el('summary', 'btn');
   sum.innerHTML = `${icon('comment-discussion')} Needs you <span class="Counter">${items.length}</span>`;
-  sum.title = 'Threads waiting on you. Press ] and [ to step through them.';
+  sum.title = 'Threads that need you. Press ] and [ to step through them.';
   const pop = el('div', 'menu-pop queue-pop');
   for (const it of items) {
     const last = it.th.msgs[it.th.msgs.length - 1];
