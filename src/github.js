@@ -27,6 +27,8 @@ const compact = (c) => ({
   startLine: c.start_line ?? null,
   originalStartLine: c.original_start_line ?? null,
   side: c.side || 'RIGHT',
+  // A comment on the file, not on lines. GitHub reports such a thread at line 1 (REST and GraphQL), so only subject_type tells.
+  fileLevel: c.subject_type === 'file',
   user: c.user?.login || 'ghost',
   bot: c.user?.type === 'Bot' || /\[bot\]$/.test(c.user?.login || ''),
   commit: c.commit_id || null,
@@ -71,7 +73,7 @@ const THREADS_Q = `query($owner:String!,$repo:String!,$number:Int!,$after:String
     id
     reviews(first:5,states:PENDING){nodes{id databaseId viewerDidAuthor}}
     reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor}
-      nodes{id path line originalLine startLine originalStartLine diffSide startDiffSide isResolved isOutdated viewerCanResolve viewerCanUnresolve viewerCanReply
+      nodes{id path line originalLine startLine originalStartLine diffSide startDiffSide subjectType isResolved isOutdated viewerCanResolve viewerCanUnresolve viewerCanReply
         comments(first:100){nodes{id databaseId state lastEditedAt body createdAt updatedAt url authorAssociation author{login avatarUrl} replyTo{databaseId} viewerCanUpdate viewerCanDelete viewerCanReact reactionGroups{content viewerHasReacted reactors{totalCount}}}}}}
   }}}`;
 
@@ -327,7 +329,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
         if (n.state !== 'PENDING' || haveIds.has(n.databaseId)) continue;
         const out = compact({
           id: n.databaseId, in_reply_to_id: n.replyTo?.databaseId ?? null, path: t.path, line: t.line, original_line: t.originalLine, start_line: t.startLine, original_start_line: t.originalStartLine,
-          side: t.diffSide, user: { login: n.author?.login, avatar_url: n.author?.avatarUrl }, body: n.body, created_at: n.createdAt, updated_at: n.updatedAt, html_url: n.url, author_association: n.authorAssociation, node_id: n.id,
+          side: t.diffSide, subject_type: t.subjectType === 'FILE' ? 'file' : 'line', user: { login: n.author?.login, avatar_url: n.author?.avatarUrl }, body: n.body, created_at: n.createdAt, updated_at: n.updatedAt, html_url: n.url, author_association: n.authorAssociation, node_id: n.id,
         });
         out.pending = true;
         out.canUpdate = n.viewerCanUpdate;
@@ -667,6 +669,15 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     }
     return out;
   }
+  /**
+   * Allow-list a file-level review comment: GitHub's `subject_type: "file"` thread sits on the file in Files changed, can be
+   * resolved and can wait in a pending review, but has no line. Only a file the PR changes can carry one.
+   */
+  function fileComment(c) {
+    if (!c || typeof c.path !== 'string' || !c.path || c.path.includes('..') || !/^[0-9a-f]{7,64}$/i.test(c.commit_id || '')) throw new HttpError(400, 'bad comment');
+    return { commit_id: c.commit_id, path: c.path, subject_type: 'file', body: text(c.body) };
+  }
+  const isFile = (c) => c?.subject_type === 'file';
   /** A write about a commit carries `sha` instead of `number`. -> {owner, repo, sha} | null */
   function commitOf(body) {
     const { owner, repo, sha } = body || {};
@@ -691,7 +702,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       return { ...out, line, originalLine: line, side: b.comment.side === 'LEFT' ? 'LEFT' : 'RIGHT' };
     }
     const { owner, repo, number } = ref(b);
-    return compact(await ghJson(`/repos/${owner}/${repo}/pulls/${number}/comments`, { method: 'POST', body: lineComment(b.comment) }));
+    return compact(await ghJson(`/repos/${owner}/${repo}/pulls/${number}/comments`, { method: 'POST', body: isFile(b.comment) ? fileComment(b.comment) : lineComment(b.comment) }));
   }
   async function apiPrComment(b) {
     const k = commitOf(b);
@@ -754,7 +765,8 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
   async function apiPendingAdd(b) {
     if (b?.sha != null) throw noReviews();
     const { owner, repo, number } = ref(b);
-    const c = lineComment(b.comment);
+    const file = isFile(b.comment);
+    const c = file ? fileComment(b.comment) : lineComment(b.comment);
     let { prId, review } = await pendingState(owner, repo, number);
     if (!review) { // GitHub allows one pending review per user per PR: reuse it when there is one
       const d = await gql('mutation($pr:ID!,$sha:GitObjectID){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$sha}){pullRequestReview{id databaseId}}}', { pr: prId, sha: c.commit_id });
@@ -762,18 +774,22 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     }
     // GitHub hides pending comments from the REST comments endpoints (a read-back by id is a 404), so the comment shown in the
     // margin is built from what the mutation itself returns.
-    const d = await gql(
-      `mutation($r:ID!,$path:String!,$line:Int!,$side:DiffSide!,$sl:Int,$ss:DiffSide,$body:String!){
-        addPullRequestReviewThread(input:{pullRequestReviewId:$r,path:$path,line:$line,side:$side,startLine:$sl,startSide:$ss,body:$body}){thread{
-          id path line originalLine startLine originalStartLine diffSide startDiffSide
-          comments(first:1){nodes{id databaseId body path createdAt url authorAssociation author{login avatarUrl}}}}}}`,
-      { r: review.id, path: c.path, line: c.line, side: c.side, sl: c.start_line ?? null, ss: c.start_side ?? null, body: c.body },
-    );
+    const THREAD = `thread{
+          id path line originalLine startLine originalStartLine diffSide startDiffSide subjectType
+          comments(first:1){nodes{id databaseId body path createdAt url authorAssociation author{login avatarUrl}}}}`;
+    const d = file
+      ? await gql(`mutation($r:ID!,$path:String!,$body:String!){addPullRequestReviewThread(input:{pullRequestReviewId:$r,path:$path,subjectType:FILE,body:$body}){${THREAD}}}`,
+        { r: review.id, path: c.path, body: c.body })
+      : await gql(
+        `mutation($r:ID!,$path:String!,$line:Int!,$side:DiffSide!,$sl:Int,$ss:DiffSide,$body:String!){
+        addPullRequestReviewThread(input:{pullRequestReviewId:$r,path:$path,line:$line,side:$side,startLine:$sl,startSide:$ss,body:$body}){${THREAD}}}`,
+        { r: review.id, path: c.path, line: c.line, side: c.side, sl: c.start_line ?? null, ss: c.start_side ?? null, body: c.body },
+      );
     const t = d.addPullRequestReviewThread.thread;
     const n = t.comments.nodes[0];
     const out = compact({
       id: n.databaseId, path: n.path || t.path, line: t.line, original_line: t.originalLine, start_line: t.startLine, original_start_line: t.originalStartLine,
-      side: t.diffSide, user: { login: n.author?.login, avatar_url: n.author?.avatarUrl }, body: n.body, created_at: n.createdAt, html_url: n.url, author_association: n.authorAssociation, node_id: n.id,
+      side: t.diffSide, subject_type: t.subjectType === 'FILE' ? 'file' : 'line', user: { login: n.author?.login, avatar_url: n.author?.avatarUrl }, body: n.body, created_at: n.createdAt, html_url: n.url, author_association: n.authorAssociation, node_id: n.id,
     });
     out.pending = true;
     out.canUpdate = out.canDelete = true;
