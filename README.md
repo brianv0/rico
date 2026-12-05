@@ -188,6 +188,8 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 
   ```
   **Reviewed with Rico** (head abc1234, Spec Kit flow)
+
+<!-- throwaway test change -->
   - Spec: looks right
   - Plan: needs changes
   - Tasks: not reviewed
