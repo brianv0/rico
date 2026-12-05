@@ -808,6 +808,8 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .mi-top strong { flex: 1; min-width: 0; font-size: 15px; }
   .mi-badge { flex: none; padding: 0 7px; font-size: 12px; font-weight: 500; line-height: 18px; color: var(--fg-muted); border: 1px solid var(--border); border-radius: 2em; }
   .mi-badge.needs { color: var(--accent); border-color: var(--accent); }
+  .mi-badge.comment { padding: 0; border: 0; } /* not a state: a comment on the pull request is never open or resolved */
+  .mi-badge.resolved { display: inline-flex; align-items: center; gap: 3px; }
   .mi-badge.pending { color: var(--attention); background: var(--attention-subtle); border: 1px dashed var(--attention); }
   .mi-why { grid-column: 1; font-size: 13px; line-height: 18px; color: var(--fg-muted); }
   .mi-text { grid-column: 1; font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

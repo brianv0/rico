@@ -426,7 +426,7 @@ export function threadStatus(th, needs) {
   if (th.info?.resolved) return 'resolved';
   return needs ? 'needs' : 'open';
 }
-export const THREAD_FILTERS = [['needs', 'Needs you'], ['open', 'Unresolved'], ['pending', 'Pending'], ['resolved', 'Resolved'], ['all', 'All']];
+export const THREAD_FILTERS = [['needs', 'Needs you'], ['open', 'Open'], ['pending', 'Pending'], ['resolved', 'Resolved'], ['all', 'All']];
 /** rows: [{th, status}]. "Open" is every thread still going, whoever it waits on; the others are one status each. */
 export function filterRows(rows, filter) {
   if (filter === 'all') return rows;
@@ -499,13 +499,15 @@ export function createInbox(api) {
     badge.textContent = String(n || total);
     badge.hidden = !(n || total);
     badge.classList.toggle('plain', !n);
-    tab.setAttribute('aria-label', `Threads: ${n} need you, ${counts.open} unresolved, ${counts.pending} pending, ${counts.resolved} resolved`);
+    tab.setAttribute('aria-label', `Threads: ${n} need you, ${counts.open} open, ${counts.pending} pending, ${counts.resolved} resolved`);
     if (!isOpen) return;
     const f = filter || THREAD_FILTERS.find(([k]) => counts[k])?.[0] || 'open';
     const sig = f + '|' + all.map((r) => `${r.th.id}:${r.status}:${r.th.msgs.length}:${r.q ? (r.q.reply ? 'r' : '') + (r.q.changed ? 'c' : '') : ''}`).join('|');
     if (sig === drawn) return; // nothing changed: leave the rows alone (a finger may be on one)
     drawn = sig;
-    sub.textContent = `${all.length} in all`;
+    const nc = all.filter((r) => r.status === 'comment').length; // comments on the pull request are listed, but are not threads
+    const nt = all.length - nc;
+    sub.textContent = `${nt} thread${nt === 1 ? '' : 's'}${nc ? ` · ${nc} comment${nc === 1 ? '' : 's'}` : ''}`;
     bar.textContent = '';
     for (const [k, label] of THREAD_FILTERS) {
       const b = el('button', 'mi-chip');
@@ -532,8 +534,10 @@ export function createInbox(api) {
       row.type = 'button';
       const top = el('span', 'mi-top');
       top.append(el('strong', null, whereOf(r.th)));
-      const bad = { needs: 'Needs you', pending: 'Pending', resolved: 'Resolved', open: 'Unresolved', comment: 'Comment' }[r.status];
-      top.append(el('span', `mi-badge ${r.status}`, bad));
+      const bad = { needs: 'Needs you', pending: 'Pending', resolved: 'Resolved', open: 'Open', comment: 'Comment' }[r.status];
+      const badge = el('span', `mi-badge ${r.status}`, bad);
+      if (r.status === 'resolved') badge.insertAdjacentHTML('afterbegin', icon('check', { size: 12 })); // the three thread states differ by more than a word
+      top.append(badge);
       const why = r.q ? [r.q.reply ? `${last.user}${r.q.bot ? ' (agent)' : ''} replied` : '', r.q.changed ? 'text changed' : ''].filter(Boolean).join(' · ') : r.th.outdated ? 'Outdated' : `${r.th.msgs.length} message${r.th.msgs.length === 1 ? '' : 's'}`;
       const text = el('span', 'mi-text');
       text.append(el('b', null, last.user + ' '), (api.parseQuote(last.body).rest || last.body).replace(/\s+/g, ' ').trim());
