@@ -265,6 +265,9 @@ const suggestable = (sel) => (isCommit() ? { ok: false, reason: 'Suggestions nee
 // a write names its PR by number, or its commit by sha (the server routes commit comments by that)
 const prRef = () => (isCommit() ? { owner: state.pr.owner, repo: state.pr.repo, sha: state.pr.sha } : { owner: state.pr.owner, repo: state.pr.repo, number: state.pr.number });
 const where = () => (isCommit() ? 'commit' : 'pull request');
+// Text outside the diff of a file the PR changes can still be a review thread: a file-level one (GitHub's subject_type "file"),
+// resolvable and able to wait in a pending review. Files shown only for reference, and commits, have no such thread.
+const fileLevelOk = (sel, view = sel?.view || cur) => !!sel && !sel.anchor && !isCommit() && !!view?.file && !view.file.ref && sel.side !== 'LEFT';
 
 // hosted mode shows who is signed in; locally the server's own token is used and there is nothing to sign into
 async function showWho() {
@@ -436,7 +439,7 @@ function renderHeader() {
   if (p.kind !== 'commit') $('#commit-info').hidden = true;
   $('#c-kind').hidden = p.kind !== 'commit';
   $('#c-add').textContent = p.kind === 'commit' ? 'Comment on commit' : 'Comment';
-  $('#legend-where').textContent = p.kind === 'commit' ? 'commit' : 'pull request';
+  $('#legend-where').textContent = p.kind === 'commit' ? 'posted on the commit' : 'a file comment';
   $('#review-btn').hidden = p.kind === 'commit'; // commit comments are posted one at a time: there is no review to finish
   $('#agent-signals').hidden = true;
   if (p.kind === 'commit') return renderCommitHeader(p);
@@ -871,11 +874,16 @@ function renderSource(v) {
       // existing threads and pending comments sit directly under the line they are about
       const side = r.type === 'del' ? 'LEFT' : 'RIGHT';
       const line = side === 'LEFT' ? r.old : r.new;
-      const here = all.filter((t) => !t.outdated && t.side === side && t.end === line);
+      const here = all.filter((t) => !t.outdated && !t.fileLevel && t.side === side && t.end === line);
       // context lines exist on both sides: a LEFT thread on a context line sits under it too
       const ctxLeft = r.type === 'ctx' ? all.filter((t) => !t.outdated && t.side === 'LEFT' && t.end === r.old) : [];
       const cards = [...here, ...ctxLeft].map((t) => { placed.add(t.id); return threadCard(t); });
       if (cards.length) tb.append(threadRow(cards));
+    }
+    const fileLevel = all.filter((t) => t.fileLevel && !placed.has(t.id));
+    if (fileLevel.length) { // comments on the file, not on lines (GitHub's subject_type "file"): under the last row, apart from outdated ones
+      const note = el('div', 'src-note', `${fileLevel.length} comment${fileLevel.length > 1 ? 's' : ''} on this file (text outside the diff)`);
+      tb.append(threadRow([note, ...fileLevel.map((t) => { placed.add(t.id); return threadCard(t); })]));
     }
     const rest = all.filter((t) => !placed.has(t.id));
     if (rest.length) { // outdated threads: GitHub files them away from the lines they used to be on
@@ -1104,7 +1112,7 @@ function groupThreads(list) {
     msgs.sort((a, b) => (a.id === root.id ? -1 : b.id === root.id ? 1 : Date.parse(a.createdAt) - Date.parse(b.createdAt)));
     const end = root.line ?? root.originalLine ?? 1;
     const start = Math.min(end, root.startLine ?? root.originalStartLine ?? end);
-    const th = { id: root.id, kind: 'review', path: root.path, start, end, msgs, side: root.side === 'LEFT' ? 'LEFT' : 'RIGHT', outdated: root.line == null, fileLevel: root.line == null && root.originalLine == null, info: root.thread || null, pending: !!root.pending };
+    const th = { id: root.id, kind: 'review', path: root.path, start, end, msgs, side: root.side === 'LEFT' ? 'LEFT' : 'RIGHT', outdated: root.line == null && !root.fileLevel, fileLevel: !!root.fileLevel, info: root.thread || null, pending: !!root.pending };
     if (th.side === 'LEFT') { removed.push(root.path); left.push(th); continue; } // base-file line numbers: shown in the source diff
     threads.push(th);
   }
@@ -1203,7 +1211,7 @@ function reactionsRow(c, th, rerender, host) {
 function showSuggestions(text, th) {
   for (const code of text.querySelectorAll('pre > code.language-suggestion')) {
     const next = code.textContent.replace(/\n$/, '');
-    const old = th.kind === 'review' && th.side !== 'LEFT' && !th.outdated ? views.get(th.path)?.lines?.slice(th.start - 1, th.end) : null;
+    const old = th.kind === 'review' && th.side !== 'LEFT' && !th.outdated && !th.fileLevel ? views.get(th.path)?.lines?.slice(th.start - 1, th.end) : null;
     const box = el('div', 'sugg');
     box.append(el('div', 'sugg-head', 'Suggested change'));
     for (const r of old ? lineDiff(old, next === '' ? [] : next.split('\n')) : (next === '' ? [] : next.split('\n')).map((t) => ({ type: 'add', text: t }))) {
@@ -1505,7 +1513,11 @@ function renderMargin() {
   const oldLeaves = all.filter((l) => l.rm);
   const oldToNew = oldToNewMap(cur.rows);
   const raw = [
-    ...state.threads.filter((t) => t.path === path).map((t) => ({ th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'RIGHT' })),
+    ...state.threads.filter((t) => t.path === path).map((t) => {
+      // a file-level thread has no lines: it goes where its quote (or the L-range Rico wrote) points, else beside the file's first block
+      const blocks = t.fileLevel ? issueBlocks(t, path, newLeaves) || (newLeaves.length ? [newLeaves[0].e] : null) : null;
+      return { th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'RIGHT', ...(blocks ? { blocks, fixed: true } : {}) };
+    }),
     ...state.leftThreads.filter((t) => t.path === path).map((t) => ({ th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'LEFT' })),
   ];
   for (const [id, p] of state.placed) if (p === path) state.placed.delete(id);
@@ -2167,9 +2179,10 @@ function describeSelection(range) {
   return finishSelection(Math.min(a, z), Math.max(a, z), segmentsFor(range, { mixed }), range, { side, touchesRemoved: mixed });
 }
 
-function rangeText(start, end, anchor, side = 'RIGHT') {
+function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false) {
   const noun = side === 'LEFT' ? 'removed line' : 'line';
   const span = (x, y) => (x === y ? `${noun} ${x}` : `${noun}s ${x}–${y}`);
+  if (!anchor && fileLevel) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on this file, with this quote.`, warn: true };
   if (!anchor) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on the ${where()}, with this quote.`, warn: true };
   if (anchor.exact) return { text: `Comments on ${span(anchor.start, anchor.end)}`, warn: false };
   return { text: `You selected ${span(start, end)}; GitHub can anchor ${span(anchor.start, anchor.end)} (${isCommit() ? 'a commit comment is on one line' : 'one hunk'}). The full quote is included.`, warn: true };
@@ -2300,21 +2313,22 @@ function showComposer(sel, suggest = sel.suggest) {
     q.append(el('div', 'q-gap', `⋯ ${pv.omitted} more lines ⋯`));
     q.append(pv.tail.join('\n'));
   }
-  const rt = rangeText(sel.start, sel.end, sel.anchor, sel.side);
+  const fileLevel = fileLevelOk(sel);
+  const rt = rangeText(sel.start, sel.end, sel.anchor, sel.side, fileLevel);
   $('#c-err').textContent = '';
   const rv = $('#c-review');
   const batching = !!state.pendingReview || hasPending();
   rv.textContent = batching ? 'Add to review' : 'Start a review';
-  rv.disabled = !sel.anchor;
+  rv.disabled = !sel.anchor && !fileLevel;
   rv.hidden = isCommit(); // commits have no reviews
-  rv.title = sel.anchor ? 'Keep this comment pending on GitHub until you finish the review' : `Text outside the diff can only be posted as a single comment on the ${where()}`;
+  rv.title = sel.anchor || fileLevel ? 'Keep this comment pending on GitHub until you finish the review' : `Text outside the diff can only be posted as a single comment on the ${where()}`;
   const rEl = $('#c-range');
   rEl.textContent = rt.text + (sel.touchesRemoved ? ' — includes removed text (quoted)' : '') + (state.stale ? ' — this PR has new commits since you loaded it; line numbers may have moved.' : '');
   rEl.classList.toggle('warn', rt.warn);
   const inc = $('#c-qinc');
   inc.checked = sel.includeDefault;
   inc.disabled = !sel.anchor; // unanchored comments live in the summary, where the quote is the only context
-  $('#c-qnote').textContent = sel.anchor ? (sel.includeDefault ? '' : 'GitHub already shows these lines') : 'required: goes in the summary';
+  $('#c-qnote').textContent = sel.anchor ? (sel.includeDefault ? '' : 'GitHub already shows these lines') : fileLevel ? 'required: the file comment has no lines' : 'required: goes in the summary';
   $('#c-quote').hidden = !inc.checked;
   $('#c-qtext').value = sel.quoteMd;
   $('#c-qtext').hidden = true;
@@ -2427,7 +2441,8 @@ async function submitComposer(mode) {
   draftSet('composer', null);
   hideComposer();
   window.getSelection().removeAllRanges();
-  postThread(view, c, p.anchor && !isCommit() ? mode : 'single'); // text outside the diff can only be a PR (or commit) comment; a commit has no reviews
+  c.fileLevel = fileLevelOk(p, view);
+  postThread(view, c, (p.anchor || c.fileLevel) && !isCommit() ? mode : 'single'); // other text outside the diff can only be a PR (or commit) comment; a commit has no reviews
 }
 
 /** Show the comment in the margin at once ("posting…"), send it, then swap in GitHub's version (or the reason it failed). */
@@ -2446,6 +2461,12 @@ function postThread(view, c, mode) {
       : mode === 'review'
       ? (await apiPost('/api/pending/add', { ...prRef(), comment: { ...line, commit_id: state.pr.headSha } })).comment
       : apiPost('/api/comment', { ...prRef(), comment: { ...line, commit_id: state.pr.headSha } }));
+  } else if (c.fileLevel) { // a file-level review thread: the body names the lines and quotes them, as a PR comment would
+    msg.body = buildPrComment(c);
+    th = { id: msg.id, kind: 'review', path: c.path, start: c.start, end: c.end, side: 'RIGHT', msgs: [msg], outdated: false, fileLevel: true, info: null, local: true, pending: mode === 'review' };
+    state.threads.push(th);
+    const comment = { path: c.path, subject_type: 'file', body: msg.body, commit_id: state.pr.headSha };
+    send = async () => (mode === 'review' ? (await apiPost('/api/pending/add', { ...prRef(), comment })).comment : apiPost('/api/comment', { ...prRef(), comment }));
   } else {
     msg.body = buildPrComment(c);
     th = { id: 'i' + msg.id, kind: 'issue', msgs: [msg], side: 'RIGHT', local: true };

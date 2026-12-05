@@ -23,7 +23,7 @@ anchors them by diff *position*), so:
 - a multi-line selection posts on its last line, and the comment says the full range in words and quotes it (as for a clamped PR comment);
 - comments on the same line read as one thread, and *Reply* posts another comment on that line;
 - edit, delete and reactions work; there are no reviews (*Start a review*, *Review changes*), suggestions or resolving;
-- text outside the diff, like on a PR, becomes a general comment on the commit, listed under **General**.
+- text outside the diff becomes a general comment on the commit, listed under **General** (a commit has no file-level threads).
 
 The address bar reads `/github.com/owner/repo/commit/<sha>`.
 
@@ -67,9 +67,17 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
     GitHub's reason and **Try again** / **Discard**.
   - *Start a review* / *Add to review* uses GraphQL (`addPullRequestReview`, `addPullRequestReviewThread`,
     `submitPullRequestReview`). GitHub allows one pending review per user per PR: Rico reuses the one that exists, wherever it was started.
-  - Text **outside the diff** cannot be an inline comment: it is posted as a normal PR comment (`POST /issues/{n}/comments`)
-    that names the file and lines and quotes the text. Rico finds that quote in the rendered page and shows the comment beside it;
-    PR comments it cannot place (and ones with no quote) are listed under **General** above the files.
+  - Text **outside the diff** of a file the PR changes becomes a **file-level review comment** (`subject_type: "file"` on
+    `POST /pulls/{n}/comments`, or `addPullRequestReviewThread` with `subjectType: FILE` for *Add to review*): a real thread on that
+    file in Files changed, which can be resolved and can wait in a pending review. GitHub's public APIs have no line comment
+    outside the hunks: REST answers 422 *"line could not be resolved"*, and GraphQL returns `thread: null` without an error.
+    github.com itself can do it, but only through an internal, cookie-authenticated endpoint that refuses a token. A line thread
+    started there on an expanded line still reads normally (REST `line` is set, `diff_hunk` is empty), and Rico shows it on that line,
+    where replying and resolving work through the API. So the body names the lines and quotes
+    the text, and Rico shows the thread beside that quote. GitHub reports a file-level thread at line 1, so Rico goes by
+    `subject_type`, not by the line. Text in a file shown only for reference (or in a commit) still becomes a normal PR (or commit)
+    comment, with the same header and quote. PR comments Rico cannot place (and ones with no quote) are listed under **General**
+    above the files.
   - Each thread offers only what you may do (GraphQL `viewerCanResolve` / `viewerCanUpdate` / `viewerCanDelete`; without GraphQL,
     your own comments by login): **Reply**, **Edit** / **Delete** your own, **Resolve** / **Reopen** (resolved threads fold to one
     line; *Show* expands them), and a permalink on every comment. Locally `/api/me` returns the token's login, so "yours" works there too.
@@ -215,7 +223,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 - A selection is mapped to source lines; inside a hard-wrapped paragraph the line is refined by word position.
 - GitHub only accepts comments on lines inside the diff, and a multi-line range must sit in one hunk.
   Rico clamps to the hunk with the most overlap, tells you when it did, and quotes the full selection in the comment.
-  Selections wholly outside the diff become a PR comment with a quote.
+  Selections wholly outside the diff become a file-level review comment with a quote (a PR comment for a reference-only file).
 - **Quotes.** A comment keeps GitHub's native line range; the body can also quote the relevant parts of
   your selection: prose as a blockquote, code (and D2) as a fenced block of the source lines with its
   language. When GitHub can anchor fewer lines than you selected (a range crossing hunks), the comment still says so in words:

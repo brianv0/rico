@@ -93,6 +93,24 @@ test('POST /api/comment validates, and passes GitHub\'s own reason through (422 
   assert.match(rl.json.error, /rate limit/);
 });
 
+test('text outside the diff of a changed file: a file-level review comment (subject_type "file"), now or in the pending review', async () => {
+  const { post, get, fake, R } = await setup();
+  const file = (o = {}) => ({ commit_id: SHA, path: 'docs/plan.md', subject_type: 'file', body: '**`docs/plan.md` L40**\n\n> far away\n\nWhy?', ...o });
+  const r = await post('/api/comment', { ...R, comment: file({ line: 40, side: 'LEFT' }) });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.fileLevel, true);
+  assert.equal(r.json.line, 1, 'GitHub reports a file-level thread at line 1: only fileLevel says what it is');
+  assert.deepEqual(fake.ops.at(-1), { op: 'comment', id: r.json.id, commit_id: SHA, path: 'docs/plan.md', subject_type: 'file', body: file().body }, 'no line or side reaches GitHub');
+  for (const bad of [file({ body: ' ' }), file({ path: '../x' }), file({ commit_id: 'zz' })]) assert.equal((await post('/api/comment', { ...R, comment: bad })).status, 400, JSON.stringify(bad));
+  const p = await post('/api/pending/add', { ...R, comment: file({ body: 'pending on the file' }) });
+  assert.equal(p.status, 200);
+  assert.equal(p.json.comment.pending, true);
+  assert.equal(p.json.comment.fileLevel, true);
+  assert.equal(fake.ops.at(-1).subjectType, 'FILE');
+  const j = (await get('/api/pr?ref=acme/docs%237')).json;
+  assert.equal(j.comments.find((c) => c.body === 'pending on the file').fileLevel, true);
+});
+
 test('POST /api/pr-comment posts a normal PR comment, and edit/delete work on it', async () => {
   const { post, fake, R } = await setup();
   const r = await post('/api/pr-comment', { ...R, text: 'Outside the diff\n\n> quoted' });

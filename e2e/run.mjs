@@ -342,21 +342,24 @@ await step('range spanning two hunks clamps to the best hunk and says so', async
   assert.equal(op.body, '_Selected lines 9–12 of `docs/plan.md`. GitHub can only anchor lines 9–10 here, but this comment is about all of lines 9–12._\n\n> item two\n\n```js\nconst a = 1;\n```\n\nSpans hunks.\n\n<details><summary>Full selection: lines 9–12 of <code>docs/plan.md</code> at abc1234</summary>\n\n````\n- item two\n\n```js\nconst a = 1;\n````\n\n</details>');
   assert.equal(fake.ops.filter((o) => o.op === 'pending.create').length, 1, 'one pending review, reused');
 });
-await step('selection outside the diff is posted as a PR comment with a quote, and sits beside the text it quotes', async () => {
+await step('selection outside the diff of a changed file is a file-level review comment with a quote, and sits beside the text it quotes', async () => {
   await drag('Far away', 'the diff');
-  assert.match(await composerText(), /outside the diff.*comment on the pull request/);
-  assert.equal(await page.locator('#c-review').isDisabled(), true, 'only a single comment is possible here');
+  assert.match(await composerText(), /outside the diff.*comment on this file/);
+  assert.equal(await page.locator('#c-review').isDisabled(), false, 'a file-level thread can wait in the pending review too');
   await page.fill('#c-body', 'Unanchored remark.');
-  const op = await sendAndWait();
-  assert.deepEqual({ op: op.op, body: op.body }, { op: 'pr-comment', body: '**`docs/plan.md` L16**\n\n> Far away paragraph outside the diff\n\nUnanchored remark.' });
-  await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread.pr-level')].some((t) => /Unanchored remark/.test(t.innerText) && !t.classList.contains('local')));
+  const op = await sendAndWait('Control+Shift+Enter'); // a review is pending (the step before): GitHub would refuse a single comment now
+  assert.deepEqual({ op: op.op, subjectType: op.subjectType, line: op.line, body: op.body }, { op: 'pending.add', subjectType: 'FILE', line: undefined, body: '**`docs/plan.md` L16**\n\n> Far away paragraph outside the diff\n\nUnanchored remark.' });
+  const card = () => [...document.querySelectorAll('#margin .thread')].find((t) => /Unanchored remark/.test(t.innerText) && !t.classList.contains('local'));
+  await page.waitForFunction(card);
+  assert.match(await page.evaluate(() => [...document.querySelectorAll('#margin .thread')].find((t) => /Unanchored/.test(t.innerText)).innerText), /File comment/);
   await page.waitForTimeout(400); // cards glide to their place
-  const geo = await page.evaluate(() => { const t = [...document.querySelectorAll('#margin .thread.pr-level')].find((x) => /Unanchored/.test(x.innerText)); const p = [...document.querySelectorAll('#doc p')].find((x) => /Far away/.test(x.textContent)); return { card: t.getBoundingClientRect().top, p: p.getBoundingClientRect().top }; });
+  const geo = await page.evaluate(() => { const t = [...document.querySelectorAll('#margin .thread')].find((x) => /Unanchored/.test(x.innerText)); const p = [...document.querySelectorAll('#doc p')].find((x) => /Far away/.test(x.textContent)); return { card: t.getBoundingClientRect().top, p: p.getBoundingClientRect().top }; });
   assert.ok(geo.card >= geo.p - 3, `never above the paragraph it quotes (${geo.card} vs ${geo.p}); a crowded margin pushes it down`);
-  await page.locator('#margin .thread.pr-level', { hasText: 'Unanchored' }).hover();
+  await page.locator('#margin .thread', { hasText: 'Unanchored' }).hover();
   assert.deepEqual(await page.evaluate(() => [...CSS.highlights.get('rico-hl') || []].map((r) => r.toString())), ['Far away paragraph outside the diff'], 'hovering it highlights the exact words it quotes');
   await page.mouse.move(5, 5);
   assert.equal(await page.locator('#general .thread', { hasText: 'Unanchored' }).count(), 0);
+  await deleteMine(page.locator('#margin .thread', { hasText: 'Unanchored' })); // the later steps count the pending comments
 });
 await step('PR comments with no quote are listed under General, with their own actions', async () => {
   const g = page.locator('#general');
