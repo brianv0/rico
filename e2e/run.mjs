@@ -361,6 +361,32 @@ await step('selection outside the diff of a changed file is a file-level review 
   assert.equal(await page.locator('#general .thread', { hasText: 'Unanchored' }).count(), 0);
   await deleteMine(page.locator('#margin .thread', { hasText: 'Unanchored' })); // the later steps count the pending comments
 });
+await step('Comment on this file: the header button opens the comment box at the top of the file, with no quote, and posts a file-level thread', async () => {
+  const card = page.locator('.file-card[data-path="docs/plan.md"]');
+  const btn = card.locator('.file-header .fcomment');
+  assert.equal(await btn.getAttribute('title'), 'Comment on this file');
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); // from far down the file: it brings you back to the top
+  await btn.click();
+  await page.waitForSelector('#composer:not([hidden])');
+  assert.equal(await page.locator('#c-range').innerText(), 'Comment on this file, not on any of its lines');
+  assert.equal(await page.locator('#c-quote').isVisible(), false, 'nothing is quoted');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'c-body');
+  const geo = await page.evaluate(() => { const c = document.querySelector('#composer').getBoundingClientRect(); const d = document.querySelector('.file-card[data-path="docs/plan.md"] .rico-doc').getBoundingClientRect(); return { inView: c.top >= 0 && c.bottom <= innerHeight, right: c.left >= d.right - 2, top: c.top - d.top }; });
+  assert.ok(geo.inView && geo.right && geo.top < 120, `in the margin beside the top of the file, on screen: ${JSON.stringify(geo)}`);
+  await page.screenshot({ path: path.join(root, 'e2e', 'file-comment-box.png') });
+  await page.fill('#c-body', 'The whole plan needs an owner.');
+  assert.equal(await page.locator('#c-review').isDisabled(), false);
+  const op = await sendAndWait('Control+Shift+Enter'); // a review is pending: the comment joins it
+  assert.deepEqual({ op: op.op, subjectType: op.subjectType, body: op.body }, { op: 'pending.add', subjectType: 'FILE', body: 'The whole plan needs an owner.' }, 'just what was typed: no header, no quote');
+  await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((t) => /needs an owner/.test(t.innerText) && !t.classList.contains('local')));
+  await page.waitForTimeout(400); // cards glide to their place
+  const t = page.locator('#margin .thread', { hasText: 'needs an owner' });
+  assert.match(await t.innerText(), /File comment/);
+  assert.match(await t.innerText(), /Pending/);
+  assert.equal(await page.evaluate(() => document.querySelector('.file-card[data-path="docs/plan.md"] .rico-doc h1').classList.contains('has-t')), false, 'the heading it sits beside is not marked as commented');
+  await page.screenshot({ path: path.join(root, 'e2e', 'file-comment.png') });
+  await deleteMine(t);
+});
 await step('PR comments with no quote are listed under General, with their own actions', async () => {
   const g = page.locator('#general');
   assert.equal(await g.isVisible(), true);

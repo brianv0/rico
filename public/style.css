@@ -159,6 +159,9 @@ textarea { resize: vertical; padding: 8px 12px; }
 .file-card.collapsed .file-body { display: none; }
 .chev { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--fg-muted); background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .chev:hover { background: var(--bg-hover); }
+.fcomment { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; color: var(--fg-muted); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.fcomment:hover:not(:disabled) { color: var(--accent); background: var(--bg-hover); }
+.fcomment:disabled { opacity: .4; cursor: default; }
 .file-card.collapsed .chev .octicon { transform: rotate(-90deg); }
 .fname { flex: 1; min-width: 0; font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
 .fname b { font-weight: 600; }
