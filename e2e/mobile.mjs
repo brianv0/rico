@@ -304,6 +304,39 @@ try {
     assert.deepEqual(over, [], 'verdict and Next buttons stay on screen');
     await shot('9-step-footer');
   });
+
+  await step('Comment on this file: the header button opens the sheet; the thread gets a chip and a screen of its own, about no passage', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+    await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
+    const b = await page.locator(`${PLAN} .file-header .fcomment`).boundingBox();
+    assert.ok(b.x + b.width <= 390, 'the button is on screen');
+    await page.locator(`${PLAN} .fcomment`).tap();
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    assert.equal(await page.textContent('#c-range'), 'Comment on this file, not on any of its lines');
+    assert.equal(await page.locator('#c-quote').isVisible(), false);
+    await shot('10-file-comment-sheet');
+    await page.fill('#c-body', 'The whole plan needs an owner.');
+    await page.locator('#c-add').tap();
+    await page.waitForFunction(() => window.__rico.state.threads.some((t) => !t.local && t.fileLevel && /needs an owner/.test(t.msgs[0].body)), null, { timeout: 8000 });
+    const chip = page.locator(`${PLAN} .m-chip[aria-label$="on this file"]`);
+    await chip.waitFor();
+    await chip.tap();
+    await page.locator(`${ACT} .rico-margin`).waitFor({ state: 'visible' });
+    assert.equal(await page.textContent(`${ACT} .m-title`), 'Comments on this file');
+    assert.equal(await page.locator(`${ACT} .m-quote`).isVisible(), false, 'it quotes no passage');
+    assert.match(await page.textContent(`${ACT} .thread.m-show`), /File comment[\s\S]*needs an owner/);
+    assert.match(await page.textContent(`${ACT} .m-new`), /New comment on this file/);
+    await shot('11-file-comment-screen');
+    await page.locator(`${ACT} .m-new`).tap();
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    assert.equal(await page.textContent('#c-range'), 'Comment on this file, not on any of its lines');
+    await page.locator('#c-cancel').tap();
+    await page.locator(`${ACT} .m-back`).tap();
+    await page.locator('#m-threads').tap();
+    await page.locator('#m-inbox').waitFor({ state: 'visible' });
+    assert.ok((await page.$$eval('.mi-row .mi-top strong', (c) => c.map((x) => x.textContent))).includes('File comment'), 'the list says File comment, not Line 1');
+    await page.goBack();
+  });
 } finally {
   await browser.close();
   srv.kill();

@@ -37,12 +37,14 @@ export function groupByBlock(items, keyOf, cmp) {
   for (const it of items) {
     const block = it.blocks?.[0];
     if (!block) continue;
-    const key = keyOf(block);
+    const key = it.whole ? WHOLE_FILE : keyOf(block); // comments on the whole file are a group of their own, at the top of the file
     if (!groups.has(key)) groups.set(key, { key, block, items: [] });
     groups.get(key).items.push(it);
   }
-  return [...groups.values()].sort((a, b) => cmp(a.block, b.block));
+  return [...groups.values()].sort((a, b) => cmp(a.block, b.block) || (a.key === WHOLE_FILE ? -1 : b.key === WHOLE_FILE ? 1 : 0));
 }
+/** The group key of the comments about the whole file (items marked `whole`), rather than about a passage. */
+export const WHOLE_FILE = 'whole-file';
 
 /** What a chip says about its threads: 'open' (any thread still open), else 'pending' (only drafts in your review), else 'resolved'. */
 export function chipState(items) {
@@ -61,11 +63,11 @@ export function spreadChips(wants, gap = CHIP_GAP) {
   return out;
 }
 
-export const chipLabel = (items) => {
+export const chipLabel = (items, whole = false) => {
   const n = items.length;
   const st = chipState(items);
   const what = st === 'open' ? 'open thread' : st === 'pending' ? 'pending comment' : 'resolved thread';
-  return `${n} ${what}${n > 1 ? 's' : ''} on this passage`;
+  return `${n} ${what}${n > 1 ? 's' : ''} on this ${whole ? 'file' : 'passage'}`;
 };
 
 /** The heading a block sits under, as plain text ('' when there is none above it). */
@@ -150,7 +152,7 @@ export function createPhone(api) {
     rail.textContent = '';
     groups.forEach((g, i) => {
       const st = chipState(g.items);
-      const chip = makeBtn(`m-chip ${st}`, chipLabel(g.items), `${icon(st === 'resolved' ? 'check' : 'comment', { size: 12 })}<span>${g.items.length}</span>`, () => openGroup(v, g.key));
+      const chip = makeBtn(`m-chip ${st}`, chipLabel(g.items, g.key === WHOLE_FILE), `${icon(st === 'resolved' ? 'check' : 'comment', { size: 12 })}<span>${g.items.length}</span>`, () => openGroup(v, g.key));
       chip.style.top = Math.max(0, tops[i]) + 'px';
       if (open && open.v === v && open.key === g.key) chip.classList.add('on');
       rail.append(chip);
@@ -167,12 +169,15 @@ export function createPhone(api) {
     v.mLast = i;
     const shown = new Set(g.items.map((it) => it.card));
     for (const it of v.marginItems) it.card.classList.toggle('m-show', shown.has(it.card));
-    const heading = headingFor(v.doc, g.block);
+    const whole = g.key === WHOLE_FILE;
+    const heading = whole ? null : headingFor(v.doc, g.block);
     const path = (v.file?.filename || '').split('/').pop();
-    v.mTitle.textContent = heading || path || 'Comments';
+    v.mTitle.textContent = whole ? 'Comments on this file' : heading || path || 'Comments';
     const n = g.items.length;
-    v.mSub.textContent = `${path} · ${n} thread${n > 1 ? 's' : ''} · passage ${i + 1} of ${groups.length}`;
-    v.mQuote.textContent = clip(g.block.textContent.replace(/\s+/g, ' ').trim(), 220);
+    v.mSub.textContent = `${path} · ${n} thread${n > 1 ? 's' : ''}${whole ? '' : ` · passage ${i + 1} of ${groups.length}`}`;
+    v.mQuote.textContent = whole ? '' : clip(g.block.textContent.replace(/\s+/g, ' ').trim(), 220); // a file comment is about no passage
+    v.mQuote.hidden = whole;
+    v.mNew.innerHTML = `${icon('plus', { size: 16 })} New comment on this ${whole ? 'file' : 'passage'}`;
     v.mPrev.disabled = i === 0;
     v.mNext.disabled = i === groups.length - 1;
   }
@@ -215,6 +220,7 @@ export function createPhone(api) {
     if (!open) return;
     const g = (v.groups || []).find((x) => x.key === open.key);
     if (!g) return;
+    if (g.key === WHOLE_FILE) return void api.startFileComment?.(v);
     const range = document.createRange();
     range.selectNodeContents(g.block);
     api.use(v);
@@ -511,7 +517,8 @@ export function createInbox(api) {
       const row = el('button', `mi-row ${r.status}`);
       row.type = 'button';
       const top = el('span', 'mi-top');
-      top.append(el('strong', null, r.th.start === r.th.end ? `Line ${r.th.start}` : `Lines ${r.th.start}–${r.th.end}`));
+      const where = r.th.fileLevel ? api.parseQuote(r.th.msgs[0]?.body).lines : null; // a file comment has no line of its own (GitHub says 1)
+      top.append(el('strong', null, r.th.fileLevel ? (where ? `File comment · ${where.start === where.end ? `line ${where.start}` : `lines ${where.start}–${where.end}`}` : 'File comment') : r.th.start === r.th.end ? `Line ${r.th.start}` : `Lines ${r.th.start}–${r.th.end}`));
       const bad = { needs: 'Needs you', pending: 'Pending', resolved: 'Resolved', open: 'Open' }[r.status];
       top.append(el('span', `mi-badge ${r.status}`, bad));
       const why = r.q ? [r.q.reply ? `${last.user}${r.q.bot ? ' (agent)' : ''} replied` : '', r.q.changed ? 'text changed' : ''].filter(Boolean).join(' · ') : r.th.outdated ? 'Outdated' : `${r.th.msgs.length} message${r.th.msgs.length === 1 ? '' : 's'}`;

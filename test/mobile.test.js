@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupByBlock, chipState, spreadChips, chipLabel } from '../public/mobile.js';
+import { groupByBlock, chipState, spreadChips, chipLabel, WHOLE_FILE } from '../public/mobile.js';
 
 const blk = (n) => ({ n });
 const th = (over = {}) => ({ th: { info: {}, ...over } });
@@ -13,6 +13,13 @@ test('threads on the same passage become one group, passages in text order', () 
   const g = groupByBlock(items, keyOf, cmp);
   assert.deepEqual(g.map((x) => x.key), ['b1', 'b5', 'b9']);
   assert.deepEqual(g[2].items.map((i) => i.id), [1, 3]);
+});
+
+test('comments on the whole file are a group of their own, ahead of the passage they sit beside', () => {
+  const a = blk(1), b = blk(5);
+  const g = groupByBlock([{ blocks: [a], id: 1 }, { blocks: [b], id: 2 }, { blocks: [a], id: 3, whole: true }], keyOf, cmp);
+  assert.deepEqual(g.map((x) => x.key), [WHOLE_FILE, 'b1', 'b5']);
+  assert.deepEqual(g[0].items.map((i) => i.id), [3]);
 });
 
 test('a chip is open if any thread is open, pending if only drafts are live, resolved when all are', () => {
@@ -34,6 +41,7 @@ test('the chip says what it counts, for a screen reader', () => {
   assert.equal(chipLabel([th(), th()]), '2 open threads on this passage');
   assert.equal(chipLabel([th({ pending: true })]), '1 pending comment on this passage');
   assert.equal(chipLabel([th({ info: { resolved: true } })]), '1 resolved thread on this passage');
+  assert.equal(chipLabel([th()], true), '1 open thread on this file');
 });
 
 import { stepsLabel } from '../public/mobile.js';

@@ -650,6 +650,7 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
    screen showing only that passage's threads, with the passage quoted on top and a button to comment on it. */
 .octicon.flip { transform: rotate(180deg); }
 @media (min-width: 701px) { .m-rail, .m-head, .m-quote, .m-foot { display: none; } }
+.m-quote[hidden] { display: none; } /* the whole file has no passage to quote */
 @media (max-width: 700px) {
   .file-body { position: relative; padding: 14px 4px 18px 10px; }
   .file-body .rico-doc { margin-right: 44px; }

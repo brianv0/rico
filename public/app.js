@@ -1657,7 +1657,7 @@ const FOCUS = 0.35; // where in the window the "current" text is
 const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
-const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s) });
+const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s), startFileComment: (v) => startFileComment(v, null, { stay: true }) });
 
 createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
 const inbox = createInbox({ // every thread in the PR on one screen; a tap goes to that passage's threads
@@ -2395,10 +2395,10 @@ $('#c-sugtext').addEventListener('input', () => { renderSugDiff(); persistCompos
  * Open the comment box for a comment on the whole file (no quote, no lines). It sits where the thread will: beside the top of
  * the file in the margin (below the file header in the Source diff). `draft` brings back unsent text.
  */
-async function startFileComment(v, draft = null) {
+async function startFileComment(v, draft = null, { stay = false } = {}) {
   if (state.pending && $('#c-body').value.trim()) { composer.classList.remove('pulse'); void composer.offsetWidth; composer.classList.add('pulse'); return; } // don't clobber a draft
   if (!v.loaded || v.card.classList.contains('collapsed') || cur !== v) await openFile(v.file.filename);
-  else v.card.scrollIntoView({ block: 'start' });
+  else if (!stay) v.card.scrollIntoView({ block: 'start' }); // from the phone's thread screen: the page behind it stays put
   if (!v.loaded) return;
   use(v);
   const first = v.mode === 'rendered' ? leafBlocks(v.doc).find((e) => !isRemoved(e)) : null;

@@ -67,6 +67,9 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
     GitHub's reason and **Try again** / **Discard**.
   - *Start a review* / *Add to review* uses GraphQL (`addPullRequestReview`, `addPullRequestReviewThread`,
     `submitPullRequestReview`). GitHub allows one pending review per user per PR: Rico reuses the one that exists, wherever it was started.
+  - **Comment on this file** (the comment icon at the right of a file's header, as on GitHub) opens the comment box at the top of the
+    file for a comment on the file as a whole, with no quote: the same file-level thread, now or in the pending review. On a phone it
+    has a chip at the top of the file and a screen of its own (*Comments on this file*). Not offered on reference-only files or commits.
   - Text **outside the diff** of a file the PR changes becomes a **file-level review comment** (`subject_type: "file"` on
     `POST /pulls/{n}/comments`, or `addPullRequestReviewThread` with `subjectType: FILE` for *Add to review*): a real thread on that
     file in Files changed, which can be resolved and can wait in a pending review. GitHub's public APIs have no line comment
