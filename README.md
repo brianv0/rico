@@ -192,6 +192,8 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   - Plan: needs changes
   - Tasks: not reviewed
   - Files viewed: 2 of 3
+
+<!-- throwaway test change -->
   - Never opened: Tasks
   - Open questions: 3 answered, 1 open
   - Not shown in Rico: 2 non-markdown files (contracts/api.yaml, src/x.ts)
