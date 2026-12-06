@@ -367,8 +367,18 @@ test('oldToNewMap maps only unchanged lines', () => {
 test('prPath / parsePrPath round-trip a linkable PR location, with an optional commit', async () => {
   const { prPath, parsePrPath } = await import('../public/lib.js');
   const pr = { owner: 'acme', repo: 'docs', number: 7 };
-  assert.equal(prPath(pr), '/github.com/acme/docs/7');
-  assert.equal(prPath(pr, 'abcdef1234567890'), '/github.com/acme/docs/7/abcdef1'); // the commit is its own path segment, no '@'
+  // GitHub's own path behind the host, so the two links differ only by Rico's host
+  assert.equal(prPath(pr), '/github.com/acme/docs/pull/7');
+  assert.equal(prPath(pr, 'abcdef1234567890'), '/github.com/acme/docs/pull/7/files/abcdef1');
+  const at = (sha = '') => ({ instance: 'github.com', owner: 'acme', repo: 'docs', number: 7, sha });
+  assert.deepEqual(parsePrPath(prPath(pr)), at());
+  assert.deepEqual(parsePrPath(prPath(pr, 'abcdef1234567890')), at('abcdef1'));
+  for (const tab of ['files', 'changes', 'commits', 'checks']) assert.deepEqual(parsePrPath(`/github.com/acme/docs/pull/7/${tab}`), at(), tab); // GitHub's tabs are this page
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/changes/abcdef1'), at('abcdef1'));
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/abcdef1'), at('abcdef1'));
+  assert.equal(parsePrPath('/github.com/acme/docs/pull/7/commits/abcdef1'), null); // one commit of a pull request: not this page pinned
+  assert.equal(parsePrPath('/github.com/acme/docs/7/files'), null); // the tabs belong to GitHub's form
+  // the older paths, without "pull", still open
   assert.deepEqual(parsePrPath('/github.com/acme/docs/7/abcdef1'), { instance: 'github.com', owner: 'acme', repo: 'docs', number: 7, sha: 'abcdef1' });
   assert.deepEqual(parsePrPath('/ghe.corp.com:8443/o/r/12/'), { instance: 'ghe.corp.com:8443', owner: 'o', repo: 'r', number: 12, sha: '' });
   // Older shared links still work: the '@' form, and the '%40' Cloudflare's asset server redirected it to

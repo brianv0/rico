@@ -111,20 +111,27 @@ export function previewLines(text, head = 5, tail = 5) {
   return { head: lines.slice(0, head), omitted: lines.length - head - tail, tail: lines.slice(-tail) };
 }
 
-/** The shareable page path for a PR: /github.com/owner/repo/7 or /github.com/owner/repo/7/abc1234 (the head commit). */
+/**
+ * The shareable page path for a PR. It is GitHub's own path behind the host, so a link turns into the other by adding or
+ * removing Rico's host: /github.com/owner/repo/pull/7, or /github.com/owner/repo/pull/7/files/abc1234 pinned to a head commit.
+ */
 export function prPath({ owner, repo, number }, sha = '', instance = 'github.com') {
-  return `/${instance}/${owner}/${repo}/${number}${sha ? '/' + String(sha).slice(0, 7) : ''}`;
+  return `/${instance}/${owner}/${repo}/pull/${number}${sha ? '/files/' + String(sha).slice(0, 7) : ''}`;
 }
 
 /**
  * Inverse of prPath. -> {instance, owner, repo, number, sha} | null
- * The commit is a plain path segment (/…/7/abc1234); the older '@' form (/…/7@abc1234), and its percent-encoding
- * '%40' that some static hosts (Cloudflare's assets) redirect to, are still accepted so shared links keep working.
+ * Also read: GitHub's tabs on a pull request (/pull/7/files, /changes, /commits, /checks: all the same page here), and Rico's
+ * older paths without "pull" (/…/7, /…/7/abc1234, /…/7@abc1234 and the '%40' some static hosts redirect that to), so shared
+ * links keep working.
  */
 export function parsePrPath(pathname) {
-  const m = /^\/([\w.-]+\.[\w.-]+(?::\d+)?)\/([\w.-]+)\/([\w.-]+)\/(\d+)(?:[@/]([0-9a-f]{4,40}))?\/?$/i.exec(String(pathname || '').replace(/%40/gi, '@'));
+  const m = /^\/([\w.-]+\.[\w.-]+(?::\d+)?)\/([\w.-]+)\/([\w.-]+)\/(pull\/)?(\d+)(?:\/(files|changes|commits|checks))?(?:[@/]([0-9a-f]{4,40}))?\/?$/i.exec(String(pathname || '').replace(/%40/gi, '@'));
   if (!m || /^\.+$/.test(m[2]) || /^\.+$/.test(m[3])) return null; // dot segments, as in parsePrRef
-  return { instance: m[1].toLowerCase(), owner: m[2], repo: m[3], number: Number(m[4]), sha: m[5] || '' };
+  if (m[6] && !m[4]) return null; // the tab names belong to GitHub's form
+  const tab = (m[6] || '').toLowerCase();
+  if (m[7] && (tab === 'commits' || tab === 'checks')) return null; // one commit of a pull request is another page on GitHub, not this one pinned
+  return { instance: m[1].toLowerCase(), owner: m[2], repo: m[3], number: Number(m[5]), sha: m[7] || '' };
 }
 
 /**

@@ -37,7 +37,7 @@ try {
     assert.match(meta, /Verified/);
     assert.match(await page.textContent('#commit-info .commit-body'), /^And drop the old subtitle\.$/);
     assert.match(await page.textContent('#commit-info .commit-trailers'), /Signed-off-by: Bob/);
-    assert.equal(await page.getAttribute('#commit-note .cn-prs a', 'href'), '/github.com/acme/docs/7'); // the PR it belongs to, to review there instead
+    assert.equal(await page.getAttribute('#commit-note .cn-prs a', 'href'), '/github.com/acme/docs/pull/7'); // the PR it belongs to, to review there instead
     assert.equal(new URL(page.url()).pathname, `/github.com/acme/docs/commit/${SHA}`);
     const s = await S();
     assert.deepEqual(s.threads.find((t) => t.id === 701), { id: 701, end: 6, n: 2, local: false }); // 701 + its same-line follow-up

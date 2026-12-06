@@ -98,7 +98,7 @@ page.on('response', (r) => { if (new URL(r.url()).hostname.endsWith('terrastruct
 await page.goto(`http://localhost:${PORT}/`);
 await step('start page, signed in: the PRs that may need your review are listed (not the signed-out Sign in / Explore)', async () => {
   await page.waitForSelector('#needs-review li a', { timeout: 8000 });
-  assert.equal(await page.getAttribute('#needs-review li a', 'href'), '/github.com/acme/docs/7');
+  assert.equal(await page.getAttribute('#needs-review li a', 'href'), '/github.com/acme/docs/pull/7');
   assert.match(await page.textContent('#needs-review li a'), /Update the docs/);
   assert.equal(await page.isVisible('.hero'), false);
   assert.equal(await page.isVisible('#side'), false, 'no empty file tree before a PR is open');
@@ -109,7 +109,7 @@ await step('Explore is for signed-out visitors: their own page of public PRs; si
   await out.goto(`http://localhost:${PORT}/explore`);
   await out.waitForSelector('#explore-list li a');
   assert.equal(await out.locator('#explore-list li').count(), 6);
-  assert.equal(await out.getAttribute('#explore-list li a', 'href'), '/github.com/brianv0/rico-examples/3');
+  assert.equal(await out.getAttribute('#explore-list li a', 'href'), '/github.com/brianv0/rico-examples/pull/3');
   assert.equal(await out.title(), 'Explore · Rico');
   await out.goto(`http://localhost:${PORT}/`);
   await out.waitForSelector('.hero', { state: 'visible' });
@@ -909,7 +909,7 @@ await step('linkable URL: /github.com/org/repo/PR[@commit]?file= loads the PR, f
   await p4.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/complex.md', null, { timeout: 15000 });
   assert.equal(await p4.inputValue('#pr'), 'acme/docs#7');
   assert.match(await p4.locator('#status').innerText(), /made at commit deadbee; the PR is now at/);
-  assert.match(new URL(p4.url()).pathname, /^\/github\.com\/acme\/docs\/7\/[0-9a-f]{7}$/, 'the address bar now pins the real head commit, in the current /7/sha form');
+  assert.match(new URL(p4.url()).pathname, /^\/github\.com\/acme\/docs\/pull\/7\/files\/[0-9a-f]{7}$/, 'the address bar now pins the real head commit, in GitHub\'s own path form');
   await p4.locator('#files button[data-path="docs/plan.md"]').click();
   await p4.waitForFunction(() => location.search.includes('plan.md'));
   assert.equal(decodeURIComponent(new URL(p4.url()).search), '?file=docs/plan.md');
@@ -1189,7 +1189,7 @@ await step('signed out (preview): the text is kept and the way back in is offere
   await page.fill('#c-body', 'Needs sign-in first');
   await page.click('#c-add');
   assert.match(await page.locator('#c-err').innerText(), /Sign in with GitHub to comment[\s\S]*saved/);
-  assert.match(await page.locator('#c-err a').getAttribute('href'), /^\/auth\/login\?return=%2Fgithub\.com%2Facme%2Fdocs%2F7/);
+  assert.match(await page.locator('#c-err a').getAttribute('href'), /^\/auth\/login\?return=%2Fgithub\.com%2Facme%2Fdocs%2Fpull%2F7/);
   assert.equal(await page.locator('#composer').isHidden(), false, 'the box stays open');
   assert.equal(fake.ops.length, n);
   assert.equal(await page.locator('#margin .thread .macts').count(), 0, 'no edit, delete or reactions when signed out');

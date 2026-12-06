@@ -163,7 +163,7 @@ try {
     await page.locator('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"]').hover();
     await page.click('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"] .anchor');
     await page.waitForFunction(() => location.hash === '#open-questions');
-    assert.match(page.url(), /\/9\/[0-9a-f]+\?file=docs%2Fnotes\.md#open-questions$/);
+    assert.match(page.url(), /\/pull\/9\/files\/[0-9a-f]+\?file=docs%2Fnotes\.md#open-questions$/);
     const r = await R(() => ({ top: document.querySelector('#cards h2[data-slug="open-questions"]').getBoundingClientRect().top - document.querySelector('.toolbar-in').getBoundingClientRect().bottom, vh: innerHeight }));
     assert.ok(r.top >= -1 && r.top < r.vh, `the heading is in view, below the toolbar (${r.top}px)`); // a short page cannot scroll it to the top
   });

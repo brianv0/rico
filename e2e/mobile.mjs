@@ -84,7 +84,7 @@ try {
     await page.locator('.file-card.m-active .rico-margin').waitFor({ state: 'visible' });
     await page.goBack();
     await page.locator('.file-card.m-active').waitFor({ state: 'detached' });
-    assert.match(page.url(), /\/github\.com\/acme\/docs\/7/);
+    assert.match(page.url(), /\/github\.com\/acme\/docs\/pull\/7/);
   });
 
   await step('Next and Previous step through the passages that have comments', async () => {
@@ -279,7 +279,7 @@ try {
     assert.ok(await page.locator('.file-card.m-active .thread.m-show').count() >= 1);
     await page.goBack();
     await page.locator('.file-card.m-active').waitFor({ state: 'detached' });
-    assert.match(page.url(), /\/github\.com\/acme\/docs\/7/);
+    assert.match(page.url(), /\/github\.com\/acme\/docs\/pull\/7/);
   });
 
   await step('a thread in another file, from the list: the address names that file after closing; no dead Back', async () => {
