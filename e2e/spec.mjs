@@ -125,7 +125,7 @@ try {
     const badge = (id) => page.locator(`#margin .thread[data-id="${id}"] .badge`).allTextContents();
     assert.ok((await badge(901)).includes('Outdated · moved'));
     assert.ok((await badge(902)).includes('Outdated · probably here'));
-    assert.ok((await badge(902)).includes('agent')); // the reply is from a bot
+    assert.ok((await badge(902)).includes('Agent')); // the reply is from a bot
     assert.ok((await badge(902)).includes('Text changed'));
     assert.ok((await badge(904)).includes('Outdated · text not found'));
     const tn = page.locator('#margin .thread[data-id="902"] .thennow');

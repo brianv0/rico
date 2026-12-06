@@ -79,7 +79,12 @@ test('a thread is pending, resolved, waiting on you, or just open, in that order
 test('the list filters: Open includes the threads waiting on you', () => {
   const rows = ['needs', 'open', 'open', 'pending', 'resolved'].map((status, i) => ({ th: { id: i }, status }));
   assert.deepEqual(filterRows(rows, 'open').map((r) => r.th.id), [0, 1, 2]);
-  assert.deepEqual(countRows(rows), { needs: 1, open: 3, pending: 1, resolved: 1 });
+  assert.deepEqual(countRows(rows), { needs: 1, open: 3, pending: 1, all: 5, resolved: 1 });
+  assert.deepEqual(filterRows(rows, 'all').length, 5);
+  assert.equal(threadStatus({ kind: 'issue', info: { resolved: true } }, true), 'comment', 'a comment on the pull request has no thread state');
+  const withComment = [...rows, { th: { id: 9 }, status: 'comment' }];
+  assert.deepEqual(filterRows(withComment, 'open').map((r) => r.th.id), [0, 1, 2], 'a PR comment is not an open thread');
+  assert.equal(countRows(withComment).all, 6);
 });
 
 import { blockKey } from '../public/mobile.js';

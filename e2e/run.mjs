@@ -351,7 +351,7 @@ await step('selection outside the diff of a changed file is a file-level review 
   assert.deepEqual({ op: op.op, subjectType: op.subjectType, line: op.line, body: op.body }, { op: 'pending.add', subjectType: 'FILE', line: undefined, body: '**`docs/plan.md` L16**\n\n> Far away paragraph outside the diff\n\nUnanchored remark.' });
   const card = () => [...document.querySelectorAll('#margin .thread')].find((t) => /Unanchored remark/.test(t.innerText) && !t.classList.contains('local'));
   await page.waitForFunction(card);
-  assert.match(await page.evaluate(() => [...document.querySelectorAll('#margin .thread')].find((t) => /Unanchored/.test(t.innerText)).innerText), /File comment/);
+  assert.match(await page.evaluate(() => [...document.querySelectorAll('#margin .thread')].find((t) => /Unanchored/.test(t.innerText)).innerText), /Outside the diff/);
   await page.waitForTimeout(400); // cards glide to their place
   const geo = await page.evaluate(() => { const t = [...document.querySelectorAll('#margin .thread')].find((x) => /Unanchored/.test(x.innerText)); const p = [...document.querySelectorAll('#doc p')].find((x) => /Far away/.test(x.textContent)); return { card: t.getBoundingClientRect().top, p: p.getBoundingClientRect().top }; });
   assert.ok(geo.card >= geo.p - 3, `never above the paragraph it quotes (${geo.card} vs ${geo.p}); a crowded margin pushes it down`);
@@ -381,15 +381,17 @@ await step('Comment on this file: the header button opens the comment box at the
   await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((t) => /needs an owner/.test(t.innerText) && !t.classList.contains('local')));
   await page.waitForTimeout(400); // cards glide to their place
   const t = page.locator('#margin .thread', { hasText: 'needs an owner' });
-  assert.match(await t.innerText(), /File comment/);
+  assert.match(await t.innerText(), /On the file/);
   assert.match(await t.innerText(), /Pending/);
   assert.equal(await page.evaluate(() => document.querySelector('.file-card[data-path="docs/plan.md"] .rico-doc h1').classList.contains('has-t')), false, 'the heading it sits beside is not marked as commented');
   await page.screenshot({ path: path.join(root, 'e2e', 'file-comment.png') });
   await deleteMine(t);
 });
-await step('PR comments with no quote are listed under General, with their own actions', async () => {
+await step('PR comments with no quote are listed above the files, under "On the pull request", with their own actions', async () => {
   const g = page.locator('#general');
   assert.equal(await g.isVisible(), true);
+  assert.match(await g.locator('h3').innerText(), /^On the pull request · 1 comment$/);
+  assert.equal(await g.locator('.badge.where').count(), 0, 'the heading says where: the cards do not repeat it');
   assert.match(await g.innerText(), /dave[\s\S]*please also update the changelog/);
   assert.equal(await g.locator('.macts .linkish').count(), 0, 'not yours: no edit or delete');
 });

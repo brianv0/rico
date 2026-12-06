@@ -440,7 +440,7 @@ function renderHeader() {
   if (p.kind !== 'commit') $('#commit-info').hidden = true;
   $('#c-kind').hidden = p.kind !== 'commit';
   $('#c-add').textContent = p.kind === 'commit' ? 'Comment on commit' : 'Comment';
-  $('#legend-where').textContent = p.kind === 'commit' ? 'posted on the commit' : 'a file comment';
+  $('#legend-where').textContent = p.kind === 'commit' ? 'posted on the commit' : 'posted on the file';
   $('#review-btn').hidden = p.kind === 'commit'; // commit comments are posted one at a time: there is no review to finish
   $('#agent-signals').hidden = true;
   if (p.kind === 'commit') return renderCommitHeader(p);
@@ -1351,7 +1351,7 @@ function threadCard(th, rerender) {
     const d = msgEl(m, th, rerender);
     if (i === 0 && (th.outdated || th.fileLevel)) d.querySelector('.who').append(el('span', 'badge', th.fileLevel ? (parseQuote(th.msgs[0].body).lines ? 'Outside the diff' : 'On the file') : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? 'Outdated · probably here' : 'Outdated · moved') : state.reanchored.get(rkey(th)) === null ? 'Outdated · text not found' : 'Outdated'));
     if (m.bot) d.querySelector('.who')?.append(el('span', 'badge bot', 'Agent'));
-    if (i === 0 && th.kind === 'issue') d.querySelector('.who').append(el('span', 'badge', `On the ${where()}`));
+    if (i === 0 && th.kind === 'issue') d.querySelector('.who').append(el('span', 'badge where', `On the ${where()}`));
     if (folded && i > 0 && i < n - 1) mid.append(d); else card.append(d);
     if (i === 0 && th.reanchor) { const tn = thenNowEl(th); if (tn) card.append(tn); }
     if (folded && i === 0) {
@@ -1510,7 +1510,7 @@ function renderGeneral() {
   box.hidden = !items.length;
   if (!items.length) return;
   box.append(el('h3', null, `On the ${where()} · ${items.length} comment${items.length > 1 ? 's' : ''}`));
-  for (const t of items) box.append(threadCard(t, renderGeneral));
+  for (const t of items) { const c = threadCard(t, renderGeneral); c.querySelector('.badge.where')?.remove(); box.append(c); } // the heading says where
 }
 function renderMargin() {
   if (!cur || !margin) return;

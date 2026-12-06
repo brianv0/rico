@@ -237,8 +237,11 @@ try {
     const edge = await page.$eval('#m-finish', (e) => e.getBoundingClientRect().right);
     assert.ok(edge <= 390, `the bar fits the screen (right edge ${edge})`);
     await shot('8-threads-list');
-    await page.locator('.mi-chip', { hasText: 'Resolved' }).tap();
-    assert.ok(await page.locator('.mi-row, .mi-empty').count() >= 1);
+    assert.match(chips[3], /^All \d+$/);
+    const right = await page.$$eval('.mi-chip', (c) => Math.max(...c.map((x) => x.getBoundingClientRect().right)));
+    assert.ok(right <= 390, `the four filters fit the screen (right edge ${right})`);
+    await page.locator('.mi-chip', { hasText: /^All/ }).tap();
+    assert.ok(await page.locator('.mi-row').count() >= 1);
     await page.locator('.mi-chip', { hasText: /^Open/ }).tap();
     await page.locator('.mi-row', { hasText: 'Line' }).first().tap();
     await page.locator('.file-card.m-active .rico-margin').waitFor({ state: 'visible', timeout: 8000 });
@@ -324,7 +327,7 @@ try {
     await page.locator(`${ACT} .rico-margin`).waitFor({ state: 'visible' });
     assert.equal(await page.textContent(`${ACT} .m-title`), 'Comments on this file');
     assert.equal(await page.locator(`${ACT} .m-quote`).isVisible(), false, 'it quotes no passage');
-    assert.match(await page.textContent(`${ACT} .thread.m-show`), /File comment[\s\S]*needs an owner/);
+    assert.match(await page.textContent(`${ACT} .thread.m-show`), /On the file[\s\S]*needs an owner/);
     assert.match(await page.textContent(`${ACT} .m-new`), /New comment on this file/);
     await shot('11-file-comment-screen');
     await page.locator(`${ACT} .m-new`).tap();
@@ -334,8 +337,31 @@ try {
     await page.locator(`${ACT} .m-back`).tap();
     await page.locator('#m-threads').tap();
     await page.locator('#m-inbox').waitFor({ state: 'visible' });
-    assert.ok((await page.$$eval('.mi-row .mi-top strong', (c) => c.map((x) => x.textContent))).includes('File comment'), 'the list says File comment, not Line 1');
+    assert.ok((await page.$$eval('.mi-row .mi-top strong', (c) => c.map((x) => x.textContent))).includes('On the file'), 'the list says On the file, not Line 1');
     await page.goBack();
+  });
+
+  await step('the list: All also has the pull request comments Rico placed in a file, as comments, not threads; the passage screen offers Show in text', async () => {
+    fake.state.issueComments.push({ id: 601, node_id: 'IC_601', user: { login: 'me' }, author_association: 'MEMBER', created_at: '2026-12-05T10:10:00Z', updated_at: '2026-12-05T10:10:00Z', html_url: 'https://github.com/acme/docs/pull/7#issuecomment-601', body: '**`docs/plan.md` L8**\n\n> item one\n\nShould this list be numbered?' });
+    fake.state.version++;
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+    await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
+    await page.locator('#m-threads').tap();
+    await page.locator('#m-inbox').waitFor({ state: 'visible' });
+    assert.match(await page.textContent('#m-inbox .m-sub'), /^\d+ threads · 1 comment$/);
+    assert.equal(await page.locator('.mi-row', { hasText: 'numbered' }).count(), 0, 'not among the open threads');
+    await page.locator('.mi-chip', { hasText: /^All/ }).tap();
+    const row = page.locator('.mi-row', { hasText: 'numbered' });
+    assert.equal(await row.locator('.mi-top strong').textContent(), 'On the pull request · line 8');
+    assert.equal(await row.locator('.mi-badge.comment').textContent(), 'Comment');
+    await shot('12-threads-all');
+    await row.tap();
+    await page.locator(`${ACT} .rico-margin`).waitFor({ state: 'visible', timeout: 8000 });
+    assert.match(await page.textContent(`${ACT} .thread.m-show`), /numbered/);
+    await page.locator(`${ACT} .m-totext`).tap();
+    await page.locator('.file-card.m-active').waitFor({ state: 'detached' });
+    const y = await page.evaluate(() => [...document.querySelectorAll('.rico-doc li')].find((e) => /item one/.test(e.textContent)).getBoundingClientRect().top);
+    assert.ok(y > 0 && y < 844, `the passage is on screen (${y})`);
   });
 } finally {
   await browser.close();

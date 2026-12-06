@@ -426,14 +426,16 @@ export function threadStatus(th, needs) {
   if (th.info?.resolved) return 'resolved';
   return needs ? 'needs' : 'open';
 }
-export const THREAD_FILTERS = [['needs', 'Needs you'], ['open', 'Open'], ['pending', 'Pending'], ['resolved', 'Resolved'], ['all', 'All']];
-/** rows: [{th, status}]. "Open" is every thread still going, whoever it waits on; the others are one status each. */
+// No filter for resolved threads alone: four fit a phone's width, and All shows them (with their badge).
+export const THREAD_FILTERS = [['needs', 'Needs you'], ['open', 'Open'], ['pending', 'Pending'], ['all', 'All']];
+/** rows: [{th, status}]. "Open" is every thread still going, whoever it waits on; "All" is every row, the pull request's own
+ * comments included (status 'comment'); the others are one status each. */
 export function filterRows(rows, filter) {
   if (filter === 'all') return rows;
   if (filter === 'open') return rows.filter((r) => r.status === 'open' || r.status === 'needs');
   return rows.filter((r) => r.status === filter);
 }
-export function countRows(rows) { return Object.fromEntries(THREAD_FILTERS.map(([f]) => [f, filterRows(rows, f).length])); }
+export function countRows(rows) { return { ...Object.fromEntries(THREAD_FILTERS.map(([f]) => [f, filterRows(rows, f).length])), resolved: filterRows(rows, 'resolved').length }; }
 
 /** The thread list: every thread in the pull request on one screen, by file, filtered. Tapping one goes to its passage's threads.
  * api: {el, parseQuote, getThreads(): [th], getQueue(): [{th, reply, changed, bot}], fileOrder(): [path], goTo(th): Promise}. */

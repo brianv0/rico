@@ -23,7 +23,7 @@ anchors them by diff *position*), so:
 - a multi-line selection posts on its last line, and the comment says the full range in words and quotes it (as for a clamped PR comment);
 - comments on the same line read as one thread, and *Reply* posts another comment on that line;
 - edit, delete and reactions work; there are no reviews (*Start a review*, *Review changes*), suggestions or resolving;
-- text outside the diff becomes a general comment on the commit, listed under **General** (a commit has no file-level threads).
+- text outside the diff becomes a general comment on the commit, listed under **On the commit** above the files (a commit has no file-level threads).
 
 The address bar reads `/github.com/owner/repo/commit/<sha>`.
 
@@ -70,6 +70,8 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   - **Comment on this file** (the comment icon at the right of a file's header, as on GitHub) opens the comment box at the top of the
     file for a comment on the file as a whole, with no quote: the same file-level thread, now or in the pending review. On a phone it
     has a chip at the top of the file and a screen of its own (*Comments on this file*). Not offered on reference-only files or commits.
+  - **Where a comment is attached** is said the same way everywhere: nothing for lines in the diff, **Outside the diff** (a file-level
+    thread that quotes its lines), **On the file** (a file-level thread about the whole file), **On the pull request**, **On the commit**.
   - Text **outside the diff** of a file the PR changes becomes a **file-level review comment** (`subject_type: "file"` on
     `POST /pulls/{n}/comments`, or `addPullRequestReviewThread` with `subjectType: FILE` for *Add to review*): a real thread on that
     file in Files changed, which can be resolved and can wait in a pending review. GitHub's public APIs have no line comment
@@ -79,7 +81,7 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
     where replying and resolving work through the API. So the body names the lines and quotes
     the text, and Rico shows the thread beside that quote. GitHub reports a file-level thread at line 1, so Rico goes by
     `subject_type`, not by the line. Text in a file shown only for reference (or in a commit) still becomes a normal PR (or commit)
-    comment, with the same header and quote. PR comments Rico cannot place (and ones with no quote) are listed under **General**
+    comment, with the same header and quote. PR comments Rico cannot place (and ones with no quote) are listed under **On the pull request**
     above the files.
   - Each thread offers only what you may do (GraphQL `viewerCanResolve` / `viewerCanUpdate` / `viewerCanDelete`; without GraphQL,
     your own comments by login): **Reply**, **Edit** / **Delete** your own, **Resolve** / **Reopen** (resolved threads fold to one
@@ -139,7 +141,7 @@ Below 700px wide the comments leave the margin (`public/mobile.js`):
   selection), and **Comment** / **Suggest edit**. If the bar would cover the end of the
   selection the page lifts it clear. Comment opens the same sheet as above, with the selection quoted.
 
-**Threads** in the bottom bar opens a list of every thread in the pull request, grouped by file. Filter by Needs you, Open, Pending or Resolved; tap a row to jump to that passage's threads screen. Back returns to the text.
+**Threads** in the bottom bar opens a list of every thread in the pull request, grouped by file. Filter by Needs you, Open, Pending or All; tap a row to jump to that passage's threads screen (its quote has *Show in text*). Back returns to the text. *All* also has resolved threads (marked ✓) and the pull request comments Rico placed beside a file's text, labelled *Comment*: they are not threads, so they are never open or resolved.
 
 ## Review flows
 Spec-driven AI workflows write markdown into the repo (a spec, a plan, a task list) and ask a person to read it before the agent
