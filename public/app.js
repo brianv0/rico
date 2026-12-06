@@ -579,6 +579,13 @@ function renderCommitHeader(p) {
 }
 
 // ----- file tree (all changed files; markdown ones open here, the rest link to GitHub) -----
+/** What the file tree counts for a file: every card beside it, so its threads and the pull request comments placed there. -> [n, title] */
+function fileCount(path) {
+  const threads = [...state.threads, ...state.leftThreads].filter((t) => t.path === path).length; // those on removed text too
+  const placed = [...state.placed.values()].filter((p) => p === path).length;
+  const say = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  return [threads + placed, [threads ? say(threads, 'thread') : '', placed ? `${say(placed, 'comment')} on the ${where()}` : ''].filter(Boolean).join(', ')];
+}
 function renderFiles() {
   const nav = $('#files');
   nav.textContent = '';
@@ -615,10 +622,10 @@ function renderFiles() {
       const f = n.file;
       const stIcon = { added: 'diff-added', removed: 'diff-removed', renamed: 'diff-renamed' }[f.status] || 'diff-modified';
       const stCls = { added: 'st-added', removed: 'st-removed', renamed: 'st-renamed' }[f.status] || 'st-modified';
-      const count = state.threads.filter((t) => t.path === n.path).length;
+      const [count, countTitle] = fileCount(n.path);
       const inner = `${icon(stIcon, { cls: stCls })}<span class="nm" title="${esc(n.path)}">${esc(n.name)}</span>`
         + (state.viewed.has(n.path) ? `<span class="tick" title="Viewed">${icon('check')}</span>` : state.dismissed.has(n.path) ? `<span class="tick changed" title="Viewed before, but changed since" aria-label="Changed since you viewed it">●</span>` : '')
-        + (count ? `<span class="Counter" title="${count} comment${count > 1 ? 's' : ''}">${count}</span>` : '');
+        + (count ? `<span class="Counter" title="${countTitle}">${count}</span>` : '');
       let row;
       if (reviewable.has(n.path)) {
         row = el('button', 'tree-file');
@@ -1555,6 +1562,7 @@ function renderMargin() {
     }),
     ...state.leftThreads.filter((t) => t.path === path).map((t) => ({ th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'LEFT' })),
   ];
+  const placedBefore = [...state.placed].filter(([, p]) => p === path).map(([id]) => id).join();
   for (const [id, p] of state.placed) if (p === path) state.placed.delete(id);
   for (const t of state.prThreads) { // PR-level comments that quote text from this file sit beside it
     const blocks = issueBlocks(t, path, newLeaves);
@@ -1562,6 +1570,7 @@ function renderMargin() {
     state.placed.set(t.id, path);
     raw.push({ th: t, card: threadCard(t), start: 0, end: 0, id: t.id, side: 'RIGHT', blocks, fixed: true });
   }
+  if ([...state.placed].filter(([, p]) => p === path).map(([id]) => id).join() !== placedBefore) renderFiles(); // the tree counts them
   let unplaced = 0;
   for (const it of raw) {
     let blocks;
@@ -3113,7 +3122,7 @@ function renderSteps(nav) {
     row.dataset.id = st.id;
     if (cs && cs.id === st.id) row.setAttribute('aria-current', 'true');
     const q = st.kind === 'file' ? v?.markers?.filter((m) => m.kind === 'clarify').length || 0 : 0;
-    const n = st.path && st.kind === 'file' ? state.threads.filter((t) => t.path === st.path).length : 0;
+    const [n, nTitle] = st.path && st.kind === 'file' ? fileCount(st.path) : [0, ''];
     const done = st.kind === 'file' || st.kind === 'section' ? (st.path && state.viewed.has(st.path)) : f.visited.has(st.id);
     const vd = VERDICT_MARK[f.verdicts[st.id]];
     row.innerHTML = `<span class="stepno">${i + 1}</span><span class="nm" title="${esc(st.path || st.label)}"><b>${esc(st.label)}</b> <small>${esc(st.sub || (st.source === 'plain' ? '' : (st.path || '').split('/').pop()))}</small></span>`
@@ -3121,7 +3130,7 @@ function renderSteps(nav) {
       + (q ? `<span class="qcount" title="${q} open question${q > 1 ? 's' : ''}">? ${q}</span>` : '')
       + (vd ? `<span class="verdict v-${f.verdicts[st.id]}" title="${vd[1]}">${vd[0]}</span>` : '')
       + (done ? `<span class="tick" title="${st.kind === 'file' ? 'Viewed' : 'Done'}">${icon('check')}</span>` : st.kind === 'file' && state.dismissed.has(st.path) ? '<span class="tick changed" title="Viewed before, but changed since">●</span>' : '')
-      + (n ? `<span class="Counter" title="${n} comment${n > 1 ? 's' : ''}">${n}</span>` : '');
+      + (n ? `<span class="Counter" title="${nTitle}">${n}</span>` : '');
     row.addEventListener('click', () => openStep(st.id));
     nav.append(row);
   });

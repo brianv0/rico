@@ -387,6 +387,25 @@ await step('Comment on this file: the header button opens the comment box at the
   await page.screenshot({ path: path.join(root, 'e2e', 'file-comment.png') });
   await deleteMine(t);
 });
+await step('the file tree counts every card beside a file: its threads and the pull request comments placed there', async () => {
+  const count = () => page.evaluate(() => { const c = document.querySelector('#files .tree-file[data-path="docs/plan.md"] .Counter'); return { n: +c.textContent, title: c.title, cards: document.querySelectorAll('.file-card[data-path="docs/plan.md"] .rico-margin .thread:not(.local)').length }; });
+  const before = await count();
+  assert.equal(before.n, before.cards);
+  assert.doesNotMatch(before.title, /on the pull request/);
+  const u = fake.state.issueComments[0].user;
+  fake.state.issueComments.push({ id: 9601, node_id: 'IC_9601', user: u, author_association: 'MEMBER', created_at: '2026-12-05T10:10:00Z', updated_at: '2026-12-05T10:10:00Z', html_url: 'https://github.com/acme/docs/pull/7#issuecomment-9601', body: '**`docs/plan.md` L8**\n\n> item one\n\nShould this list be numbered?' });
+  fake.state.version++;
+  await page.evaluate(() => window.__rico.refreshComments());
+  await page.waitForFunction(() => document.querySelector('.file-card[data-path="docs/plan.md"] .rico-margin .thread.pr-level'));
+  const after = await count();
+  assert.equal(after.n, before.n + 1);
+  assert.equal(after.n, after.cards);
+  assert.match(after.title, /^\d+ threads?, 1 comment on the pull request$/);
+  fake.state.issueComments = fake.state.issueComments.filter((c) => c.id !== 9601);
+  fake.state.version++;
+  await page.evaluate(() => window.__rico.refreshComments());
+  await page.waitForFunction((n) => +document.querySelector('#files .tree-file[data-path="docs/plan.md"] .Counter').textContent === n, before.n);
+});
 await step('PR comments with no quote are listed above the files, under "On the pull request", with their own actions', async () => {
   const g = page.locator('#general');
   assert.equal(await g.isVisible(), true);
