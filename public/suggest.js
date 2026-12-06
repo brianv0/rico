@@ -44,7 +44,7 @@ const EXPLORE = [
   { owner: 'brianv0', repo: 'rico', number: 1, title: '[test] Expand architecture overview (multi-hunk edit)' },
 ].map((p) => ({ ...p, state: 'OPEN', author: 'brianv0' }));
 
-const link = (p) => `<a href="/github.com/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/pull/${p.number}">${rowHtml(p)}</a>`;
+const link = (p) => `<a href="/github.com/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/pull/${p.number}/changes">${rowHtml(p)}</a>`;
 
 /** Fill the Explore page's list (static: it needs no sign-in and no network). */
 export function showExplore(ul) {

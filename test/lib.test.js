@@ -365,14 +365,18 @@ test('oldToNewMap maps only unchanged lines', () => {
 });
 
 test('prPath / parsePrPath round-trip a linkable PR location, with an optional commit', async () => {
-  const { prPath, parsePrPath } = await import('../public/lib.js');
+  const { prPath, parsePrPath, pinnedSha } = await import('../public/lib.js');
   const pr = { owner: 'acme', repo: 'docs', number: 7 };
   // GitHub's own path behind the host, so the two links differ only by Rico's host
-  assert.equal(prPath(pr), '/github.com/acme/docs/pull/7');
-  assert.equal(prPath(pr, 'abcdef1234567890'), '/github.com/acme/docs/pull/7/files/abcdef1');
+  assert.equal(prPath(pr), '/github.com/acme/docs/pull/7/changes');
+  assert.equal(prPath(pr, 'abcdef1234567890'), '/github.com/acme/docs/pull/7/changes?at=abcdef1'); // the commit is Rico's own, so it is in the query
   const at = (sha = '') => ({ instance: 'github.com', owner: 'acme', repo: 'docs', number: 7, sha });
   assert.deepEqual(parsePrPath(prPath(pr)), at());
-  assert.deepEqual(parsePrPath(prPath(pr, 'abcdef1234567890')), at('abcdef1'));
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7'), at());
+  assert.equal(pinnedSha('/github.com/acme/docs/pull/7/changes', '?file=a.md&at=abcdef1'), 'abcdef1');
+  assert.equal(pinnedSha('/github.com/acme/docs/pull/7/changes', '?at=nothex'), '');
+  assert.equal(pinnedSha('/github.com/acme/docs/7/abcdef1', ''), 'abcdef1'); // an older link
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/files/abcdef1'), at('abcdef1'));
   for (const tab of ['files', 'changes', 'commits', 'checks']) assert.deepEqual(parsePrPath(`/github.com/acme/docs/pull/7/${tab}`), at(), tab); // GitHub's tabs are this page
   assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/changes/abcdef1'), at('abcdef1'));
   assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/abcdef1'), at('abcdef1'));

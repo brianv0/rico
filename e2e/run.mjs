@@ -98,7 +98,7 @@ page.on('response', (r) => { if (new URL(r.url()).hostname.endsWith('terrastruct
 await page.goto(`http://localhost:${PORT}/`);
 await step('start page, signed in: the PRs that may need your review are listed (not the signed-out Sign in / Explore)', async () => {
   await page.waitForSelector('#needs-review li a', { timeout: 8000 });
-  assert.equal(await page.getAttribute('#needs-review li a', 'href'), '/github.com/acme/docs/pull/7');
+  assert.equal(await page.getAttribute('#needs-review li a', 'href'), '/github.com/acme/docs/pull/7/changes');
   assert.match(await page.textContent('#needs-review li a'), /Update the docs/);
   assert.equal(await page.isVisible('.hero'), false);
   assert.equal(await page.isVisible('#side'), false, 'no empty file tree before a PR is open');
@@ -109,7 +109,7 @@ await step('Explore is for signed-out visitors: their own page of public PRs; si
   await out.goto(`http://localhost:${PORT}/explore`);
   await out.waitForSelector('#explore-list li a');
   assert.equal(await out.locator('#explore-list li').count(), 6);
-  assert.equal(await out.getAttribute('#explore-list li a', 'href'), '/github.com/brianv0/rico-examples/pull/3');
+  assert.equal(await out.getAttribute('#explore-list li a', 'href'), '/github.com/brianv0/rico-examples/pull/3/changes');
   assert.equal(await out.title(), 'Explore · Rico');
   await out.goto(`http://localhost:${PORT}/`);
   await out.waitForSelector('.hero', { state: 'visible' });
@@ -397,8 +397,8 @@ await step('the file tree counts every card beside a file: its threads and the p
   fake.state.version++;
   await page.evaluate(() => window.__rico.refreshComments());
   await page.waitForFunction(() => document.querySelector('.file-card[data-path="docs/plan.md"] .rico-margin .thread.pr-level'));
+  await page.waitForFunction((n) => +document.querySelector('#files .tree-file[data-path="docs/plan.md"] .Counter').textContent === n, before.n + 1, { timeout: 5000 });
   const after = await count();
-  assert.equal(after.n, before.n + 1);
   assert.equal(after.n, after.cards);
   assert.match(after.title, /^\d+ threads?, 1 comment on the pull request$/);
   fake.state.issueComments = fake.state.issueComments.filter((c) => c.id !== 9601);
@@ -909,10 +909,12 @@ await step('linkable URL: /github.com/org/repo/PR[@commit]?file= loads the PR, f
   await p4.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/complex.md', null, { timeout: 15000 });
   assert.equal(await p4.inputValue('#pr'), 'acme/docs#7');
   assert.match(await p4.locator('#status').innerText(), /made at commit deadbee; the PR is now at/);
-  assert.match(new URL(p4.url()).pathname, /^\/github\.com\/acme\/docs\/pull\/7\/files\/[0-9a-f]{7}$/, 'the address bar now pins the real head commit, in GitHub\'s own path form');
+  assert.equal(new URL(p4.url()).pathname, '/github.com/acme/docs/pull/7/changes', 'GitHub\'s own path for the changes');
+  assert.match(new URL(p4.url()).searchParams.get('at'), /^[0-9a-f]{7}$/, 'and the real head commit, which is Rico\'s own, in the query');
+  assert.notEqual(new URL(p4.url()).searchParams.get('at'), 'deadbee');
   await p4.locator('#files button[data-path="docs/plan.md"]').click();
   await p4.waitForFunction(() => location.search.includes('plan.md'));
-  assert.equal(decodeURIComponent(new URL(p4.url()).search), '?file=docs/plan.md');
+  assert.match(decodeURIComponent(new URL(p4.url()).search), /^\?file=docs\/plan\.md&at=[0-9a-f]{7}$/);
   await p4.reload(); // the URL alone restores the view
   await p4.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/plan.md', null, { timeout: 15000 });
   await p4.waitForSelector('#doc h1', { timeout: 10000 }); // the page and its assets loaded from the absolute paths

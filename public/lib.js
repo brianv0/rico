@@ -112,18 +112,25 @@ export function previewLines(text, head = 5, tail = 5) {
 }
 
 /**
- * The shareable page path for a PR. It is GitHub's own path behind the host, so a link turns into the other by adding or
- * removing Rico's host: /github.com/owner/repo/pull/7, or /github.com/owner/repo/pull/7/files/abc1234 pinned to a head commit.
+ * The shareable page path for a PR: GitHub's own path for the pull request's changes behind the host
+ * (/github.com/owner/repo/pull/7/changes), so a link turns into the other by adding or removing Rico's host. What is Rico's
+ * own goes in the query string: `sha` gives ?at=abc1234, the head commit the page was loaded at.
  */
 export function prPath({ owner, repo, number }, sha = '', instance = 'github.com') {
-  return `/${instance}/${owner}/${repo}/pull/${number}${sha ? '/files/' + String(sha).slice(0, 7) : ''}`;
+  return `/${instance}/${owner}/${repo}/pull/${number}/changes${sha ? '?at=' + String(sha).slice(0, 7) : ''}`;
+}
+
+/** The head commit a PR link was made at: ?at=abc1234, or a commit in the path of an older link. -> short sha | '' */
+export function pinnedSha(pathname, search) {
+  const q = new URLSearchParams(search || '').get('at') || '';
+  return /^[0-9a-f]{4,40}$/i.test(q) ? q : parsePrPath(pathname)?.sha || '';
 }
 
 /**
  * Inverse of prPath. -> {instance, owner, repo, number, sha} | null
- * Also read: GitHub's tabs on a pull request (/pull/7/files, /changes, /commits, /checks: all the same page here), and Rico's
- * older paths without "pull" (/…/7, /…/7/abc1234, /…/7@abc1234 and the '%40' some static hosts redirect that to), so shared
- * links keep working.
+ * Also read: GitHub's other tabs on a pull request (/pull/7, /files, /commits, /checks: all the same page here), and Rico's
+ * older paths, with the commit in the path (/pull/7/files/abc1234) or without "pull" (/…/7, /…/7/abc1234, /…/7@abc1234 and
+ * the '%40' some static hosts redirect that to), so shared links keep working.
  */
 export function parsePrPath(pathname) {
   const m = /^\/([\w.-]+\.[\w.-]+(?::\d+)?)\/([\w.-]+)\/([\w.-]+)\/(pull\/)?(\d+)(?:\/(files|changes|commits|checks))?(?:[@/]([0-9a-f]{4,40}))?\/?$/i.exec(String(pathname || '').replace(/%40/gi, '@'));

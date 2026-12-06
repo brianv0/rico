@@ -163,7 +163,7 @@ try {
     await page.locator('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"]').hover();
     await page.click('#cards .file-card[data-path$="notes.md"] h2[data-slug="open-questions"] .anchor');
     await page.waitForFunction(() => location.hash === '#open-questions');
-    assert.match(page.url(), /\/pull\/9\/files\/[0-9a-f]+\?file=docs%2Fnotes\.md#open-questions$/);
+    assert.match(page.url(), /\/pull\/9\/changes\?file=docs%2Fnotes\.md&at=[0-9a-f]+#open-questions$/);
     const r = await R(() => ({ top: document.querySelector('#cards h2[data-slug="open-questions"]').getBoundingClientRect().top - document.querySelector('.toolbar-in').getBoundingClientRect().bottom, vh: innerHeight }));
     assert.ok(r.top >= -1 && r.top < r.vh, `the heading is in view, below the toolbar (${r.top}px)`); // a short page cannot scroll it to the top
   });
@@ -175,7 +175,7 @@ try {
     // no file in the link: the file that has the heading is found and opened
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9#docs-rules`);
     await page.waitForFunction(() => window.__rico.state.slugFile === '.cursor/rules/docs.mdc', null, { timeout: 10000 });
-    assert.match(page.url(), /\?file=\.cursor%2Frules%2Fdocs\.mdc#docs-rules$/);
+    assert.match(page.url(), /\?file=\.cursor%2Frules%2Fdocs\.mdc&at=[0-9a-f]+#docs-rules$/);
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/9#no-such-heading`);
     await page.waitForFunction(() => window.__rico.state.pr && window.__rico.state.slug === '', null, { timeout: 10000 });
     assert.equal(await page.evaluate(() => location.hash), '');
