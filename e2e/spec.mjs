@@ -167,7 +167,7 @@ try {
       const d = document.getElementById('doc');
       const dr = d.getBoundingClientRect();
       const blk = (t) => [...d.querySelectorAll('[data-l]')].find((e) => !e.querySelector('[data-l]') && e.textContent.startsWith(t));
-      const bars = [...d.querySelectorAll('.rico-bars i')].map((b) => { const r = b.getBoundingClientRect(); return { k: b.className, x: Math.round(r.left - dr.left), top: r.top, bottom: r.bottom, title: b.title }; });
+      const bars = [...d.querySelectorAll('.rico-bars i')].map((b) => { const r = b.getBoundingClientRect(); return { k: b.className, x: Math.round(r.left - dr.left), top: r.top, bottom: r.bottom, title: b.dataset.tip }; });
       const over = (b, e) => { const r = e.getBoundingClientRect(); return b.top < r.bottom && b.bottom > r.top; };
       const first = blk('First paragraph here.');
       const second = blk('Second paragraph is hard wrapped');
