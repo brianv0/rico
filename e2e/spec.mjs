@@ -155,7 +155,6 @@ try {
     assert.ok(doc.gone.some((t) => /older intro paragraph/.test(t)));
     assert.equal(doc.ghostInText, false);
     assert.match(await page.textContent('#since-count'), /\d+ blocks? changed/);
-    assert.equal(await page.locator('#legend-since').isVisible(), true);
     // files that did not exist then are new since then
     assert.equal(await page.locator('.file-card[data-path="docs/complex.md"]').evaluate((c) => c.classList.contains('since-new')), true);
     assert.equal(await page.locator('.file-card[data-path="docs/complex.md"] .since').count(), 0); // said once, on the header: not on every block
@@ -210,7 +209,6 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('#cards .since, #cards .sdel, #cards .since-gone').length === 0);
     await page.waitForFunction(() => document.querySelectorAll('#doc .rico-bars i.since, #doc .rico-bars i.sgone, #ticks .tick.since').length === 0, null, { timeout: 4000 }); // the gutter and the scrollbar clear with it
     assert.doesNotMatch(new URL(page.url()).search, /since=/);
-    assert.equal(await page.locator('#legend-since').isHidden(), true);
     assert.equal(await R(() => document.body.classList.contains('since-on')), false);
     assert.equal(await R(() => window.__rico.state.threads.find((x) => x.id === 902).sinceChanged), false);
     await page.selectOption('#since-sel', OLD);

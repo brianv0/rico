@@ -45,6 +45,7 @@
     <summary class="btn btn-icon" aria-label="Settings" title="Settings"></summary>
     <div class="menu-pop">
       <button id="mmode" class="menu-item" type="button"></button>
+      <button id="merge-toggle" class="menu-item" type="button" aria-pressed="true" title="Show removed and inserted words together in one paragraph, like GitHub, or as separate red and green blocks"></button>
       <button id="theme" class="menu-item" type="button" title="Colour theme: follow the system, or force light or dark"></button>
     </div>
   </details>
@@ -110,14 +111,6 @@
   </aside>
 
   <main id="main">
-    <div id="legend" hidden>
-      <span><i class="k chg"></i>changed</span>
-      <span><i class="k del"></i>removed</span>
-      <span><i class="k ctx"></i>commentable context</span>
-      <span><i class="k out"></i>outside the diff (<span id="legend-where">posted on the file</span>)</span>
-      <span id="legend-since" hidden><i class="k since"></i>changed since <span id="legend-since-what">your review</span></span>
-      <button id="merge-toggle" class="linkish" type="button" aria-pressed="true" title="Show removed and inserted words together in one paragraph, like GitHub, or as separate red and green blocks">Inline word diff</button>
-    </div>
     <div id="stale" class="banner" role="status" hidden><span class="msg-text"></span> <button id="stale-reload" class="btn" type="button">Reload</button></div>
     <div id="flow-banner" class="banner" role="status" hidden></div>
     <section id="flow-panel" class="flow-panel" hidden aria-label="Review step"></section>

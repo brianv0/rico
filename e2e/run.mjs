@@ -673,7 +673,15 @@ await step('removed sections: deleted paragraph, list item, table row, old wordi
     '−old();', 'fresh();',
   ]);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#doc .rm')].map((e) => e.tagName)), ['DIV', 'LI', 'TR', 'DIV', 'DIV']);
-  assert.equal(await page.locator('#legend').innerText().then((t) => /removed/.test(t)), true);
+  // no legend above the text: each gutter bar says what it means when the pointer is on it
+  assert.equal(await page.locator('#legend').count(), 0);
+  const tips = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#doc .rico-bars i')].map((b) => [b.className, b.dataset.tip])));
+  assert.match(tips.del, /^Removed in this pull request$/);
+  assert.match(tips.chg, /^Changed in this pull request$/);
+  await page.locator('#doc .rico-bars i.del').first().hover();
+  assert.equal(await page.locator('#tip').innerText(), 'Removed in this pull request');
+  await page.mouse.move(600, 300);
+  await page.waitForFunction(() => document.querySelector('#tip').hidden);
 });
 await step('removed sections: red background, normal text colour, and no phantom table column', async () => {
   const r = await page.evaluate(() => {
@@ -822,7 +830,10 @@ await step('merged view: a selection from the paragraph before into the merged o
   await page.keyboard.press('Escape');
 });
 await step('merged view: the toggle switches back to separate red and green blocks', async () => {
+  await page.click('#settings > summary');
+  assert.equal(await page.innerText('#merge-toggle'), 'Word diff: inline');
   await page.click('#merge-toggle');
+  await page.click('#settings > summary');
   await page.waitForFunction(() => !document.querySelector('#doc .wmerge') && document.querySelector('#doc .wd'));
   assert.equal(await page.getAttribute('#merge-toggle', 'aria-pressed'), 'false');
   await page.evaluate(() => window.__rico.setMergeWords(false));

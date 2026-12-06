@@ -266,6 +266,7 @@ const suggestable = (sel) => (isCommit() ? { ok: false, reason: 'Suggestions nee
 // a write names its PR by number, or its commit by sha (the server routes commit comments by that)
 const prRef = () => (isCommit() ? { owner: state.pr.owner, repo: state.pr.repo, sha: state.pr.sha } : { owner: state.pr.owner, repo: state.pr.repo, number: state.pr.number });
 const where = () => (isCommit() ? 'commit' : 'pull request');
+const tipped = (node, tip) => { node.dataset.tip = tip; return node; };
 // Text outside the diff of a file the PR changes can still be a review thread: a file-level one (GitHub's subject_type "file"),
 // resolvable and able to wait in a pending review. Files shown only for reference, and commits, have no such thread.
 const fileLevelOk = (sel, view = sel?.view || cur) => !!sel && !sel.anchor && !isCommit() && !!view?.file && !view.file.ref && sel.side !== 'LEFT';
@@ -404,7 +405,6 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     if (!pr.files.length) {
       syncUrl('', push);
       $('#cards').innerHTML = `<p class="empty">This ${pr.kind === 'commit' ? 'commit' : 'PR'} changes no markdown files.</p>`;
-      $('#legend').hidden = true;
       status('');
       return;
     }
@@ -440,7 +440,6 @@ function renderHeader() {
   if (p.kind !== 'commit') $('#commit-info').hidden = true;
   $('#c-kind').hidden = p.kind !== 'commit';
   $('#c-add').textContent = p.kind === 'commit' ? 'Comment on commit' : 'Comment';
-  $('#legend-where').textContent = p.kind === 'commit' ? 'posted on the commit' : 'posted on the file';
   $('#review-btn').hidden = p.kind === 'commit'; // commit comments are posted one at a time: there is no review to finish
   $('#agent-signals').hidden = true;
   if (p.kind === 'commit') return renderCommitHeader(p);
@@ -651,7 +650,6 @@ function buildCards() {
     views.set(f.filename, v);
     host.append(v.card);
   }
-  $('#legend').hidden = false;
 }
 
 function makeView(f) {
@@ -1074,7 +1072,6 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
 
 function renderDoc(text) {
   doc.innerHTML = safeHtml(md.render(text));
-  $('#legend').hidden = false;
   renderRemoved(cur);
   decorateSpec(cur);
   paintBlocks();
@@ -1243,7 +1240,7 @@ function msgEl(c, th, rerender) {
   who.append(avatarEl(c.user, c.avatar), el('b', null, c.user), when);
   if (c.edited ?? (c.updatedAt && c.createdAt && Date.parse(c.updatedAt) - Date.parse(c.createdAt) > 2000)) who.append(el('span', 'edited', 'edited'));
   if (ASSOC[c.assoc]) who.append(el('span', 'badge', ASSOC[c.assoc]));
-  if (c.pending) who.append(el('span', 'badge', 'Pending'));
+  if (c.pending) who.append(tipped(el('span', 'badge', 'Pending'), 'Part of your pending review: only you see it until you submit'));
   const text = el('div', 'text markdown-body');
   text.innerHTML = safeHtml(mdc.render(c.body));
   showSuggestions(text, th);
@@ -1349,9 +1346,15 @@ function threadCard(th, rerender) {
   const mid = el('div', 'mid');
   th.msgs.forEach((m, i) => {
     const d = msgEl(m, th, rerender);
-    if (i === 0 && (th.outdated || th.fileLevel)) d.querySelector('.who').append(el('span', 'badge', th.fileLevel ? (parseQuote(th.msgs[0].body).lines ? 'Outside the diff' : 'On the file') : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? 'Outdated · probably here' : 'Outdated · moved') : state.reanchored.get(rkey(th)) === null ? 'Outdated · text not found' : 'Outdated'));
-    if (m.bot) d.querySelector('.who')?.append(el('span', 'badge bot', 'Agent'));
-    if (i === 0 && th.kind === 'issue') d.querySelector('.who').append(el('span', 'badge where', `On the ${where()}`));
+    if (i === 0 && (th.outdated || th.fileLevel)) {
+      const [label, tip] = th.fileLevel
+        ? (parseQuote(th.msgs[0].body).lines ? ['Outside the diff', 'On text the diff does not include. GitHub shows it as a comment on the file'] : ['On the file', 'A comment on the file, not on any of its lines'])
+        : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? ['Outdated · probably here', 'The text changed after this was written. This is the closest match'] : ['Outdated · moved', 'The lines changed after this was written. The same text was found here'])
+          : state.reanchored.get(rkey(th)) === null ? ['Outdated · text not found', 'The text this was written on is no longer in the file'] : ['Outdated', 'The lines this was written on have changed since'];
+      d.querySelector('.who').append(tipped(el('span', 'badge', label), tip));
+    }
+    if (m.bot) d.querySelector('.who')?.append(tipped(el('span', 'badge bot', 'Agent'), 'Written by a bot or an AI agent'));
+    if (i === 0 && th.kind === 'issue') d.querySelector('.who').append(tipped(el('span', 'badge where', `On the ${where()}`), `A comment on the ${where()} as a whole. It is shown here because it quotes this text`));
     if (folded && i > 0 && i < n - 1) mid.append(d); else card.append(d);
     if (i === 0 && th.reanchor) { const tn = thenNowEl(th); if (tn) card.append(tn); }
     if (folded && i === 0) {
@@ -1561,7 +1564,7 @@ function renderMargin() {
     }
     it.blocks = blocks;
     it.th.sinceChanged = !!(state.since && blocks.some((b) => b.classList.contains('since')));
-    if (it.th.sinceChanged) it.card.querySelector('.who')?.append(el('span', 'badge changed', 'Text changed'));
+    if (it.th.sinceChanged) it.card.querySelector('.who')?.append(tipped(el('span', 'badge changed', 'Text changed'), 'The text this thread is on changed since the point you are comparing with'));
     const q = parseQuote(it.th.msgs[0].body).quote; // outdated lines found no block of their own, so there is nothing exact to show
     it.ranges = q && it.exact !== false ? quoteRanges(blocks, q) : [];
     it.card.addEventListener('mouseenter', () => { if (it.ranges.length) hoverRanges(it.ranges); else if (!it.whole) it.blocks.forEach((b) => b.classList.add('hl')); });
@@ -1608,8 +1611,7 @@ function layoutBars(root) {
     bar.className = x.kind;
     bar.style.top = (x.top - base + 2) + 'px';
     bar.style.height = Math.max(4, x.bottom - x.top - 4) + 'px';
-    if (x.kind === 'since') bar.title = `Changed since ${what}`;
-    if (x.kind === 'sgone') bar.title = `Text removed since ${what}`;
+    bar.dataset.tip = x.kind === 'since' ? `Changed since ${what}` : x.kind === 'sgone' ? `Text removed since ${what}` : BAR_TIPS[x.kind]();
     return bar;
   });
   layer.replaceChildren(...bars);
@@ -1624,6 +1626,13 @@ function layoutBars(root) {
  * Spacing does not matter: a diagram or a paragraph break inside one changed section does not split its bar.
  * `kindOf(e)` names a block's bar, null for a block that has none (it ends the run), or undefined for one this column ignores. -> [{kind, top, bottom}] (viewport px) */
 const OUTLINE = new Set(['out', 'ctx']);
+// what each gutter bar means, shown when the pointer is on it (this replaced a legend above the document)
+const BAR_TIPS = {
+  chg: () => `Changed in this ${where()}`,
+  del: () => `Removed in this ${where()}`,
+  ctx: () => 'Unchanged, but inside the diff: a comment here goes on these lines',
+  out: () => `Unchanged and outside the diff: GitHub takes no line comments here, so a comment is posted on the ${isCommit() ? 'commit' : 'file'} and quotes the text`,
+};
 function barRuns(root, kindOf) {
   const runs = [];
   let open = null; // the run the next block may join
@@ -3472,7 +3481,7 @@ function renderSinceBar() {
   const bar = $('#since-bar');
   bar.textContent = '';
   document.body.classList.toggle('since-on', !!state.since && state.pr?.kind !== 'commit'); // the PR's own marks step back while this layer is on
-  if (!state.pr || state.pr.kind === 'commit' || !state.baselines.length) { bar.hidden = true; $('#legend-since').hidden = true; return; }
+  if (!state.pr || state.pr.kind === 'commit' || !state.baselines.length) { bar.hidden = true; return; }
   bar.hidden = false;
   const label = el('label', 'since-label', 'Changes ');
   const sel = el('select');
@@ -3490,8 +3499,6 @@ function renderSinceBar() {
     c.id = 'since-count';
     bar.append(c);
   }
-  $('#legend-since').hidden = !state.since;
-  $('#legend-since-what').textContent = state.since ? ({ review: 'your review', visit: 'your last visit' }[state.since.kind] || state.since.sha.slice(0, 7)) : '';
 }
 
 function setSince(sha) {
@@ -3871,12 +3878,33 @@ showWho().then(() => {
 const setMergeWords = (on) => {
   mergeWordsOn = on;
   try { localStorage.setItem('rico:merge', on ? 'on' : 'off'); } catch { /* ignore */ }
-  const b = $('#merge-toggle');
-  if (b) b.setAttribute('aria-pressed', String(on));
+  labelMerge();
   hideComposer();
   for (const v of views.values()) if (v.loaded && v.mode !== 'source') { v.doc.textContent = ''; withView(v, () => renderDoc(v.text)); }
   afterChange();
 };
 $('#merge-toggle')?.addEventListener('click', () => setMergeWords(!mergeWordsOn));
-$('#merge-toggle')?.setAttribute('aria-pressed', String(mergeWordsOn));
+const labelMerge = () => { const b = $('#merge-toggle'); if (b) { b.setAttribute('aria-pressed', String(mergeWordsOn)); b.textContent = `Word diff: ${mergeWordsOn ? 'inline' : 'separate blocks'}`; } };
+labelMerge();
+
+// One tooltip for everything that carries data-tip: it appears at once on hover or keyboard focus, and on a tap where there is no hover.
+{
+  const tip = el('div'); tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.append(tip);
+  let on = null;
+  const hide = () => { on = null; tip.hidden = true; };
+  const show = (t) => {
+    if (on === t) return;
+    on = t; tip.textContent = t.dataset.tip; tip.hidden = false;
+    const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const top = r.top - h - 6 >= 4 ? Math.min(r.top, innerHeight - 4) - h - 6 : Math.max(r.top, 0) + Math.min(r.height, 24) + 6;
+    tip.style.left = Math.max(4, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 4)) + 'px';
+    tip.style.top = Math.max(4, top) + 'px';
+  };
+  const find = (e) => e.target.closest?.('[data-tip]');
+  document.addEventListener('mouseover', (e) => { const t = find(e); if (t) show(t); else hide(); });
+  document.addEventListener('focusin', (e) => { const t = find(e); if (t) show(t); else hide(); });
+  document.addEventListener('click', (e) => { const t = find(e); if (t && on !== t) show(t); else if (!t) hide(); });
+  document.addEventListener('scroll', hide, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+}
 window.__rico = { setSince, goStep, gotoId, focusThread, updateQueue, queueItems, setViewed, nextQuestion, setMergeWords, setMarginMode: (m) => { marginMode = m; try { localStorage.setItem('rico:margin', m); } catch { /* ignore */ } layoutAll(); labelMargin(); }, setPollMs: (n) => { pollMs = n; schedulePoll(); }, state, views, use, openFile, describeSelection, groupThreads, applyComments, refreshComments, postThread };
