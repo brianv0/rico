@@ -30,6 +30,18 @@ try {
   await page.waitForSelector('#cards .file-card[data-path="docs/plan.md"] .rico-doc [data-l]', { timeout: 10000 });
   await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
 
+  await step('the gutter: bars are wide enough to tap, and a tap says what the bar means', async () => {
+    const bar = page.locator(`${PLAN} .rico-bars i.chg`).first();
+    assert.equal(await bar.evaluate((b) => b.offsetWidth), 5);
+    await bar.scrollIntoViewIfNeeded();
+    await bar.tap();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('#tip').isVisible(), true);
+    assert.equal(await page.locator('#tip').innerText(), 'Changed in this pull request');
+    await page.locator(`${PLAN} [data-l]`).first().tap();
+    await page.waitForFunction(() => document.querySelector('#tip').hidden);
+    await page.evaluate(() => scrollTo(0, 0));
+  });
   await step('the margin is hidden and each passage with threads has a chip on the rail', async () => {
     assert.equal(await page.locator(`${PLAN} .rico-margin`).isVisible(), false);
     const chips = await page.$$eval(`${PLAN} .m-chip`, (cs) => cs.map((c) => ({ label: c.getAttribute('aria-label'), w: c.offsetWidth, h: c.offsetHeight, top: c.offsetTop })));

@@ -3901,7 +3901,9 @@ labelMerge();
     tip.style.top = Math.max(4, top) + 'px';
   };
   const find = (e) => e.target.closest?.('[data-tip]');
-  document.addEventListener('mouseover', (e) => { const t = find(e); if (t) show(t); else hide(); });
+  let touched = 0; // a tap also sends mouse events, some of them on whatever is under the finger afterwards: taps go through click alone
+  document.addEventListener('touchstart', () => { touched = Date.now(); }, { passive: true, capture: true });
+  document.addEventListener('mouseover', (e) => { if (Date.now() - touched < 1000) return; const t = find(e); if (t) show(t); else hide(); });
   document.addEventListener('focusin', (e) => { const t = find(e); if (t) show(t); else hide(); });
   document.addEventListener('click', (e) => { const t = find(e); if (t && on !== t) show(t); else if (!t) hide(); });
   document.addEventListener('scroll', hide, true);

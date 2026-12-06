@@ -652,7 +652,9 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 .m-totext { display: block; margin-top: 6px; font-size: 13px; color: var(--accent); }
 .m-quote[hidden] { display: none; } /* the whole file has no passage to quote */
 @media (max-width: 700px) {
-  .file-body { position: relative; padding: 14px 4px 18px 10px; }
+  .file-body { position: relative; padding: 14px 4px 18px 12px; }
+  .rico-bars i { left: -18px; width: 5px; } /* a wider gutter: the bars are a touch target here */
+  .rico-bars i.since, .rico-bars i.sgone { left: -9px; width: 3px; }
   .file-body .rico-doc { margin-right: 44px; }
   .rico-margin { display: none; }
   .m-rail { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; pointer-events: none; }
