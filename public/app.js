@@ -1,5 +1,5 @@
 import {
-  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, resolveRepoPath, parsePatch, clampRange, wordCount, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope,
+  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope,
   formatQuote, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
 } from './lib.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
@@ -262,7 +262,12 @@ const apiPost = (path, body) => api(path, { method: 'POST', headers: { 'Content-
 });
 const isCommit = () => state.pr?.kind === 'commit';
 // GitHub's "Apply suggestion" belongs to pull requests: on a commit a ```suggestion block would be dead text
-const suggestable = (sel) => (isCommit() ? { ok: false, reason: 'Suggestions need a pull request; this is a single commit.' } : canSuggest(sel));
+const suggestable = (sel) => {
+  if (isCommit()) return { ok: false, reason: 'Suggestions need a pull request; this is a single commit.' };
+  // outside the diff GitHub takes no suggestion, but the edit can still be proposed: a file comment with a diff the author applies by hand
+  if (sel && !sel.anchor && !sel.touchesRemoved && !sel.about && !sel.fileComment && fileLevelOk(sel)) return { ok: true, manual: true, reason: '' };
+  return canSuggest(sel);
+};
 // a write names its PR by number, or its commit by sha (the server routes commit comments by that)
 const prRef = () => (isCommit() ? { owner: state.pr.owner, repo: state.pr.repo, sha: state.pr.sha } : { owner: state.pr.owner, repo: state.pr.repo, number: state.pr.number });
 const where = () => (isCommit() ? 'commit' : 'pull request');
@@ -1228,6 +1233,20 @@ function showSuggestions(text, th) {
       box.append(row);
     }
     code.parentElement.replaceWith(box);
+  }
+  // an edit proposed outside the diff comes as a ```diff block on a file comment: the same box, with no one-click apply to promise
+  if (th.fileLevel) for (const code of text.querySelectorAll('pre > code.language-diff')) {
+    const rows = code.textContent.replace(/\n$/, '').split('\n');
+    if (!rows.every((r) => /^[-+ ]/.test(r) || r === '')) continue;
+    const box = el('div', 'sugg');
+    box.append(el('div', 'sugg-head', 'Suggested change · apply by hand'));
+    for (const r of rows) {
+      const type = r[0] === '+' ? 'add' : r[0] === '-' ? 'del' : 'ctx';
+      const row = el('div', 'sg-' + type);
+      row.append(el('span', 'sg-mark', type === 'add' ? '+' : type === 'del' ? '−' : ' '), el('code', null, r.slice(1) || ' '));
+      box.append(row);
+    }
+    (code.closest('.highlight') || code.parentElement).replaceWith(box);
   }
 }
 
@@ -2388,7 +2407,7 @@ function setSelHighlight(range) {
 }
 
 const SUG_PLACEHOLDER = 'Add a note (optional)…  (Ctrl/Cmd+Enter to post, Esc to dismiss)';
-const srcOf = (sel) => state.lines.slice(sel.anchor.start - 1, sel.anchor.end);
+const srcOf = (sel) => { const r = sel.anchor || sel; return (sel.view?.lines || state.lines).slice(r.start - 1, r.end); };
 function renderSugDiff() {
   const p = state.pending;
   const box = $('#c-sugdiff');
@@ -2467,7 +2486,8 @@ function showComposer(sel, suggest = sel.suggest) {
   if (sel.suggest) {
     $('#c-sugtext').value = sel.sugText ?? srcOf(sel).join('\n');
     $('#c-quote').hidden = true;
-    rEl.textContent = `Suggests an edit to ${sel.anchor.start === sel.anchor.end ? 'line ' + sel.anchor.start : `lines ${sel.anchor.start}–${sel.anchor.end}`} (whole lines; the author can apply it with one click)`;
+    const r = sel.anchor || sel;
+    rEl.textContent = `Suggests an edit to ${r.start === r.end ? 'line ' + r.start : `lines ${r.start}–${r.end}`} ${sel.anchor ? '(whole lines; the author can apply it with one click)' : '(whole lines, outside the diff: posted on the file as a diff for the author to apply by hand)'}`;
     rEl.classList.remove('warn');
     renderSugDiff();
   }
@@ -2554,7 +2574,7 @@ async function submitComposer(mode) {
   if (p?.suggest) { // a suggestion: the replacement lines are the comment, the note is optional
     const next = $('#c-sugtext').value;
     if (next.replace(/\n$/, '') === srcOf(p).join('\n')) return showErr(err, { message: 'No change yet: edit the lines above to suggest something.' });
-    body = suggestionBody(next, body);
+    body = p.anchor ? suggestionBody(next, body) : proposalBody(srcOf(p), next, body);
   } else if (!p || !body) return $('#c-body').focus();
   if (state.preview) { persistComposer(); return showErr(err, { message: 'Sign in with GitHub to comment.', signin: true }); }
   const view = p.view;
@@ -2562,7 +2582,7 @@ async function submitComposer(mode) {
     path: view.file.filename, side: p.side || 'RIGHT', start: p.start, end: p.end, quote: p.quote, anchor: p.anchor, body,
     about: p.aboutShort || '', // diagram element, so the comment says what it is about on GitHub
     includeQuote: p.suggest ? false : p.anchor ? $('#c-qinc').checked : true, // a suggestion is its own quote
-    quoteMd: $('#c-qtext').value.trim(), // markdown actually posted
+    quoteMd: p.suggest && !p.anchor ? '' : $('#c-qtext').value.trim(), // markdown actually posted (a proposed edit shows the lines itself)
     lines: (p.side === 'LEFT' ? view.oldLines || [] : view.lines).slice(p.start - 1, p.end), // the selected source lines, in case GitHub can anchor fewer
     sha: p.side === 'LEFT' ? state.pr.baseSha : state.pr.headSha,
   };

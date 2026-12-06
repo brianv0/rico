@@ -164,6 +164,14 @@ try {
     }
     return false;
   }, [PLAN, w]);
+  const selectAcross = (from, to) => page.evaluate(([sel, a, b]) => {
+    const find = (t) => { const w = document.createTreeWalker(document.querySelector(`${sel} .rico-doc`), NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) { const i = n.data.indexOf(t); if (i >= 0) return [n, i]; } return null; };
+    const x = find(a), y = find(b);
+    if (!x || !y) return false;
+    const r = document.createRange(); r.setStart(x[0], x[1]); r.setEnd(y[0], y[1] + b.length);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    return true;
+  }, [PLAN, from, to]);
   const selText = () => page.evaluate(() => getSelection().toString().replace(/\s+/g, ' ').trim());
 
   await step('selecting text docks a bar at the bottom: where, how many words, grow, comment', async () => {
@@ -182,12 +190,15 @@ try {
       assert.ok(t.height >= 44, `${sel} is ${t.height}px tall`);
     }
     assert.equal(await page.locator('#sb-why').isVisible(), false); // a suggestion is possible here, so nothing to explain
-    // outside the diff the button is off, and with no hover to read why, the sheet says it
-    assert.ok(await selectWords('Far away paragraph'));
+    // where it is not (a selection across two hunks), the button is off, and with no hover to read why, the sheet says it
+    assert.ok(await selectAcross('item two', 'const'));
     await page.waitForFunction(() => document.querySelector('#sb-suggest').disabled);
-    assert.match(await page.innerText('#sb-why'), /^No suggested edit here: this text is outside the diff/);
-    assert.ok(await selectWords('paragraph here'));
+    assert.match(await page.innerText('#sb-why'), /^No suggested edit here: part of the selection is outside the diff or in another hunk/);
+    // outside the diff an edit can still be proposed (as a file comment), so the button is on
+    assert.ok(await selectWords('Far away paragraph'));
     await page.waitForFunction(() => !document.querySelector('#sb-suggest').disabled && document.querySelector('#sb-why').hidden);
+    assert.ok(await selectWords('paragraph here'));
+    await page.waitForFunction(() => !document.querySelector('#sb-suggest').disabled && /^Line \d+ · 2 words/.test(document.querySelector('#sb-info').textContent));
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.locator('#sb-copy').tap();
     await page.waitForFunction(() => document.querySelector('#sb-copy').textContent === 'Copied');

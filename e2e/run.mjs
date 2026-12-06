@@ -1304,8 +1304,6 @@ await step('Suggest edit: an empty replacement deletes the lines; offered only w
   await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((x) => x.querySelector('.sugg') && !x.classList.contains('local')));
   await deleteMine(page.locator('#margin .thread', { has: page.locator('.sugg') }));
   const why = async (a, b) => { await dragRaw(a, b); await page.waitForSelector('#selbar:not([hidden])'); const d = await page.locator('#sb-suggest').isDisabled(); const t = await page.locator('#sb-suggest').getAttribute('title'); await page.mouse.click(5, 5); await page.waitForSelector('#selbar', { state: 'hidden' }); return { d, t }; };
-  const outside = await why('Far away', 'the diff');
-  assert.equal(outside.d, true); assert.match(outside.t, /outside the diff/);
   const hunks = await why('item two', 'const a');
   assert.equal(hunks.d, true); assert.match(hunks.t, /another hunk/);
   await page.locator('#files button[data-path="docs/removed.md"]').click();
@@ -1313,6 +1311,28 @@ await step('Suggest edit: an empty replacement deletes the lines; offered only w
   const removed = await why('This paragraph', 'removed entirely');
   assert.equal(removed.d, true); assert.match(removed.t, /removed text/);
   await gotoPlan();
+});
+await step('Suggest edit outside the diff: a file comment with a diff block, to apply by hand', async () => {
+  await dragRaw('Far away', 'the diff');
+  await page.waitForSelector('#selbar:not([hidden])');
+  assert.equal(await page.locator('#sb-suggest').isEnabled(), true);
+  await page.click('#sb-suggest');
+  await page.waitForSelector('#composer:not([hidden])');
+  assert.equal(await page.locator('#c-sugtext').inputValue(), 'Far away paragraph outside the diff.');
+  assert.match(await page.locator('#c-range').innerText(), /Suggests an edit to line 16 .*outside the diff.*apply by hand/);
+  await page.fill('#c-sugtext', 'A far away paragraph, outside the diff.');
+  assert.equal(await page.locator('#c-sugdiff .sg-del').count(), 1);
+  await page.fill('#c-body', 'Reads better?');
+  const op = await sendAndWait();
+  assert.equal(op.subject_type, 'file');
+  assert.equal(op.body, '**`docs/plan.md` L16**\n\nReads better?\n\n```diff\n-Far away paragraph outside the diff.\n+A far away paragraph, outside the diff.\n```');
+  const card = page.locator('#margin .thread', { hasText: 'Reads better?' });
+  await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((x) => /Reads better/.test(x.innerText) && !x.classList.contains('local')));
+  assert.equal(await card.locator('.sugg-head').innerText(), 'Suggested change · apply by hand');
+  assert.equal(await card.locator('.sugg .sg-del').count(), 1);
+  assert.equal(await card.locator('.sugg .sg-add').count(), 1);
+  assert.match(await card.innerText(), /Outside the diff/);
+  await deleteMine(card);
 });
 await step('an unsent suggestion survives a reload, edited text and all', async () => {
   await dragRaw('First paragraph', 'First paragraph here');

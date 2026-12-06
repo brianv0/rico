@@ -80,8 +80,13 @@ try {
     // a refresh can re-render the card between the click and the box opening, so open it until it stays
     await assert.doesNotReject(async () => {
       for (let i = 0; ; i++) {
-        await card.locator('.tacts button', { hasText: 'Reply' }).click({ force: true });
-        try { await card.locator('.reply textarea').fill('Will do.', { timeout: 3000 }); return; } catch (e) { if (i >= 4) throw e; }
+        await card.locator('.tacts button', { hasText: 'Reply' }).click({ force: true, timeout: 3000 }).catch(() => {});
+        try { await card.locator('.reply textarea').fill('Will do.', { timeout: 3000 }); return; } catch (e) {
+          if (i < 4) continue;
+          // say what the margin held, so a failure here can be explained
+          e.message += ' | threads: ' + await page.evaluate(() => JSON.stringify(window.__rico.state.threads.map((t) => ({ id: t.id, local: !!t.local, n: t.msgs.length, card: !!document.querySelector(`#margin .thread[data-id="${t.id}"]`), reply: !!document.querySelector(`#margin .thread[data-id="${t.id}"] .tacts button`) }))));
+          throw e;
+        }
       }
     });
     await card.locator('.reply button', { hasText: 'Reply' }).click({ force: true });

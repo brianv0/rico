@@ -101,10 +101,13 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   API; a comment without a findable quote highlights the block). Nothing is hidden in comment bodies. Outdated comments render faded, their quote struck through.
 - **Suggest edit.** The pill's second icon opens an editor with the *raw markdown source lines* the selection covers and a live
   red/green preview; it posts a GitHub ` ```suggestion ` comment (the author sees *Apply suggestion*). Suggestions replace whole
-  lines, and are offered only on new-file (right-side) lines inside one hunk: the icon is disabled, with the reason as its tooltip,
-  for removed text, text outside the diff, or a selection that spans hunks. An empty replacement suggests deleting the lines. Existing
-  suggestions render in threads as a diff against the lines they replace. A suggestion is a normal comment: *Comment* posts it now,
-  *Start a review* batches it.
+  lines, and GitHub applies them only on new-file (right-side) lines inside one hunk: the icon is disabled, with the reason as its
+  tooltip (on a phone, as a line in the selection sheet), for removed text or a selection that spans hunks. An empty replacement
+  suggests deleting the lines. Existing suggestions render in threads as a diff against the lines they replace. A suggestion is a
+  normal comment: *Comment* posts it now, *Start a review* batches it.
+  **Outside the diff** the same editor still works, but GitHub has no line to apply a suggestion to (on a file comment it draws a
+  ` ```suggestion ` block as a change to an empty line), so Rico posts a file comment holding a ` ```diff ` block of the lines as
+  they are and as proposed. Rico shows it as *Suggested change · apply by hand*; the author makes the edit themselves.
 - **Long threads and long margins.** A thread with 3+ messages folds to its first and last message (a "N more replies" row with avatars);
   very long messages clamp. Hovering a moment (or keyboard focus) *peeks*: the full card floats over its neighbours without moving them;
   clicking "more replies" / "Show more" (or starting a reply) *pins* it open. Every card is tied to its words by a faint **ribbon** in
