@@ -342,25 +342,56 @@ await step('range spanning two hunks clamps to the best hunk and says so', async
   assert.equal(op.body, '_Selected lines 9–12 of `docs/plan.md`. GitHub can only anchor lines 9–10 here, but this comment is about all of lines 9–12._\n\n> item two\n\n```js\nconst a = 1;\n```\n\nSpans hunks.\n\n<details><summary>Full selection: lines 9–12 of <code>docs/plan.md</code> at abc1234</summary>\n\n````\n- item two\n\n```js\nconst a = 1;\n````\n\n</details>');
   assert.equal(fake.ops.filter((o) => o.op === 'pending.create').length, 1, 'one pending review, reused');
 });
-await step('selection outside the diff is posted as a PR comment with a quote, and sits beside the text it quotes', async () => {
+await step('selection outside the diff of a changed file is a file-level review comment with a quote, and sits beside the text it quotes', async () => {
   await drag('Far away', 'the diff');
-  assert.match(await composerText(), /outside the diff.*comment on the pull request/);
-  assert.equal(await page.locator('#c-review').isDisabled(), true, 'only a single comment is possible here');
+  assert.match(await composerText(), /outside the diff.*comment on this file/);
+  assert.equal(await page.locator('#c-review').isDisabled(), false, 'a file-level thread can wait in the pending review too');
   await page.fill('#c-body', 'Unanchored remark.');
-  const op = await sendAndWait();
-  assert.deepEqual({ op: op.op, body: op.body }, { op: 'pr-comment', body: '**`docs/plan.md` L16**\n\n> Far away paragraph outside the diff\n\nUnanchored remark.' });
-  await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread.pr-level')].some((t) => /Unanchored remark/.test(t.innerText) && !t.classList.contains('local')));
+  const op = await sendAndWait('Control+Shift+Enter'); // a review is pending (the step before): GitHub would refuse a single comment now
+  assert.deepEqual({ op: op.op, subjectType: op.subjectType, line: op.line, body: op.body }, { op: 'pending.add', subjectType: 'FILE', line: undefined, body: '**`docs/plan.md` L16**\n\n> Far away paragraph outside the diff\n\nUnanchored remark.' });
+  const card = () => [...document.querySelectorAll('#margin .thread')].find((t) => /Unanchored remark/.test(t.innerText) && !t.classList.contains('local'));
+  await page.waitForFunction(card);
+  assert.match(await page.evaluate(() => [...document.querySelectorAll('#margin .thread')].find((t) => /Unanchored/.test(t.innerText)).innerText), /Outside the diff/);
   await page.waitForTimeout(400); // cards glide to their place
-  const geo = await page.evaluate(() => { const t = [...document.querySelectorAll('#margin .thread.pr-level')].find((x) => /Unanchored/.test(x.innerText)); const p = [...document.querySelectorAll('#doc p')].find((x) => /Far away/.test(x.textContent)); return { card: t.getBoundingClientRect().top, p: p.getBoundingClientRect().top }; });
+  const geo = await page.evaluate(() => { const t = [...document.querySelectorAll('#margin .thread')].find((x) => /Unanchored/.test(x.innerText)); const p = [...document.querySelectorAll('#doc p')].find((x) => /Far away/.test(x.textContent)); return { card: t.getBoundingClientRect().top, p: p.getBoundingClientRect().top }; });
   assert.ok(geo.card >= geo.p - 3, `never above the paragraph it quotes (${geo.card} vs ${geo.p}); a crowded margin pushes it down`);
-  await page.locator('#margin .thread.pr-level', { hasText: 'Unanchored' }).hover();
+  await page.locator('#margin .thread', { hasText: 'Unanchored' }).hover();
   assert.deepEqual(await page.evaluate(() => [...CSS.highlights.get('rico-hl') || []].map((r) => r.toString())), ['Far away paragraph outside the diff'], 'hovering it highlights the exact words it quotes');
   await page.mouse.move(5, 5);
   assert.equal(await page.locator('#general .thread', { hasText: 'Unanchored' }).count(), 0);
+  await deleteMine(page.locator('#margin .thread', { hasText: 'Unanchored' })); // the later steps count the pending comments
 });
-await step('PR comments with no quote are listed under General, with their own actions', async () => {
+await step('Comment on this file: the header button opens the comment box at the top of the file, with no quote, and posts a file-level thread', async () => {
+  const card = page.locator('.file-card[data-path="docs/plan.md"]');
+  const btn = card.locator('.file-header .fcomment');
+  assert.equal(await btn.getAttribute('title'), 'Comment on this file');
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); // from far down the file: it brings you back to the top
+  await btn.click();
+  await page.waitForSelector('#composer:not([hidden])');
+  assert.equal(await page.locator('#c-range').innerText(), 'Comment on this file, not on any of its lines');
+  assert.equal(await page.locator('#c-quote').isVisible(), false, 'nothing is quoted');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'c-body');
+  const geo = await page.evaluate(() => { const c = document.querySelector('#composer').getBoundingClientRect(); const d = document.querySelector('.file-card[data-path="docs/plan.md"] .rico-doc').getBoundingClientRect(); return { inView: c.top >= 0 && c.bottom <= innerHeight, right: c.left >= d.right - 2, top: c.top - d.top }; });
+  assert.ok(geo.inView && geo.right && geo.top < 120, `in the margin beside the top of the file, on screen: ${JSON.stringify(geo)}`);
+  await page.screenshot({ path: path.join(root, 'e2e', 'file-comment-box.png') });
+  await page.fill('#c-body', 'The whole plan needs an owner.');
+  assert.equal(await page.locator('#c-review').isDisabled(), false);
+  const op = await sendAndWait('Control+Shift+Enter'); // a review is pending: the comment joins it
+  assert.deepEqual({ op: op.op, subjectType: op.subjectType, body: op.body }, { op: 'pending.add', subjectType: 'FILE', body: 'The whole plan needs an owner.' }, 'just what was typed: no header, no quote');
+  await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((t) => /needs an owner/.test(t.innerText) && !t.classList.contains('local')));
+  await page.waitForTimeout(400); // cards glide to their place
+  const t = page.locator('#margin .thread', { hasText: 'needs an owner' });
+  assert.match(await t.innerText(), /On the file/);
+  assert.match(await t.innerText(), /Pending/);
+  assert.equal(await page.evaluate(() => document.querySelector('.file-card[data-path="docs/plan.md"] .rico-doc h1').classList.contains('has-t')), false, 'the heading it sits beside is not marked as commented');
+  await page.screenshot({ path: path.join(root, 'e2e', 'file-comment.png') });
+  await deleteMine(t);
+});
+await step('PR comments with no quote are listed above the files, under "On the pull request", with their own actions', async () => {
   const g = page.locator('#general');
   assert.equal(await g.isVisible(), true);
+  assert.match(await g.locator('h3').innerText(), /^On the pull request · 1 comment$/);
+  assert.equal(await g.locator('.badge.where').count(), 0, 'the heading says where: the cards do not repeat it');
   assert.match(await g.innerText(), /dave[\s\S]*please also update the changelog/);
   assert.equal(await g.locator('.macts .linkish').count(), 0, 'not yours: no edit or delete');
 });
@@ -642,7 +673,15 @@ await step('removed sections: deleted paragraph, list item, table row, old wordi
     '−old();', 'fresh();',
   ]);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#doc .rm')].map((e) => e.tagName)), ['DIV', 'LI', 'TR', 'DIV', 'DIV']);
-  assert.equal(await page.locator('#legend').innerText().then((t) => /removed/.test(t)), true);
+  // no legend above the text: each gutter bar says what it means when the pointer is on it
+  assert.equal(await page.locator('#legend').count(), 0);
+  const tips = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#doc .rico-bars i')].map((b) => [b.className, b.dataset.tip])));
+  assert.match(tips.del, /^Removed in this pull request$/);
+  assert.match(tips.chg, /^Changed in this pull request$/);
+  await page.locator('#doc .rico-bars i.del').first().hover();
+  assert.equal(await page.locator('#tip').innerText(), 'Removed in this pull request');
+  await page.mouse.move(600, 300);
+  await page.waitForFunction(() => document.querySelector('#tip').hidden);
 });
 await step('removed sections: red background, normal text colour, and no phantom table column', async () => {
   const r = await page.evaluate(() => {
@@ -791,7 +830,10 @@ await step('merged view: a selection from the paragraph before into the merged o
   await page.keyboard.press('Escape');
 });
 await step('merged view: the toggle switches back to separate red and green blocks', async () => {
+  await page.click('#settings > summary');
+  assert.equal(await page.innerText('#merge-toggle'), 'Word diff: inline');
   await page.click('#merge-toggle');
+  await page.click('#settings > summary');
   await page.waitForFunction(() => !document.querySelector('#doc .wmerge') && document.querySelector('#doc .wd'));
   assert.equal(await page.getAttribute('#merge-toggle', 'aria-pressed'), 'false');
   await page.evaluate(() => window.__rico.setMergeWords(false));
@@ -1262,8 +1304,6 @@ await step('Suggest edit: an empty replacement deletes the lines; offered only w
   await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((x) => x.querySelector('.sugg') && !x.classList.contains('local')));
   await deleteMine(page.locator('#margin .thread', { has: page.locator('.sugg') }));
   const why = async (a, b) => { await dragRaw(a, b); await page.waitForSelector('#selbar:not([hidden])'); const d = await page.locator('#sb-suggest').isDisabled(); const t = await page.locator('#sb-suggest').getAttribute('title'); await page.mouse.click(5, 5); await page.waitForSelector('#selbar', { state: 'hidden' }); return { d, t }; };
-  const outside = await why('Far away', 'the diff');
-  assert.equal(outside.d, true); assert.match(outside.t, /outside the diff/);
   const hunks = await why('item two', 'const a');
   assert.equal(hunks.d, true); assert.match(hunks.t, /another hunk/);
   await page.locator('#files button[data-path="docs/removed.md"]').click();
@@ -1271,6 +1311,28 @@ await step('Suggest edit: an empty replacement deletes the lines; offered only w
   const removed = await why('This paragraph', 'removed entirely');
   assert.equal(removed.d, true); assert.match(removed.t, /removed text/);
   await gotoPlan();
+});
+await step('Suggest edit outside the diff: a file comment with a diff block, to apply by hand', async () => {
+  await dragRaw('Far away', 'the diff');
+  await page.waitForSelector('#selbar:not([hidden])');
+  assert.equal(await page.locator('#sb-suggest').isEnabled(), true);
+  await page.click('#sb-suggest');
+  await page.waitForSelector('#composer:not([hidden])');
+  assert.equal(await page.locator('#c-sugtext').inputValue(), 'Far away paragraph outside the diff.');
+  assert.match(await page.locator('#c-range').innerText(), /Suggests an edit to line 16 .*outside the diff.*apply by hand/);
+  await page.fill('#c-sugtext', 'A far away paragraph, outside the diff.');
+  assert.equal(await page.locator('#c-sugdiff .sg-del').count(), 1);
+  await page.fill('#c-body', 'Reads better?');
+  const op = await sendAndWait();
+  assert.equal(op.subject_type, 'file');
+  assert.equal(op.body, '**`docs/plan.md` L16**\n\nReads better?\n\n```diff\n-Far away paragraph outside the diff.\n+A far away paragraph, outside the diff.\n```');
+  const card = page.locator('#margin .thread', { hasText: 'Reads better?' });
+  await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((x) => /Reads better/.test(x.innerText) && !x.classList.contains('local')));
+  assert.equal(await card.locator('.sugg-head').innerText(), 'Suggested change · apply by hand');
+  assert.equal(await card.locator('.sugg .sg-del').count(), 1);
+  assert.equal(await card.locator('.sugg .sg-add').count(), 1);
+  assert.match(await card.innerText(), /Outside the diff/);
+  await deleteMine(card);
 });
 await step('an unsent suggestion survives a reload, edited text and all', async () => {
   await dragRaw('First paragraph', 'First paragraph here');

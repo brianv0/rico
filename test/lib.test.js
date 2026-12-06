@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, parseTrailers, buildReceipt, agentSignals
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
 
 test('parsePrRef accepts urls and short forms', () => {
@@ -440,6 +440,12 @@ test('canSuggest: only whole new-file lines inside one hunk, with a reason other
   assert.equal(canSuggest(null).ok, false);
 });
 
+test('proposalBody is a diff block of the lines as they are and as proposed, with a note, and survives backticks', () => {
+  assert.equal(proposalBody(['old line'], 'new line'), '```diff\n-old line\n+new line\n```');
+  assert.equal(proposalBody(['a', 'b', 'c'], 'a\nB\nc\n', 'Note.'), 'Note.\n\n```diff\n a\n-b\n+B\n c\n```');
+  assert.equal(proposalBody(['gone'], ''), '```diff\n-gone\n```');
+  assert.equal(proposalBody(['```js'], '```ts'), '````diff\n-```js\n+```ts\n````');
+});
 test('suggestionBody wraps the replacement in a suggestion block, keeps a note, deletes with an empty block, and survives backticks', () => {
   assert.equal(suggestionBody('new line'), '```suggestion\nnew line\n```');
   assert.equal(suggestionBody('a\nb\n', ' Please reword '), 'Please reword\n\n```suggestion\na\nb\n```');

@@ -56,6 +56,8 @@ try {
     await page.mouse.move(box.x1, box.y1); await page.mouse.down(); await page.mouse.move(box.x2, box.y2, { steps: 8 }); await page.mouse.up();
     await page.waitForSelector('#selbar:not([hidden])');
     assert.equal(await page.isDisabled('#sb-suggest'), true); // suggestions are a PR feature
+    assert.equal(await page.isDisabled('.file-card[data-path="docs/plan.md"] .fcomment'), true); // and so are file comments
+    assert.match(await page.getAttribute('.file-card[data-path="docs/plan.md"] .fcomment', 'title'), /commit has no file comments/);
     await page.click('#sb-comment');
     await page.waitForSelector('#composer:not([hidden])');
     assert.equal(await page.isHidden('#c-review'), true);
@@ -75,8 +77,18 @@ try {
   await step('reply in a thread posts another comment on the same line', async () => {
     await new Promise((r) => setTimeout(r, 800)); // let the refresh after the last post re-render the margin
     const card = page.locator('#margin .thread[data-id="701"]');
-    await card.locator('.tacts button', { hasText: 'Reply' }).click({ force: true });
-    await card.locator('.reply textarea').fill('Will do.');
+    // a refresh can re-render the card between the click and the box opening, so open it until it stays
+    await assert.doesNotReject(async () => {
+      for (let i = 0; ; i++) {
+        await card.locator('.tacts button', { hasText: 'Reply' }).click({ force: true, timeout: 3000 }).catch(() => {});
+        try { await card.locator('.reply textarea').fill('Will do.', { timeout: 3000 }); return; } catch (e) {
+          if (i < 4) continue;
+          // say what the margin held, so a failure here can be explained
+          e.message += ' | threads: ' + await page.evaluate(() => JSON.stringify(window.__rico.state.threads.map((t) => ({ id: t.id, local: !!t.local, n: t.msgs.length, card: !!document.querySelector(`#margin .thread[data-id="${t.id}"]`), reply: !!document.querySelector(`#margin .thread[data-id="${t.id}"] .tacts button`) }))));
+          throw e;
+        }
+      }
+    });
     await card.locator('.reply button', { hasText: 'Reply' }).click({ force: true });
     await page.waitForFunction(() => window.__rico.state.threads.find((t) => t.id === 701)?.msgs.some((m) => m.body === 'Will do.'), null, { timeout: 5000 });
     const op = fake.ops.filter((o) => o.op === 'commit-comment').at(-1);

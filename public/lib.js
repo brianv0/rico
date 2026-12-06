@@ -370,6 +370,19 @@ export function canSuggest(sel) {
   return { ok: true, reason: '' };
 }
 
+/**
+ * The comment body for an edit proposed where GitHub takes no suggestion (text outside the diff): an optional note, then
+ * a ```diff block of the lines as they are and as proposed. A ```suggestion block cannot be used there: on a file comment
+ * GitHub draws it as a change to an empty line. The author applies this one by hand.
+ */
+export function proposalBody(oldLines, newText, note = '') {
+  const text = String(newText).replace(/\r/g, '').replace(/\n$/, '');
+  const rows = lineDiff(oldLines, text === '' ? [] : text.split('\n')).map((r) => (r.type === 'add' ? '+' : r.type === 'del' ? '-' : ' ') + r.text);
+  let f = '```';
+  while (rows.some((r) => r.includes(f))) f += '`';
+  return [String(note).trim(), `${f}diff\n${rows.join('\n')}\n${f}`].filter(Boolean).join('\n\n');
+}
+
 /** The comment body for a suggestion: an optional note, then a ```suggestion block holding the replacement lines. */
 export function suggestionBody(newText, note = '') {
   const text = String(newText).replace(/\r/g, '').replace(/\n$/, '');
