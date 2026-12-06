@@ -77,8 +77,13 @@ try {
   await step('reply in a thread posts another comment on the same line', async () => {
     await new Promise((r) => setTimeout(r, 800)); // let the refresh after the last post re-render the margin
     const card = page.locator('#margin .thread[data-id="701"]');
-    await card.locator('.tacts button', { hasText: 'Reply' }).click({ force: true });
-    await card.locator('.reply textarea').fill('Will do.');
+    // a refresh can re-render the card between the click and the box opening, so open it until it stays
+    await assert.doesNotReject(async () => {
+      for (let i = 0; ; i++) {
+        await card.locator('.tacts button', { hasText: 'Reply' }).click({ force: true });
+        try { await card.locator('.reply textarea').fill('Will do.', { timeout: 3000 }); return; } catch (e) { if (i >= 4) throw e; }
+      }
+    });
     await card.locator('.reply button', { hasText: 'Reply' }).click({ force: true });
     await page.waitForFunction(() => window.__rico.state.threads.find((t) => t.id === 701)?.msgs.some((m) => m.body === 'Will do.'), null, { timeout: 5000 });
     const op = fake.ops.filter((o) => o.op === 'commit-comment').at(-1);
