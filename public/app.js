@@ -2262,6 +2262,8 @@ function showSelbar(sel, pt) {
   const sg = $('#sb-suggest');
   sg.disabled = !cs.ok;
   sg.title = cs.ok ? 'Suggest an edit' : `Can’t suggest here: ${cs.reason}`;
+  const why = $('#sb-why'); // a phone has no hover to read that reason from, so the sheet says it
+  why.hidden = cs.ok; why.textContent = cs.ok ? '' : `No suggested edit here: ${cs.reason[0].toLowerCase()}${cs.reason.slice(1)}`;
   selbar.hidden = false;
   const w = selbar.offsetWidth;
   selbar.style.top = (pt.y - wrap.top + 12) + 'px';

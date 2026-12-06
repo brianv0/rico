@@ -34,9 +34,9 @@ try {
     const bar = page.locator(`${PLAN} .rico-bars i.chg`).first();
     assert.equal(await bar.evaluate((b) => b.offsetWidth), 5);
     await bar.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500); // scrolling dismisses the tooltip, so let the page come to rest
     await bar.tap();
-    await page.waitForTimeout(300);
-    assert.equal(await page.locator('#tip').isVisible(), true);
+    await page.locator('#tip').waitFor({ state: 'visible', timeout: 3000 });
     assert.equal(await page.locator('#tip').innerText(), 'Changed in this pull request');
     await page.locator(`${PLAN} [data-l]`).first().tap();
     await page.waitForFunction(() => document.querySelector('#tip').hidden);
@@ -181,6 +181,13 @@ try {
       const t = await page.locator(`#selbar ${sel}`).boundingBox();
       assert.ok(t.height >= 44, `${sel} is ${t.height}px tall`);
     }
+    assert.equal(await page.locator('#sb-why').isVisible(), false); // a suggestion is possible here, so nothing to explain
+    // outside the diff the button is off, and with no hover to read why, the sheet says it
+    assert.ok(await selectWords('Far away paragraph'));
+    await page.waitForFunction(() => document.querySelector('#sb-suggest').disabled);
+    assert.match(await page.innerText('#sb-why'), /^No suggested edit here: this text is outside the diff/);
+    assert.ok(await selectWords('paragraph here'));
+    await page.waitForFunction(() => !document.querySelector('#sb-suggest').disabled && document.querySelector('#sb-why').hidden);
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.locator('#sb-copy').tap();
     await page.waitForFunction(() => document.querySelector('#sb-copy').textContent === 'Copied');

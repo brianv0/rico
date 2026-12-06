@@ -248,6 +248,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 /* the two icons that appear beside a selection, in the margin like Google Docs */
 #selbar { position: absolute; z-index: 49; display: flex; gap: 2px; padding: 4px 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow); }
 #selbar[hidden] { display: none; }
+#sb-why { display: none; }
 #selbar button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--fg); background: none; border: 0; border-radius: 50%; cursor: pointer; }
 #selbar button:hover, #selbar button:focus-visible { background: var(--bg-hover); color: var(--accent); outline: 0; }
 #selbar svg { width: 22px; height: 22px; }
@@ -779,6 +780,7 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   #selbar .sb-actions button { flex: 2; display: flex; align-items: center; justify-content: center; gap: 8px; width: auto; height: 48px; padding: 0 12px; font-size: 15px; font-weight: 500; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
   #selbar #sb-comment { flex: 3; font-weight: 600; color: #fff; background: var(--success-emph); border-color: rgba(31, 35, 40, .15); }
   #selbar button:disabled { opacity: .5; }
+  #sb-why:not([hidden]) { display: block; font-size: 12px; line-height: 1.4; color: var(--fg-muted); }
   #selbar svg { width: 18px; height: 18px; }
   .sb-lbl { display: inline; }
 }
