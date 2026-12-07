@@ -51,6 +51,10 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   PR's head commit, relative images served from it.
 - **Removed sections, like GitHub's rich diff.** Deleted paragraphs, list items, table rows and code blocks are drawn in
   red, in place, from the PR's *merge-base* version (what GitHub actually diffs against), above their green replacements.
+  Where they go follows the rendered page, not the line diff's order: a removed block sits by the block that replaced it
+  (the same block edited, the one added in its place, or a reworded paragraph further down), and when a section is rewritten
+  around lines that survive (prose replaced by `<details>` around the same code blocks) the rest is shown together, what went
+  and then what came. A block whose lines are unchanged but which now sits in another container counts as removed and added.
   Comments work across the diff:
   - select inside removed text: a **left-side** comment on the *old* file's lines;
   - select kept or added text: a normal new-side comment;

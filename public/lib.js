@@ -932,6 +932,99 @@ export function patchDeletions(rows) {
   return out;
 }
 
+/**
+ * Which old blocks to show as removed, and where, so a rendered diff reads like GitHub's rich diff and not like the line diff
+ * behind it. A line diff keeps any line both versions share, so when a section is rewritten around a few surviving lines
+ * (prose replaced by <details> wrapped around the same code blocks) the removals come out scattered between the new blocks.
+ * Blocks are {s, e, tag, chain}: first and last source line, the element, and the containers it sits in ("DETAILS", "UL>LI>UL").
+ *   - a new block whose lines are all unchanged, but which now sits in other containers than its old self, has moved:
+ *     its old self is shown as removed and it counts as changed;
+ *   - a removed block with a new block that took its place is shown right before that block (`pair`). That is the block
+ *     it shares unchanged lines with (one block, edited), else the added block of the same kind that directly replaces it
+ *     in the diff, else the one `similar` names ([[old index, new index]], by what they say);
+ *   - the other removed blocks are grouped: those between two fixed points (an unchanged block that has not moved, or a
+ *     pair) are shown together before the first new block after the earlier point: what went, then what came.
+ *   -> {moved: [new index], groups: [{old: [old index], before: new index | -1, prev: new index | -1, afterNew, pair?: new index}]}
+ */
+export function removalPlan(rows, oldBlocks, newBlocks, similar = []) {
+  const del = new Map(); // removed old line -> the new line it follows
+  const added = new Set();
+  const n2o = new Map();
+  const o2n = new Map();
+  const replacedBy = new Map(); // removed old line -> the added lines that directly follow its run of removals
+  let lastNew = 0;
+  let run = null; // the removals being read, and the additions right after them
+  for (const r of rows) {
+    if (r.type === 'meta') continue;
+    if (r.type === 'del') {
+      if (!run || run.adds.length) run = { adds: [] };
+      del.set(r.old, lastNew); replacedBy.set(r.old, run.adds);
+      continue;
+    }
+    if (r.type === 'hunk') { lastNew = Math.max(0, (r.newStart || 1) - 1); run = null; continue; }
+    if (r.type === 'add') { added.add(r.new); if (run) run.adds.push(r.new); } else { n2o.set(r.new, r.old); o2n.set(r.old, r.new); run = null; }
+    lastNew = r.new;
+  }
+  const oldAt = new Map(oldBlocks.map((b, i) => [b.s, i]));
+  const blockOf = (n) => newBlocks.findIndex((b) => b.s <= n && n <= b.e);
+  const moved = [];
+  const movedOld = new Map(); // old index -> the new line it follows
+  const fixed = newBlocks.map((b, i) => {
+    for (let n = b.s; n <= b.e; n++) if (added.has(n)) return false;
+    const j = n2o.has(b.s) && n2o.has(b.e) ? oldAt.get(n2o.get(b.s)) : undefined;
+    const o = j === undefined ? null : oldBlocks[j];
+    if (!o || o.e !== n2o.get(b.e) || o.e - o.s !== b.e - b.s || o.chain === b.chain) return true; // no old self to compare with: it stays
+    for (let n = o.s; n <= o.e; n++) if (del.has(n)) return true;
+    moved.push(i);
+    movedOld.set(j, b.s - 1);
+    return false;
+  });
+  const like = new Map(similar);
+  const taken = new Set();
+  const groups = [];
+  let lastPair = -1;
+  oldBlocks.forEach((b, j) => {
+    let afterNew = movedOld.get(j);
+    const wasMoved = afterNew !== undefined;
+    let firstDel;
+    if (!wasMoved) for (let n = b.s; n <= b.e && afterNew === undefined; n++) if (del.has(n)) { afterNew = del.get(n); firstDel = n; }
+    if (afterNew === undefined) return;
+    let pair = -1;
+    if (!wasMoved) {
+      for (let n = b.s; n <= b.e && pair < 0; n++) if (o2n.has(n)) { const i = blockOf(o2n.get(n)); if (i >= 0 && !fixed[i]) pair = i; } // one block, edited
+      if (pair < 0) { // replaced in place: the k-th block removed in this run by the k-th block added right after it, if they are alike
+        const adds = replacedBy.get(firstDel);
+        const starts = [...new Set(adds.map(blockOf).filter((i) => i >= 0 && adds.includes(newBlocks[i].s)))];
+        let k = 0;
+        for (let m = j - 1; m >= 0 && replacedBy.get(oldBlocks[m].s) === adds && del.has(oldBlocks[m].s); m--) k++;
+        const i = starts[k];
+        if (i !== undefined && newBlocks[i].tag === b.tag && newBlocks[i].chain === b.chain) pair = i;
+      }
+      if (pair < 0 && like.has(j) && newBlocks[like.get(j)]?.tag === b.tag && !fixed[like.get(j)]) { // alike, and no unchanged block between the two
+        const i = like.get(j);
+        let lo = Math.min(i, newBlocks.findIndex((x) => x.e > afterNew));
+        if (lo < 0) lo = i;
+        let clear = true;
+        for (let m = lo; m <= Math.max(i, lo) && clear; m++) clear = !fixed[m];
+        if (clear) pair = i;
+      }
+      if (taken.has(pair)) pair = -1;
+    }
+    if (pair >= 0) {
+      taken.add(pair);
+      lastPair = Math.max(lastPair, pair);
+      groups.push({ old: [j], before: pair, prev: pair - 1, afterNew, pair });
+      return;
+    }
+    let at = lastPair; // the fixed point it follows: the last unchanged block before it, or the last pair
+    for (let i = 0; i < newBlocks.length && newBlocks[i].e <= afterNew; i++) if (fixed[i] && i > at) at = i;
+    const g = groups[groups.length - 1];
+    if (g && g.pair === undefined && g.prev === at) g.old.push(j);
+    else groups.push({ old: [j], before: at + 1 < newBlocks.length ? at + 1 : -1, prev: at, afterNew });
+  });
+  return { moved, groups };
+}
+
 /** Old line number -> new line number for the unchanged (context) lines of a patch. */
 export function oldToNewMap(rows) {
   const m = new Map();

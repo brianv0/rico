@@ -5,7 +5,7 @@ import {
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups } from './lib.js';
+import { patchHunkRanges, patchDeletions, removalPlan, oldToNewMap, wordDiff, diffGroups } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -961,25 +961,25 @@ const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) =
 // Put the blocks that were removed back where they were, in red, like GitHub's rich diff.
 function renderRemoved(v) {
   if (!v.oldText) return;
-  const runs = patchDeletions(v.rows);
-  if (!runs.length) return;
+  if (!patchDeletions(v.rows).length) return;
   const old = el('div');
   old.innerHTML = safeHtml(md.render(v.oldText));
   const oldLeaves = leafBlocks(old).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(v.oldLines, a, z) }; });
   const newLeaves = leafBlocks(v.doc).map((e) => ({ e, b: blockLines(e) }));
-  const used = new Set();
-  for (const run of runs) {
-    const mine = oldLeaves.filter((l) => !used.has(l.e) && overlaps(l.b, run.oldStart, run.oldEnd));
-    mine.forEach((l) => used.add(l.e));
-    const ti = newLeaves.findIndex((l) => l.b.e >= run.afterNew + 1); // the first block that comes after the removal
-    const target = ti >= 0 ? newLeaves[ti] : null;
-    const prev = ti > 0 ? newLeaves[ti - 1] : ti < 0 ? newLeaves[newLeaves.length - 1] || null : null;
-    const clones = mine.map((l) => placeRemoved(v, old, l.e, target, prev, run.afterNew));
-    // word-level marks: pair the removed blocks with the changed new blocks that follow, by position within the run
-    if (ti >= 0) {
-      const added = []; // the changed blocks that follow the removal directly: a removal and an addition elsewhere are not one edit
-      for (const l of newLeaves.slice(ti)) { let ch = false; for (let n = l.b.s; n <= l.b.e && !ch; n++) ch = v.diff.added.has(n); if (!ch) break; added.push(l); }
-      clones.forEach((c, i) => { if (c && added[i] && !(mergeWordsOn && mergeWords(c, added[i].e))) markWords(c, added[i].e); });
+  // which blocks went and where they are shown follows GitHub's rich diff, not the line diff's order (see removalPlan)
+  const chain = (e, root) => { const c = []; for (let a = e.parentElement; a && a !== root; a = a.parentElement) c.unshift(a.tagName); return c.join('>'); };
+  const desc = (l, root) => ({ ...l.b, tag: l.e.tagName, chain: chain(l.e, root) });
+  const similar = pairBlocks(oldLeaves.map((l) => l.e.textContent), newLeaves.map((l) => l.e.textContent), 0.5).map(([i, j]) => [i, j]);
+  const plan = removalPlan(v.rows, oldLeaves.map((l) => desc(l, old)), newLeaves.map((l) => desc(l, v.doc)), similar);
+  for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1'; // unchanged lines in a new place: they count as changed
+  for (const g of plan.groups) {
+    const target = g.before >= 0 ? newLeaves[g.before] : null;
+    const prev = g.prev >= 0 ? { e: newLeaves[g.prev].e, b: { e: g.afterNew } } : null; // (an item or a row goes back after the one it followed)
+    for (const j of g.old) {
+      const c = placeRemoved(v, old, oldLeaves[j].e, target, prev, g.afterNew);
+      if (prev && c && c.previousSibling === prev.e) prev.e = c; // the next one follows it, so they keep their order
+      // word-level marks, between a removed block and the one that took its place
+      if (c && g.pair !== undefined && !(mergeWordsOn && mergeWords(c, target.e))) markWords(c, target.e);
     }
   }
 }
@@ -1102,7 +1102,7 @@ function paintBlocks() {
       if (state.leftThreads.some((t) => t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
       continue;
     }
-    let changed = false;
+    let changed = !!el.dataset.mv; // unchanged lines that now sit elsewhere (inside a new <details>, say)
     for (let l = b.s; l <= b.e && !changed; l++) changed = state.diff.added.has(l);
     if (changed && !wholeFileAdded) el.classList.add('chg');
     else if (state.diff.hunks.some((h) => overlaps(b, h.start, h.end))) el.classList.add('ctx');
