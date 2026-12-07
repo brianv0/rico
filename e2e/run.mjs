@@ -961,6 +961,48 @@ await step('change bars: one gutter column for every block (nested lists, quotes
   await p5.screenshot({ path: path.join(root, 'e2e', 'bars.png'), clip: { x: 280, y: 150, width: 900, height: 800 } });
   await p5.close();
 });
+await step('change bars: a closed <details> has one bar beside its summary for the change folded away in it; opened, the bar takes in what now shows', async () => {
+  fake.state.folded = true; // docs/folded.md is in the pull request for this step only: two <details> added under a heading that stays
+  const p7 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  try {
+    await p7.goto(`http://localhost:${PORT}/#pr=acme%2Fdocs%237&f=docs%2Ffolded.md`);
+    await p7.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/folded.md' && document.querySelector('#doc .rico-bars i.chg'), null, { timeout: 15000 });
+    const look = () => p7.evaluate(() => {
+      const doc = document.getElementById('doc').getBoundingClientRect();
+      const box = (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left - doc.left), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
+      const ds = [...document.querySelectorAll('#doc details')];
+      const chg = [...document.querySelectorAll('#doc .rico-bars i.chg')];
+      return {
+        chg: chg.map(box), tips: chg.map((b) => b.dataset.tip),
+        marks: ds.map((d) => getComputedStyle(d.querySelector('summary')).boxShadow !== 'none'),
+        folds: ds.map(box), code: ds.map((d) => box(d.querySelector('code'))), about: box([...document.querySelectorAll('#doc h2')][1]),
+      };
+    });
+    // the bars are laid out again a frame after a toggle: wait until the bar ends where the last block now is
+    const settled = () => p7.waitForFunction(() => { const b = document.querySelector('#doc .rico-bars i.chg'); const d = [...document.querySelectorAll('#doc details')].pop(); return b && Math.abs(b.getBoundingClientRect().bottom - (d.getBoundingClientRect().bottom - 2)) <= 1; }, null, { timeout: 4000 }).catch(() => {});
+    // The hidden code still has a size where the browser hides it with content-visibility: a bar measured from it starts at the
+    // second summary and runs on over the next heading. The bar belongs beside the summaries, in the gutter like every other.
+    const shut = await look();
+    const says = JSON.stringify(shut);
+    assert.equal(shut.chg.length, 1, 'both closed blocks hold a change and sit together: one bar: ' + says);
+    assert.equal(shut.chg[0].x, -16, 'in the gutter column: ' + says);
+    assert.ok(Math.abs(shut.chg[0].top - (shut.folds[0].top + 2)) <= 1 && Math.abs(shut.chg[0].bottom - (shut.folds[1].bottom - 2)) <= 1, 'from the first summary to the last, and no further: ' + says);
+    assert.ok(shut.chg[0].bottom < shut.about.top, 'clear of the heading that follows: ' + says);
+    assert.match(shut.tips[0], /^Changed in this pull request, inside a closed section$/);
+    assert.deepEqual(shut.marks, [false, false], 'no second mark on the summary itself');
+    await p7.locator('#doc details > summary').first().click();
+    await settled();
+    const open = await look();
+    assert.equal(open.chg.length, 1, 'still one change: ' + JSON.stringify(open));
+    assert.ok(open.code[0].bottom < open.folds[0].bottom && open.folds[0].bottom - open.folds[0].top > 60, 'the first block is open: ' + JSON.stringify(open));
+    assert.ok(Math.abs(open.chg[0].top - (open.folds[0].top + 2)) <= 1 && Math.abs(open.chg[0].bottom - (open.folds[1].bottom - 2)) <= 1, 'from the open block\'s summary, past its code, to the summary of the one still closed: ' + JSON.stringify(open));
+    assert.match(open.tips[0], /^Changed in this pull request$/, 'part of it is showing now');
+    await p7.locator('#doc details > summary').first().click();
+    await settled();
+    const again = await look();
+    assert.ok(again.chg.length === 1 && Math.abs(again.chg[0].top - (again.folds[0].top + 2)) <= 1 && Math.abs(again.chg[0].bottom - (again.folds[1].bottom - 2)) <= 1, 'closed again: as before: ' + JSON.stringify(again));
+  } finally { fake.state.folded = false; await p7.close(); }
+});
 await step('removed text: red tint, text in the same column as kept text, and its red bar in the same gutter', async () => {
   const p6 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   await p6.goto(`http://localhost:${PORT}/#pr=acme%2Fdocs%237&f=docs%2Fplan.md`);

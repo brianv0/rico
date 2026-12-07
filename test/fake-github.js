@@ -23,6 +23,12 @@ export const REMOVED_NEW = fx('removed.new.md');
 export const REMOVED_OLD = fx('removed.old.md');
 export const REMOVED_PATCH = fx('removed.patch');
 export const PLAN_OLD = fx('plan.old.md');
+// Changes that sit inside closed <details>: two folded blocks added under a heading that stays.
+const fold = (name) => ['<details>', `<summary>With ${name}</summary>`, '', '```', `${name} install ndarray`, '```', '', '</details>', ''];
+const FOLDED_ADDED = [...fold('conda'), ...fold('mamba')];
+export const FOLDED_OLD = ['# Install', '', 'Intro paragraph that stays.', '', '## How to use', '', '## About', '', 'Closing paragraph that stays.', ''].join('\n');
+export const FOLDED = ['# Install', '', 'Intro paragraph that stays.', '', '## How to use', '', ...FOLDED_ADDED, '## About', '', 'Closing paragraph that stays.', ''].join('\n');
+export const FOLDED_PATCH = [`@@ -4,6 +4,${6 + FOLDED_ADDED.length} @@`, ' ', ' ## How to use', ' ', ...FOLDED_ADDED.map((l) => '+' + l), ' ## About', ' ', ' Closing paragraph that stays.'].join('\n');
 export const FILE = [
   '# Plan', '', 'First paragraph here.', '', 'Second paragraph is hard wrapped', 'across two lines for testing.', '',
   '- item one', '- item two', '', '```js', 'const a = 1;', 'const b = 2;', '```', '', 'Far away paragraph outside the diff.', '',
@@ -488,6 +494,7 @@ export async function startFake() {
           { filename: 'docs/diagrams.md', status: 'added', additions: DIAGRAM_LINES.length, deletions: 0, patch: DIAGRAM_PATCH },
           { filename: 'docs/github.md', status: 'added', additions: GH_LINES.length, deletions: 0, patch: GH_PATCH },
           { filename: 'docs/removed.md', status: 'modified', additions: 4, deletions: 6, patch: REMOVED_PATCH },
+          ...(state.folded ? [{ filename: 'docs/folded.md', status: 'modified', additions: FOLDED_ADDED.length, deletions: 0, patch: FOLDED_PATCH }] : []), // only for the test that asks: the others count this list
           { filename: 'src/x.js', status: 'modified', additions: 1, deletions: 0 },
           { filename: 'docs/old.md', status: 'removed', additions: 0, deletions: 9 },
         ]);
@@ -500,7 +507,8 @@ export async function startFake() {
         return setTimeout(() => { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end(REMOVED_OLD); }, 700);
       }
       if (u.searchParams.get('ref') === MERGE_BASE && u.pathname === '/repos/acme/docs/contents/docs/plan.md') return text(PLAN_OLD);
-      const files = { 'removed.md': REMOVED_NEW, 'github.md': GITHUBMD, 'diagrams.md': DIAGRAMS, 'complex.md': COMPLEX, 'plan.md': FILE };
+      if (u.searchParams.get('ref') === MERGE_BASE && u.pathname === '/repos/acme/docs/contents/docs/folded.md') return text(FOLDED_OLD);
+      const files = { 'removed.md': REMOVED_NEW, 'folded.md': FOLDED, 'github.md': GITHUBMD, 'diagrams.md': DIAGRAMS, 'complex.md': COMPLEX, 'plan.md': FILE };
       const fm = /^\/repos\/acme\/docs\/contents\/docs\/([\w.]+)$/.exec(u.pathname);
       if (fm && files[fm[1]] !== undefined && u.searchParams.get('ref') === SHA) return text(files[fm[1]]);
       if (u.pathname === '/repos/acme/docs/pulls/7/reviews' && req.method === 'POST') {

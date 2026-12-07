@@ -558,7 +558,6 @@ a.menu-item { text-decoration: none; }
 body.hidden-on .markdown-body .hidden-block { display: block; }
 .markdown-body .hidden-block::before { display: none; } /* the dashed bar is the marker: no change-bar dot on a block with no height */
 #ticks .tick.hid { background: var(--attention); opacity: 1; }
-.markdown-body details.has-change > summary { box-shadow: -3px 0 0 var(--chg); }
 .agent-signals { font-size: 12px; color: var(--fg-muted); margin-top: 4px; }
 .agent-signals a { color: var(--accent); }
 #receipt-box { margin: 8px 0; }

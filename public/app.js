@@ -795,6 +795,8 @@ function withView(v, fn) {
   use(v);
   try { return fn(); } finally { if (prev) use(prev); }
 }
+// Is this element drawn? A size does not say: see foldOf.
+const isShown = (e) => (e.checkVisibility ? e.checkVisibility() : true);
 const viewOfNode = (n) => {
   const e = n && (n.nodeType === 1 ? n : n.parentElement);
   const c = e && e.closest && e.closest('.file-card');
@@ -870,7 +872,7 @@ function readingAnchor(v) {
     let part = null;
     for (const e of els) {
       const r = e.getBoundingClientRect();
-      if (!r.height || r.bottom <= top + 1) continue;
+      if (!r.height || r.bottom <= top + 1 || !isShown(e)) continue;
       if (r.top >= innerHeight) break;
       if (r.top >= top - 1 && !weak(e)) return of(e, r);
       part = part || of(e, r);
@@ -1303,8 +1305,14 @@ function renderDoc(text) {
   renderDiagrams(cur); // async; diagrams fill in when their renderer is ready
 }
 
+/** What the diff makes of lines b.s..b.e of the new file: 'chg' (changed in it), 'ctx' (unchanged, inside it) or 'out'. A new file is all context. */
+function diffKind(b, moved = false) {
+  let changed = moved;
+  for (let l = b.s; l <= b.e && !changed; l++) changed = state.diff.added.has(l);
+  return changed && state.file.status !== 'added' ? 'chg' : state.diff.hunks.some((h) => overlaps(b, h.start, h.end)) ? 'ctx' : 'out';
+}
+
 function paintBlocks() {
-  const wholeFileAdded = state.file.status === 'added';
   for (const el of doc.querySelectorAll('[data-l]')) {
     el.classList.remove('chg', 'ctx', 'out', 'gone', 'has-c', 'has-t', 'hl', 'pending');
     if (el.querySelector('[data-l]')) continue; // only leaf blocks get markers
@@ -1314,16 +1322,11 @@ function paintBlocks() {
       if (state.leftThreads.some((t) => t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
       continue;
     }
-    let changed = !!el.dataset.mv; // unchanged lines that now sit elsewhere (inside a new <details>, say)
-    for (let l = b.s; l <= b.e && !changed; l++) changed = state.diff.added.has(l);
-    if (changed && !wholeFileAdded) el.classList.add('chg');
-    else if (state.diff.hunks.some((h) => overlaps(b, h.start, h.end))) el.classList.add('ctx');
-    else el.classList.add('out');
+    el.classList.add(diffKind(b, !!el.dataset.mv)); // moved: unchanged lines that now sit elsewhere (inside a new <details>, say)
     // a file-level thread has no lines (GitHub says line 1): it marks no block; its quote, if any, is highlighted by itself
     if (state.threads.some((t) => t.pending && !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-c');
     if (state.threads.some((t) => !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
   }
-  for (const d of doc.querySelectorAll('details')) d.classList.toggle('has-change', !d.open && !!d.querySelector('.chg')); // a change inside a closed <details> marks its summary
   renderMargin();
 }
 
@@ -1864,8 +1867,9 @@ function layoutBars(root) {
   const base = root.getBoundingClientRect().top;
   // two columns: the PR's own diff at the document's edge, and, beside the text, what changed since the baseline (amber; dashed
   // red where text was removed), so "changed in this PR" and "changed since I looked" can be told apart down the whole page
-  const kindOf = (e) => (e.classList.contains('since-gone') ? undefined : e.classList.contains('rm') ? 'del' : e.classList.contains('chg') ? 'chg' : e.classList.contains('ctx') ? 'ctx' : e.classList.contains('out') ? 'out' : null);
-  const sinceKind = (e) => (e.classList.contains('since-gone') ? 'sgone' : e.classList.contains('since') ? 'since' : null);
+  // a <summary> is the line of its <details> that always shows: it goes by the lines the <details> tag itself is written on
+  const kindOf = (e) => (e.tagName === 'SUMMARY' ? diffKind(blockLines(e.parentElement)) : e.classList.contains('since-gone') ? undefined : e.classList.contains('rm') ? 'del' : e.classList.contains('chg') ? 'chg' : e.classList.contains('ctx') ? 'ctx' : e.classList.contains('out') ? 'out' : null);
+  const sinceKind = (e) => (e.tagName === 'SUMMARY' ? undefined : e.classList.contains('since-gone') ? 'sgone' : e.classList.contains('since') ? 'since' : null);
   const what = state.since ? ({ review: 'your review', visit: 'your last visit' }[state.since.kind] || state.since.sha.slice(0, 7)) : '';
   const bars = [
     ...barRuns(root, kindOf),
@@ -1875,20 +1879,22 @@ function layoutBars(root) {
     bar.className = x.kind;
     bar.style.top = (x.top - base + 2) + 'px';
     bar.style.height = Math.max(4, x.bottom - x.top - 4) + 'px';
-    bar.dataset.tip = x.kind === 'since' ? `Changed since ${what}` : x.kind === 'sgone' ? `Text removed since ${what}` : BAR_TIPS[x.kind]();
+    bar.dataset.tip = (x.kind === 'since' ? `Changed since ${what}` : x.kind === 'sgone' ? `Text removed since ${what}` : BAR_TIPS[x.kind]()) + (x.fold && !OUTLINE.has(x.kind) ? ', inside a closed section' : '');
     return bar;
   });
   layer.replaceChildren(...bars);
 }
 
 /** Group the document's blocks into bars, in reading order, so a bar is one change to one section:
- * - a block of another kind in between ends the bar (even where it draws nothing, like a closed <details>), however close;
+ * - a block of another kind in between ends the bar (even where it draws nothing), however close;
+ * - a closed <details> is one block, beside its summary, for everything folded away in it: the bar says a change is in there;
  * - a heading ends the bar unless it is a subsection of the heading a change opened with: an added "## A" takes in its text,
  *   diagrams and "### A.1", and stops at the next "##"; a bar opened by plain text stops at any heading;
  * - unchanged and context bars have no extent to show, so they follow the page's outline: every heading starts one (a new file is
  *   all context, so it reads as its sections, not one long bar).
  * Spacing does not matter: a diagram or a paragraph break inside one changed section does not split its bar.
- * `kindOf(e)` names a block's bar, null for a block that has none (it ends the run), or undefined for one this column ignores. -> [{kind, top, bottom}] (viewport px) */
+ * `kindOf(e)` names a block's bar, null for a block that has none (it ends the run), or undefined for one this column ignores.
+ * -> [{kind, top, bottom, fold}] (viewport px; fold: all of it is closed <details>) */
 const OUTLINE = new Set(['out', 'ctx']);
 // what each gutter bar means, shown when the pointer is on it (this replaced a legend above the document)
 const BAR_TIPS = {
@@ -1898,25 +1904,46 @@ const BAR_TIPS = {
   out: () => `Unchanged and outside the diff: GitHub takes no line comments here, so a comment is posted on the ${isCommit() ? 'commit' : 'file'} and quotes the text`,
 };
 function barRuns(root, kindOf) {
-  const runs = [];
-  let open = null; // the run the next block may join
-  for (const e of root.querySelectorAll('[data-l], .rm, .since-gone')) {
+  // In reading order; a closed <details> stands in, once, for the blocks it hides, as the strongest kind among them.
+  const items = [];
+  const folds = new Map();
+  for (const e of root.querySelectorAll('[data-l], .rm, .since-gone, details[data-l] > summary')) {
     const del = e.classList.contains('rm');
     if (del ? e.parentElement.closest('.rm') : e.closest('.rm')) continue; // only the outermost removed element is a block here
-    if (!del && e.matches('[data-l]') && e.querySelector('[data-l]')) continue; // containers: their leaf blocks speak for them
+    if (!del && e.matches('[data-l]') && e.querySelector('[data-l]')) continue; // containers: their leaf blocks speak for them (and, for a <details>, its summary)
     const kind = kindOf(e);
     if (kind === undefined) continue;
+    const fold = foldOf(e, root) || (e.tagName === 'SUMMARY' && !e.parentElement.open ? e.parentElement : null);
+    if (!fold) { items.push({ e, kind, del }); continue; }
+    if (e.classList.contains('hidden-block')) continue;
+    const it = folds.get(fold);
+    if (!it) { const f = { e: fold, kind, fold: true }; folds.set(fold, f); items.push(f); }
+    else if (kind && (!it.kind || FOLD_RANK.indexOf(kind) < FOLD_RANK.indexOf(it.kind))) it.kind = kind;
+  }
+  const runs = [];
+  let open = null; // the run the next block may join
+  for (const { e, kind, del, fold = false } of items) {
     if (!kind) { open = null; continue; }
     if (open && open.kind !== kind) open = null; // another kind in between ends the run, even where it draws nothing
-    const r = e.getBoundingClientRect();
-    if (!r.height || e.classList.contains('hidden-block')) continue; // collapsed (a closed <details>), hidden, or the dashed marker (it is its own bar)
+    const r = e.getBoundingClientRect(); // of a closed <details>: its summary line
+    if (!r.height || e.classList.contains('hidden-block')) continue; // hidden, or the dashed marker (it is its own bar)
     const cs = getComputedStyle(e);
     const bottom = r.bottom - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
     const level = !del && /^H[1-6]$/.test(e.tagName) ? +e.tagName[1] : 0; // 0: not a heading
-    if (open && (!level || (level > open.level && !OUTLINE.has(kind)))) open.bottom = Math.max(open.bottom, bottom);
-    else runs.push(open = { kind, level: level || 7, top: r.top, bottom }); // 7: opened by text, so any heading ends it
+    if (open && (!level || (level > open.level && !OUTLINE.has(kind)))) { open.bottom = Math.max(open.bottom, bottom); open.fold = open.fold && fold; }
+    else runs.push(open = { kind, level: level || 7, top: r.top, bottom, fold }); // 7: opened by text, so any heading ends it
   }
   return runs;
+}
+const FOLD_RANK = ['chg', 'since', 'del', 'sgone', 'ctx', 'out']; // a closed <details> holding several kinds shows the first of these
+/** The closed <details> that hides `e` (the outermost, when they nest), or null. A size does not say: where the browser hides the
+ * content with content-visibility (Chrome 131+) it is still laid out, and measures as if open, on top of whatever comes next. */
+function foldOf(e, root) {
+  let fold = null;
+  for (let d = e.parentElement?.closest('details'); d && root.contains(d); d = d.parentElement?.closest('details')) {
+    if (!d.open && !d.querySelector(':scope > summary')?.contains(e)) fold = d;
+  }
+  return fold;
 }
 
 // ---------- margin layout: aligned beside the text, or synced (sticky, non-linear scroll) when comments outgrow the doc ----------
