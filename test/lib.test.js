@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, parseTrailers, buildReceipt, agentSignals
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
 
 test('parsePrRef accepts urls and short forms', () => {
@@ -365,10 +365,25 @@ test('oldToNewMap maps only unchanged lines', () => {
 });
 
 test('prPath / parsePrPath round-trip a linkable PR location, with an optional commit', async () => {
-  const { prPath, parsePrPath } = await import('../public/lib.js');
+  const { prPath, parsePrPath, pinnedSha } = await import('../public/lib.js');
   const pr = { owner: 'acme', repo: 'docs', number: 7 };
-  assert.equal(prPath(pr), '/github.com/acme/docs/7');
-  assert.equal(prPath(pr, 'abcdef1234567890'), '/github.com/acme/docs/7/abcdef1'); // the commit is its own path segment, no '@'
+  // GitHub's own path behind the host, so the two links differ only by Rico's host
+  assert.equal(prPath(pr), '/github.com/acme/docs/pull/7/changes');
+  assert.equal(prPath(pr, 'abcdef1234567890'), '/github.com/acme/docs/pull/7/changes?at=abcdef1'); // the commit is Rico's own, so it is in the query
+  const at = (sha = '') => ({ instance: 'github.com', owner: 'acme', repo: 'docs', number: 7, sha });
+  assert.deepEqual(parsePrPath(prPath(pr)), at());
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7'), at());
+  assert.equal(pinnedSha('/github.com/acme/docs/pull/7/changes', '?file=a.md&at=abcdef1'), 'abcdef1');
+  assert.equal(pinnedSha('/github.com/acme/docs/pull/7/changes', '?at=nothex'), '');
+  assert.equal(pinnedSha('/github.com/acme/docs/7/abcdef1', ''), 'abcdef1'); // an older link
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/files/abcdef1'), at('abcdef1'));
+  for (const tab of ['files', 'changes', 'commits', 'checks']) assert.deepEqual(parsePrPath(`/github.com/acme/docs/pull/7/${tab}`), at(), tab); // GitHub's tabs are this page
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/changes/abcdef1'), at()); // GitHub: one commit of the pull request. The whole one opens, not pinned
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/commits/abcdef1'), at());
+  assert.equal(parsePrPath('/github.com/acme/docs/pull/7/checks/abcdef1'), null);
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/abcdef1'), at('abcdef1'));
+  assert.equal(parsePrPath('/github.com/acme/docs/7/files'), null); // the tabs belong to GitHub's form
+  // the older paths, without "pull", still open
   assert.deepEqual(parsePrPath('/github.com/acme/docs/7/abcdef1'), { instance: 'github.com', owner: 'acme', repo: 'docs', number: 7, sha: 'abcdef1' });
   assert.deepEqual(parsePrPath('/ghe.corp.com:8443/o/r/12/'), { instance: 'ghe.corp.com:8443', owner: 'o', repo: 'r', number: 12, sha: '' });
   // Older shared links still work: the '@' form, and the '%40' Cloudflare's asset server redirected it to
@@ -440,6 +455,39 @@ test('canSuggest: only whole new-file lines inside one hunk, with a reason other
   assert.equal(canSuggest(null).ok, false);
 });
 
+test('removalPlan: what was removed is shown by its replacement, or grouped where a section was rewritten around surviving lines', () => {
+  const B = (s, e, tag = 'P', chain = '') => ({ s, e, tag, chain });
+  const rows = parsePatchRows(['@@ -1,11 +1,12 @@', ' # Title', ' ', '-Install with conda:', '+<details>', '+<summary>With conda</summary>', ' ', ' ```', ' conda install x', ' ```', ' ', '-or with mamba:', '+</details>', ' ', ' Bye.'].join('\n'));
+  // old: 1 heading, 3 para, 5-7 code, 9 para, 11 para        new: 1 heading, 6-8 code (inside <details>), 12 para
+  const olds = [B(1, 1, 'H1'), B(3, 3), B(5, 7, 'CODE', 'PRE'), B(9, 9), B(11, 11)];
+  const news = [B(1, 1, 'H1'), B(6, 8, 'CODE', 'DETAILS>PRE'), B(12, 12)];
+  // the code block's lines are unchanged, but it moved into <details>: all three old blocks go together, before it
+  assert.deepEqual(removalPlan(rows, olds, news), { moved: [1], groups: [{ old: [1, 2, 3], before: 1, prev: 0, afterNew: 2 }] });
+  // had it stayed where it was, it would hold the two removals on either side of it, as the line diff has them
+  const stay = removalPlan(rows, olds, news.map((b) => ({ ...b, chain: b.tag === 'CODE' ? 'PRE' : '' })));
+  assert.deepEqual(stay.moved, []);
+  assert.deepEqual(stay.groups.map((g) => [g.old, g.prev, g.before]), [[[1], 0, 1], [[3], 1, 2]]);
+  // replaced in place: each removal is shown by the block that took its place, however many such edits follow one another
+  const r2 = parsePatchRows(['@@ -1,7 +1,7 @@', ' keep', ' ', '-old one', '+new one', ' ', '-old two', '+new two', ' ', ' end'].join('\n'));
+  const four = [B(1, 1), B(3, 3), B(5, 5), B(7, 7)];
+  assert.deepEqual(removalPlan(r2, four, four).groups.map((g) => [g.old, g.before, g.pair]), [[[1], 1, 1], [[2], 2, 2]]);
+  // one block, edited: it shares unchanged lines with its new self
+  const r3 = parsePatchRows(['@@ -1,3 +1,3 @@', ' ```', '-old();', '+fresh();', ' ```'].join('\n'));
+  assert.deepEqual(removalPlan(r3, [B(1, 3, 'CODE', 'PRE')], [B(1, 3, 'CODE', 'PRE')]).groups, [{ old: [0], before: 0, prev: -1, afterNew: 1, pair: 0 }]);
+  // alike by what they say: paired, unless an unchanged block lies between them
+  const r4 = parsePatchRows(['@@ -1,5 +1,5 @@', '-removed item', ' ', ' keep', ' ', '+added item'].join('\n'));
+  const o4 = [B(1, 1), B(3, 3)];
+  const n4 = [B(2, 2), B(4, 4)];
+  assert.deepEqual(removalPlan(r4, o4, n4, [[0, 1]]).groups.map((g) => [g.old, g.before, g.pair]), [[[0], 0, undefined]]);
+  const r5 = parsePatchRows(['@@ -1,3 +1,5 @@', '-It lists versions with conda:', '+## Search', '+', '+It lists versions:', ' ', ' end'].join('\n'));
+  assert.deepEqual(removalPlan(r5, [B(1, 1), B(3, 3)], [B(1, 1, 'H2'), B(3, 3), B(5, 5)], [[0, 1]]).groups.map((g) => [g.old, g.before, g.pair]), [[[0], 1, 1]]);
+});
+test('proposalBody is a diff block of the lines as they are and as proposed, with a note, and survives backticks', () => {
+  assert.equal(proposalBody(['old line'], 'new line'), '```diff\n-old line\n+new line\n```');
+  assert.equal(proposalBody(['a', 'b', 'c'], 'a\nB\nc\n', 'Note.'), 'Note.\n\n```diff\n a\n-b\n+B\n c\n```');
+  assert.equal(proposalBody(['gone'], ''), '```diff\n-gone\n```');
+  assert.equal(proposalBody(['```js'], '```ts'), '````diff\n-```js\n+```ts\n````');
+});
 test('suggestionBody wraps the replacement in a suggestion block, keeps a note, deletes with an empty block, and survives backticks', () => {
   assert.equal(suggestionBody('new line'), '```suggestion\nnew line\n```');
   assert.equal(suggestionBody('a\nb\n', ' Please reword '), 'Please reword\n\n```suggestion\na\nb\n```');
@@ -738,4 +786,30 @@ test('buildReceipt: with no verdict given on a long flow, one line says so inste
   const steps = ['a', 'b', 'c', 'd', 'e'].map(st);
   assert.equal(buildReceipt(steps, {}, new Set(['a.md']), [], [], { head: 'abc1234', opened: new Set(['a']) }), '**Reviewed with Rico** (head abc1234)\n- No verdicts given (5 steps)\n- Files viewed: 1 of 5\n- Never opened: 4 of 5 steps');
   assert.match(buildReceipt(steps, { a: 'ok' }, new Set(), [], [], {}), /\n- a: looks right\n- b: not reviewed\n/);
+});
+
+test('removalPlan: a similar block on the other side of an unchanged one is not its replacement, whichever comes first', () => {
+  // old: B, A, C   new: A' (reworded A), B, C
+  const rows = [{ type: 'hunk', newStart: 1 }, { type: 'add', new: 1 }, { type: 'add', new: 2 }, { type: 'ctx', old: 1, new: 3 }, { type: 'ctx', old: 2, new: 4 }, { type: 'del', old: 3 }, { type: 'del', old: 4 }, { type: 'ctx', old: 5, new: 5 }];
+  const P = (s) => ({ s, e: s, tag: 'P', chain: '' });
+  const plan = removalPlan(rows, [P(1), P(3), P(5)], [P(1), P(3), P(5)], [[1, 0]]);
+  assert.deepEqual(plan.groups, [{ old: [1], before: 2, prev: 1, afterNew: 4 }]); // after B, where it was
+});
+
+test('proposalOld / findLines: an edit suggested outside the diff is found again after the file moved on', async () => {
+  const { proposalOld, findLines } = await import('../public/lib.js');
+  const body = '**`a.md` L3–4**\n\nA note.\n\n' + proposalBody(['keep me', 'old line'], 'keep me\nnew line');
+  assert.deepEqual(proposalOld(body), ['keep me', 'old line']);
+  assert.equal(proposalOld('no diff here'), null);
+  assert.equal(proposalOld('```diff\n@@ -1 +1 @@\n-a\n+b\n```'), null); // a real patch, not ours
+  const file = ['x', 'keep me', 'old line', 'y', 'keep me', 'old line'];
+  assert.equal(findLines(file, ['keep me', 'old line'], 3), 2); // the nearest of two
+  assert.equal(findLines(file, ['keep me', 'old line'], 6), 5);
+  assert.equal(findLines(file, ['gone'], 1), 0);
+});
+
+test('proposalNew: the lines as an out-of-diff edit proposed them, to tell an applied edit from lost text', async () => {
+  const { proposalNew } = await import('../public/lib.js');
+  assert.deepEqual(proposalNew(proposalBody(['keep me', 'old line'], 'keep me\nnew line')), ['keep me', 'new line']);
+  assert.equal(proposalNew('plain'), null);
 });

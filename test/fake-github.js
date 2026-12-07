@@ -170,7 +170,7 @@ export async function startFake() {
         const nodes = roots.map((r) => {
           const msgs = state.comments.filter((c) => rootOf(c).id === r.id);
           return {
-            id: 'PRRT_' + r.id, path: r.path, line: r.line, originalLine: r.original_line ?? r.line, startLine: r.start_line ?? null, originalStartLine: r.original_start_line ?? r.start_line ?? null, diffSide: r.side, startDiffSide: r.start_side ?? null, isResolved: state.resolved.has(r.id), isOutdated: r.line == null, viewerCanResolve: true, viewerCanUnresolve: true, viewerCanReply: !state.locked,
+            id: 'PRRT_' + r.id, path: r.path, line: r.line, originalLine: r.original_line ?? r.line, startLine: r.start_line ?? null, originalStartLine: r.original_start_line ?? r.start_line ?? null, diffSide: r.side, startDiffSide: r.start_side ?? null, subjectType: r.subject_type === 'file' ? 'FILE' : 'LINE', isResolved: state.resolved.has(r.id), isOutdated: r.line == null, viewerCanResolve: true, viewerCanUnresolve: true, viewerCanReply: !state.locked,
             comments: { nodes: msgs.map((c) => ({
               id: 'PRRC_' + c.id, databaseId: c.id, state: c.pending ? 'PENDING' : 'SUBMITTED', lastEditedAt: c.edited_at || null, body: c.body, createdAt: c.created_at, updatedAt: c.updated_at || c.created_at, url: c.html_url, authorAssociation: c.author_association, author: { login: c.user.login, avatarUrl: c.user.avatar_url }, replyTo: c.in_reply_to_id ? { databaseId: c.in_reply_to_id } : null, viewerCanUpdate: c.user.login === 'me', viewerCanDelete: c.user.login === 'me', viewerCanReact: true,
               reactionGroups: Object.entries(Object.groupBy(state.reactions.get(c.id) || [], (x) => x.content)).map(([content, list]) => ({ content: Object.entries({ '+1': 'THUMBS_UP', '-1': 'THUMBS_DOWN', laugh: 'LAUGH', hooray: 'HOORAY', confused: 'CONFUSED', heart: 'HEART', rocket: 'ROCKET', eyes: 'EYES' }).find(([k]) => k === content)[1], viewerHasReacted: list.some((x) => x.mine), reactors: { totalCount: list.length } })),
@@ -211,6 +211,16 @@ export async function startFake() {
       }
       if (q.includes('addPullRequestReviewThread')) {
         if (!state.pending || v.r !== state.pending.id) return err('Could not resolve to a node with the global id of ' + v.r);
+        if (q.includes('subjectType:FILE')) {
+          const c = C({ id: ++nextId, path: v.path, subject_type: 'file', line: 1, original_line: 1, body: v.body, user: { login: 'me', avatar_url: AVATAR }, pending: true, created_at: new Date().toISOString() });
+          state.comments.push(c);
+          ops.push({ op: 'pending.add', id: c.id, path: v.path, subjectType: 'FILE', body: v.body });
+          bump();
+          return data({ addPullRequestReviewThread: { thread: {
+            id: 'PRRT_' + c.id, path: c.path, line: 1, originalLine: 1, startLine: null, originalStartLine: null, diffSide: 'RIGHT', startDiffSide: null, subjectType: 'FILE',
+            comments: { nodes: [{ id: 'PRRC_' + c.id, databaseId: c.id, body: c.body, path: c.path, createdAt: c.created_at, url: c.html_url, authorAssociation: 'OWNER', author: { login: 'me', avatarUrl: AVATAR } }] },
+          } } });
+        }
         if (v.line > 14) return err('Line must be part of the diff');
         const c = C({ id: ++nextId, path: v.path, line: v.line, side: v.side, body: v.body, user: { login: 'me', avatar_url: AVATAR }, pending: true, created_at: new Date().toISOString() });
         if (v.sl != null) { c.start_line = v.sl; c.start_side = v.ss; }
@@ -380,6 +390,15 @@ export async function startFake() {
       if (u.pathname === '/repos/acme/docs/pulls/7/comments' && req.method === 'POST') {
         if (state.locked) return json({ message: 'Unable to create comment because issue is locked.' }, 403);
         if (state.pending) return json({ message: 'Unprocessable Entity', errors: [{ message: 'user_id can only have one pending review per pull request' }] }, 422);
+        if (body.subject_type === 'file') { // a comment on the whole file: no line, no side (GitHub refuses one on a file the PR does not change)
+          if (!body.commit_id || !body.path || !body.body) return json({ message: 'Validation Failed', errors: [{ resource: 'PullRequestReviewComment', code: 'missing_field' }] }, 422);
+          if (body.path !== 'docs/plan.md') return json({ message: 'Unprocessable Entity', errors: [{ message: 'path could not be resolved' }] }, 422);
+          const c = C({ id: ++nextId, path: body.path, subject_type: 'file', line: 1, original_line: 1, position: 1, body: body.body, user: { login: 'me', avatar_url: AVATAR }, created_at: new Date().toISOString() });
+          state.comments.push(c);
+          ops.push({ op: 'comment', id: c.id, ...body });
+          bump();
+          return json(withReactions(c), 201);
+        }
         if (!body.commit_id || !body.path || !body.body || !(body.line >= 1)) return json({ message: 'Validation Failed', errors: [{ resource: 'PullRequestReviewComment', code: 'missing_field' }] }, 422);
         if (body.line > 14 || (body.start_line && body.start_line < 1)) return json({ message: 'Unprocessable Entity', errors: [{ resource: 'PullRequestReviewComment', code: 'invalid', field: 'pull_request_review_thread.line', message: 'pull_request_review_thread.line must be part of the diff' }] }, 422);
         const c = C({ id: ++nextId, path: body.path, line: body.line, side: body.side || 'RIGHT', body: body.body, user: { login: 'me', avatar_url: AVATAR }, original_line: body.line, created_at: new Date().toISOString() });

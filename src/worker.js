@@ -258,7 +258,7 @@ const worker = {
       if (p.startsWith('/api/')) return api(request, env, url);
       return json(404, { error: 'not found' });
     }
-    // A PR page (/github.com/o/r/7@abc1234) is the app. Serve index.html for it here: left to Workers Assets, the
+    // A PR page (/github.com/o/r/pull/7, or the older /github.com/o/r/7@abc1234) is the app. Serve index.html for it here: left to Workers Assets, the
     // single-page fallback first 307-redirects the path to its canonical encoding (/github.com/o/r/7%40abc1234).
     if (parsePrPath(p) && (request.method === 'GET' || request.method === 'HEAD')) {
       return env.ASSETS.fetch(new Request(new URL('/', url), { method: request.method, headers: request.headers }));

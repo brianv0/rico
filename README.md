@@ -23,7 +23,7 @@ anchors them by diff *position*), so:
 - a multi-line selection posts on its last line, and the comment says the full range in words and quotes it (as for a clamped PR comment);
 - comments on the same line read as one thread, and *Reply* posts another comment on that line;
 - edit, delete and reactions work; there are no reviews (*Start a review*, *Review changes*), suggestions or resolving;
-- text outside the diff, like on a PR, becomes a general comment on the commit, listed under **General**.
+- text outside the diff becomes a general comment on the commit, listed under **On the commit** above the files (a commit has no file-level threads).
 
 The address bar reads `/github.com/owner/repo/commit/<sha>`.
 
@@ -31,7 +31,7 @@ The address bar reads `/github.com/owner/repo/commit/<sha>`.
 GitHub has no comments on a branch itself, so this is commit mode on the branch's tip: the header says *tip of <branch>*, the
 banner says it is the latest commit and not the whole branch, and the address bar pins that commit so a shared link does not move.
 
-The address bar always names what you are looking at, so it can be shared: `localhost:4317/github.com/owner/repo/123/abc1234?file=docs/plan.md` (instance, repo, PR, the head commit it was loaded at, and the open file). If the PR has moved on since the link was made, Rico says so. Older links still work: the earlier `…/123@abc1234` form (and its `%40` encoding) and `#pr=…`.
+The address bar always names what you are looking at, so it can be shared: `localhost:4317/github.com/owner/repo/pull/123/changes?file=docs/plan.md&at=abc1234` (instance, repo, PR, the open file, and the head commit it was loaded at). The path is GitHub's own, so a GitHub pull request link opens in Rico by putting Rico's host in front of it (`…/pull/123` and its `/changes`, `/files`, `/commits` and `/checks` tabs all open the same page), and removing the host gives the GitHub link back. Everything after the `?` is Rico's own and means nothing to GitHub. If the PR has moved on since the link was made, Rico says so. Older links still work: `…/pull/123/files/abc1234`, `…/repo/123`, `…/123/abc1234`, the earlier `…/123@abc1234` form (and its `%40` encoding) and `#pr=…`.
 Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start with `NODE_USE_ENV_PROXY=1` (Node ≥ 22.21).
 
 ## Looks like GitHub
@@ -51,6 +51,10 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   PR's head commit, relative images served from it.
 - **Removed sections, like GitHub's rich diff.** Deleted paragraphs, list items, table rows and code blocks are drawn in
   red, in place, from the PR's *merge-base* version (what GitHub actually diffs against), above their green replacements.
+  Where they go follows the rendered page, not the line diff's order: a removed block sits by the block that replaced it
+  (the same block edited, the one added in its place, or a reworded paragraph further down), and when a section is rewritten
+  around lines that survive (prose replaced by `<details>` around the same code blocks) the rest is shown together, what went
+  and then what came. A block whose lines are unchanged but which now sits in another container counts as removed and added.
   Comments work across the diff:
   - select inside removed text: a **left-side** comment on the *old* file's lines;
   - select kept or added text: a normal new-side comment;
@@ -67,9 +71,22 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
     GitHub's reason and **Try again** / **Discard**.
   - *Start a review* / *Add to review* uses GraphQL (`addPullRequestReview`, `addPullRequestReviewThread`,
     `submitPullRequestReview`). GitHub allows one pending review per user per PR: Rico reuses the one that exists, wherever it was started.
-  - Text **outside the diff** cannot be an inline comment: it is posted as a normal PR comment (`POST /issues/{n}/comments`)
-    that names the file and lines and quotes the text. Rico finds that quote in the rendered page and shows the comment beside it;
-    PR comments it cannot place (and ones with no quote) are listed under **General** above the files.
+  - **Comment on this file** (the comment icon at the right of a file's header, as on GitHub) opens the comment box at the top of the
+    file for a comment on the file as a whole, with no quote: the same file-level thread, now or in the pending review. On a phone it
+    has a chip at the top of the file and a screen of its own (*Comments on this file*). Not offered on reference-only files or commits.
+  - **Where a comment is attached** is said the same way everywhere: nothing for lines in the diff, **Outside the diff** (a file-level
+    thread that quotes its lines), **On the file** (a file-level thread about the whole file), **On the pull request**, **On the commit**.
+  - Text **outside the diff** of a file the PR changes becomes a **file-level review comment** (`subject_type: "file"` on
+    `POST /pulls/{n}/comments`, or `addPullRequestReviewThread` with `subjectType: FILE` for *Add to review*): a real thread on that
+    file in Files changed, which can be resolved and can wait in a pending review. GitHub's public APIs have no line comment
+    outside the hunks: REST answers 422 *"line could not be resolved"*, and GraphQL returns `thread: null` without an error.
+    github.com itself can do it, but only through an internal, cookie-authenticated endpoint that refuses a token. A line thread
+    started there on an expanded line still reads normally (REST `line` is set, `diff_hunk` is empty), and Rico shows it on that line,
+    where replying and resolving work through the API. So the body names the lines and quotes
+    the text, and Rico shows the thread beside that quote. GitHub reports a file-level thread at line 1, so Rico goes by
+    `subject_type`, not by the line. Text in a file shown only for reference (or in a commit) still becomes a normal PR (or commit)
+    comment, with the same header and quote. PR comments Rico cannot place (and ones with no quote) are listed under **On the pull request**
+    above the files.
   - Each thread offers only what you may do (GraphQL `viewerCanResolve` / `viewerCanUpdate` / `viewerCanDelete`; without GraphQL,
     your own comments by login): **Reply**, **Edit** / **Delete** your own, **Resolve** / **Reopen** (resolved threads fold to one
     line; *Show* expands them), and a permalink on every comment. Locally `/api/me` returns the token's login, so "yours" works there too.
@@ -88,10 +105,13 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   API; a comment without a findable quote highlights the block). Nothing is hidden in comment bodies. Outdated comments render faded, their quote struck through.
 - **Suggest edit.** The pill's second icon opens an editor with the *raw markdown source lines* the selection covers and a live
   red/green preview; it posts a GitHub ` ```suggestion ` comment (the author sees *Apply suggestion*). Suggestions replace whole
-  lines, and are offered only on new-file (right-side) lines inside one hunk: the icon is disabled, with the reason as its tooltip,
-  for removed text, text outside the diff, or a selection that spans hunks. An empty replacement suggests deleting the lines. Existing
-  suggestions render in threads as a diff against the lines they replace. A suggestion is a normal comment: *Comment* posts it now,
-  *Start a review* batches it.
+  lines, and GitHub applies them only on new-file (right-side) lines inside one hunk: the icon is disabled, with the reason as its
+  tooltip (on a phone, as a line in the selection sheet), for removed text or a selection that spans hunks. An empty replacement
+  suggests deleting the lines. Existing suggestions render in threads as a diff against the lines they replace. A suggestion is a
+  normal comment: *Comment* posts it now, *Start a review* batches it.
+  **Outside the diff** the same editor still works, but GitHub has no line to apply a suggestion to (on a file comment it draws a
+  ` ```suggestion ` block as a change to an empty line), so Rico posts a file comment holding a ` ```diff ` block of the lines as
+  they are and as proposed. Rico shows it as *Suggested change · apply by hand*; the author makes the edit themselves.
 - **Long threads and long margins.** A thread with 3+ messages folds to its first and last message (a "N more replies" row with avatars);
   very long messages clamp. Hovering a moment (or keyboard focus) *peeks*: the full card floats over its neighbours without moving them;
   clicking "more replies" / "Show more" (or starting a reply) *pins* it open. Every card is tied to its words by a faint **ribbon** in
@@ -106,6 +126,29 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   narrow windows stack the comments under the text as before.
 - Threads show avatars, the author association (Owner / Member / …), "commented 2 days ago", and GitHub-flavoured
   markdown bodies; replies post straight to GitHub. In the rendered view they sit in a margin beside their text.
+
+## On a phone
+Below 700px wide the comments leave the margin (`public/mobile.js`):
+- **A rail of chips** sits at the right edge of the text, one beside each passage that has threads: the count, blue for open, dashed
+  amber for your pending comments, grey for resolved. Chips keep a 44px-wide, 36px-tall tap target and are spread apart where passages
+  are close.
+- **Tap a chip** and that passage's threads open on their own full screen: the passage quoted at the top, its threads (the same
+  cards as the desktop margin, so reply, edit, resolve and reactions all work), arrows to the previous and next passage that has
+  comments, and **New comment on this passage** at the bottom. The phone's Back button closes the screen.
+- **The comment box** is a sheet at the bottom of the screen.
+- **A bottom bar** holds two buttons. *Steps · 4 of 8* (or *Files*, when there is no review flow) lifts the sidebar over the page as
+  a sheet: the review steps, with the switch to *All files*, or the changed files; choosing one closes it. *Finish review* (with
+  the pending count) opens the review dialog as a screen of its own.
+- The page never scrolls sideways; the top toolbar keeps only the menus (review flow, changes, needs you) and scrolls away, and the
+  file's name has its own line.
+
+- **Selecting text is the phone's own press-and-hold** (handles and all). When the selection settles, a bar docks to the bottom of the
+  screen, where the phone's own menu is not: *Line 8 · 17 words selected*, **Select** *Sentence / Paragraph / Section* (each measured
+  from the selection you made by hand, so Section then Sentence goes back down, and pressing the chosen one again returns to your own
+  selection), and **Comment** / **Suggest edit**. If the bar would cover the end of the
+  selection the page lifts it clear. Comment opens the same sheet as above, with the selection quoted.
+
+**Threads** in the bottom bar opens a list of every thread in the pull request, grouped by file. Filter by Needs you, Open, Pending or All; tap a row to jump to that passage's threads screen (its quote has *Show in text*). Back returns to the text. *All* also has resolved threads (marked ✓) and the pull request comments Rico placed beside a file's text, labelled *Comment*: they are not threads, so they are never open or resolved.
 
 ## Review flows
 Spec-driven AI workflows write markdown into the repo (a spec, a plan, a task list) and ask a person to read it before the agent
@@ -215,7 +258,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 - A selection is mapped to source lines; inside a hard-wrapped paragraph the line is refined by word position.
 - GitHub only accepts comments on lines inside the diff, and a multi-line range must sit in one hunk.
   Rico clamps to the hunk with the most overlap, tells you when it did, and quotes the full selection in the comment.
-  Selections wholly outside the diff become a PR comment with a quote.
+  Selections wholly outside the diff become a file-level review comment with a quote (a PR comment for a reference-only file).
 - **Quotes.** A comment keeps GitHub's native line range; the body can also quote the relevant parts of
   your selection: prose as a blockquote, code (and D2) as a fenced block of the source lines with its
   language. When GitHub can anchor fewer lines than you selected (a range crossing hunks), the comment still says so in words:
@@ -254,7 +297,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 ```bash
 npm test         # pure logic + server integration (security checks, GitHub proxying) against a fake GitHub API
 npx playwright install chromium   # once
-npm run e2e      # headless Chromium with real mouse drags against the same fake (the PR, a commit, and spec review: e2e/spec.mjs); writes e2e/*.png
+npm run e2e      # headless Chromium with real mouse drags against the same fake (the PR, a commit, spec review, and a 390px touch window: e2e/mobile.mjs); writes e2e/*.png
 ```
 
 ### Real browser, real input (Linux)

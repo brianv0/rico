@@ -1,15 +1,16 @@
 import {
-  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, resolveRepoPath, parsePatch, clampRange, wordCount, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope,
+  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope,
   formatQuote, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
 } from './lib.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups } from './lib.js';
+import { patchHunkRanges, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
 import { instructionKind } from './instructions.js';
+import { createPhone, createBar, createInbox, selectionSummary, growRange, PHONE_QUERY } from './mobile.js';
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
@@ -276,10 +277,19 @@ const apiPost = (path, body) => api(path, { method: 'POST', headers: { 'Content-
 });
 const isCommit = () => state.pr?.kind === 'commit';
 // GitHub's "Apply suggestion" belongs to pull requests: on a commit a ```suggestion block would be dead text
-const suggestable = (sel) => (isCommit() ? { ok: false, reason: 'Suggestions need a pull request; this is a single commit.' } : canSuggest(sel));
+const suggestable = (sel) => {
+  if (isCommit()) return { ok: false, reason: 'Suggestions need a pull request; this is a single commit.' };
+  // outside the diff GitHub takes no suggestion, but the edit can still be proposed: a file comment with a diff the author applies by hand
+  if (sel && !sel.anchor && !sel.touchesRemoved && !sel.about && !sel.fileComment && fileLevelOk(sel)) return { ok: true, manual: true, reason: '' };
+  return canSuggest(sel);
+};
 // a write names its PR by number, or its commit by sha (the server routes commit comments by that)
 const prRef = () => (isCommit() ? { owner: state.pr.owner, repo: state.pr.repo, sha: state.pr.sha } : { owner: state.pr.owner, repo: state.pr.repo, number: state.pr.number });
 const where = () => (isCommit() ? 'commit' : 'pull request');
+const tipped = (node, tip) => { node.dataset.tip = tip; return node; };
+// Text outside the diff of a file the PR changes can still be a review thread: a file-level one (GitHub's subject_type "file"),
+// resolvable and able to wait in a pending review. Files shown only for reference, and commits, have no such thread.
+const fileLevelOk = (sel, view = sel?.view || cur) => !!sel && !sel.anchor && !isCommit() && !!view?.file && !view.file.ref && sel.side !== 'LEFT';
 
 // hosted mode shows who is signed in; locally the server's own token is used and there is nothing to sign into
 async function showWho() {
@@ -363,10 +373,10 @@ function syncUrl(filename, push = false) {
   if (!state.pr) return;
   const p = state.pr;
   // a commit opened from a branch keeps the branch in its link, so it can follow the branch later (see refreshComments)
-  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}) });
+  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
   const q = params.size ? '?' + params : '';
   const hash = state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : ''; // a link to a heading belongs to its file
-  const url = (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number }, p.headSha)) + q + hash;
+  const url = (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number })) + q + hash;
   if (location.pathname + location.search + location.hash === url) return;
   if (push && !samePr(hereAt(), p)) history.pushState(null, '', url);
   else history.replaceState(null, '', url);
@@ -415,7 +425,6 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     if (!pr.files.length) {
       syncUrl('', push);
       $('#cards').innerHTML = `<p class="empty">This ${pr.kind === 'commit' ? 'commit' : 'PR'} changes no markdown files.</p>`;
-      $('#legend').hidden = true;
       status('');
       return;
     }
@@ -452,7 +461,6 @@ function renderHeader() {
   if (p.kind !== 'commit') $('#commit-info').hidden = true;
   $('#c-kind').hidden = p.kind !== 'commit';
   $('#c-add').textContent = p.kind === 'commit' ? 'Comment on commit' : 'Comment';
-  $('#legend-where').textContent = p.kind === 'commit' ? 'commit' : 'pull request';
   $('#review-btn').hidden = p.kind === 'commit'; // commit comments are posted one at a time: there is no review to finish
   $('#agent-signals').hidden = true;
   if (p.kind === 'commit') return renderCommitHeader(p);
@@ -587,6 +595,15 @@ function renderCommitHeader(p) {
 }
 
 // ----- file tree (all changed files; markdown ones open here, the rest link to GitHub) -----
+/** What the file tree counts for a file: every card beside it, so its threads and the pull request comments placed there. -> [n, title] */
+function fileCount(path) {
+  const threads = [...state.threads, ...state.leftThreads].filter((t) => t.path === path).length; // those on removed text too
+  // A pull request comment is placed when its file is drawn. Before that, the file its header names is where it will go
+  // (one that only quotes, with no header, is counted once the file has been opened).
+  const placed = views.get(path)?.loaded ? [...state.placed.values()].filter((p) => p === path).length : state.prThreads.filter((t) => parseQuote(t.msgs[0]?.body).path === path).length;
+  const say = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  return [threads + placed, [threads ? say(threads, 'thread') : '', placed ? `${say(placed, 'comment')} on the ${where()}` : ''].filter(Boolean).join(', ')];
+}
 function renderFiles() {
   const nav = $('#files');
   nav.textContent = '';
@@ -623,10 +640,10 @@ function renderFiles() {
       const f = n.file;
       const stIcon = { added: 'diff-added', removed: 'diff-removed', renamed: 'diff-renamed' }[f.status] || 'diff-modified';
       const stCls = { added: 'st-added', removed: 'st-removed', renamed: 'st-renamed' }[f.status] || 'st-modified';
-      const count = state.threads.filter((t) => t.path === n.path).length;
+      const [count, countTitle] = fileCount(n.path);
       const inner = `${icon(stIcon, { cls: stCls })}<span class="nm" title="${esc(n.path)}">${esc(n.name)}</span>`
         + (state.viewed.has(n.path) ? `<span class="tick" title="Viewed">${icon('check')}</span>` : state.dismissed.has(n.path) ? `<span class="tick changed" title="Viewed before, but changed since" aria-label="Changed since you viewed it">●</span>` : '')
-        + (count ? `<span class="Counter" title="${count} comment${count > 1 ? 's' : ''}">${count}</span>` : '');
+        + (count ? `<span class="Counter" title="${countTitle}">${count}</span>` : '');
       let row;
       if (reviewable.has(n.path)) {
         row = el('button', 'tree-file');
@@ -663,7 +680,6 @@ function buildCards() {
     views.set(f.filename, v);
     host.append(v.card);
   }
-  $('#legend').hidden = false;
 }
 
 function makeView(f) {
@@ -698,7 +714,15 @@ function makeView(f) {
   vcb.checked = state.viewed.has(f.filename);
   viewed.append(vcb, ' Viewed');
   viewed.hidden = !!f.ref;
-  head.append(chev, name, copy, stat, seg, viewed);
+  // GitHub's "Comment on this file": a file-level review thread, about the file as a whole rather than any text in it
+  const fc = el('button', 'fcomment');
+  fc.type = 'button';
+  fc.innerHTML = icon('comment');
+  const noFile = f.ref ? 'This file is not part of the pull request, so it cannot have a file comment.' : isCommit() ? 'A commit has no file comments: comment on a line, or on the commit.' : '';
+  fc.disabled = !!noFile;
+  fc.title = noFile || 'Comment on this file';
+  fc.setAttribute('aria-label', noFile ? 'Comment on this file (not available)' : 'Comment on this file');
+  head.append(chev, name, copy, stat, seg, viewed, fc);
 
   const v = {
     file: f, card, lines: [], diff: { hunks: [], added: new Set() }, rows: [], loaded: false, loading: null, mode: 'rendered', marginItems: [],
@@ -727,6 +751,7 @@ function makeView(f) {
   if (f.ref) chev.setAttribute('aria-expanded', 'false');
   chev.addEventListener('click', () => { const c = card.classList.toggle('collapsed'); chev.setAttribute('aria-expanded', String(!c)); if (!c) openFile(f.filename); });
   vcb.addEventListener('change', () => setViewed(f.filename, vcb.checked));
+  fc.addEventListener('click', () => startFileComment(v));
   seg.addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(v, b.dataset.mode); });
   nearCards?.observe(card);
   return v;
@@ -963,11 +988,16 @@ function renderSource(v) {
       // existing threads and pending comments sit directly under the line they are about
       const side = r.type === 'del' ? 'LEFT' : 'RIGHT';
       const line = side === 'LEFT' ? r.old : r.new;
-      const here = all.filter((t) => !t.outdated && t.side === side && t.end === line);
+      const here = all.filter((t) => !t.outdated && !t.fileLevel && t.side === side && t.end === line);
       // context lines exist on both sides: a LEFT thread on a context line sits under it too
       const ctxLeft = r.type === 'ctx' ? all.filter((t) => !t.outdated && t.side === 'LEFT' && t.end === r.old) : [];
       const cards = [...here, ...ctxLeft].map((t) => { placed.add(t.id); return threadCard(t); });
       if (cards.length) tb.append(threadRow(cards));
+    }
+    const fileLevel = all.filter((t) => t.fileLevel && !placed.has(t.id));
+    if (fileLevel.length) { // comments on the file, not on lines (GitHub's subject_type "file"): under the last row, apart from outdated ones
+      const note = el('div', 'src-note', `${fileLevel.length} thread${fileLevel.length > 1 ? 's' : ''} on this file`);
+      tb.append(threadRow([note, ...fileLevel.map((t) => { placed.add(t.id); return threadCard(t); })]));
     }
     const rest = all.filter((t) => !placed.has(t.id));
     if (rest.length) { // outdated threads: GitHub files them away from the lines they used to be on
@@ -1025,51 +1055,37 @@ const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) =
 // Put the blocks that were removed back where they were, in red, like GitHub's rich diff.
 function renderRemoved(v) {
   if (!v.oldText) return;
-  const runs = patchDeletions(v.rows);
-  if (!runs.length) return;
+  if (!v.rows.some((r) => r.type === 'del' || r.type === 'add')) return; // additions alone can move a block (new <details> around it)
   const old = el('div');
   old.innerHTML = withRawRef(state.pr.baseSha, () => safeHtml(md.render(v.oldText)));
   const oldLeaves = leafBlocks(old).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(v.oldLines, a, z) }; });
   const newLeaves = leafBlocks(v.doc).map((e) => ({ e, b: blockLines(e) }));
-  const used = new Set();
-  for (const run of runs) {
-    const mine = oldLeaves.filter((l) => !used.has(l.e) && overlaps(l.b, run.oldStart, run.oldEnd));
-    mine.forEach((l) => used.add(l.e));
-    const ti = newLeaves.findIndex((l) => l.b.e >= run.afterNew + 1); // the first block that comes after the removal
-    const target = ti >= 0 ? newLeaves[ti] : null;
-    const prev = ti > 0 ? newLeaves[ti - 1] : ti < 0 ? newLeaves[newLeaves.length - 1] || null : null;
-    const clones = mine.map((l) => placeRemoved(v, old, l.e, target, prev, run.afterNew));
-    // word-level marks: pair the removed blocks with the changed new blocks that follow, by position within the run
-    if (ti >= 0) {
-      const added = []; // the changed blocks that follow the removal directly: a removal and an addition elsewhere are not one edit
-      for (const l of newLeaves.slice(ti)) { let ch = false; for (let n = l.b.s; n <= l.b.e && !ch; n++) ch = v.diff.added.has(n); if (!ch) break; added.push(l); }
-      let after = null; // the new block of the last pair shown merged: what was removed after it in the old file stays after it
-      clones.forEach((c, i) => {
-        if (!c) return;
-        if (added[i] && mergeWordsOn && mergeWords(c, added[i].e)) { after = added[i].e; return; }
-        if (added[i]) markWords(c, added[i].e);
-        if (after) after = moveRemovedAfter(v, c, after);
-      });
+  // which blocks went and where they are shown follows GitHub's rich diff, not the line diff's order (see removalPlan)
+  const chain = (e, root) => { const c = []; for (let a = e.parentElement; a && a !== root; a = a.parentElement) c.unshift(a.tagName); return c.join('>'); };
+  const desc = (l, root) => ({ ...l.b, tag: l.e.tagName, chain: chain(l.e, root) });
+  // (pairs by what the blocks say are for removed blocks alone: with nothing removed, every block against every block is wasted)
+  const similar = v.rows.some((r) => r.type === 'del') ? pairBlocks(oldLeaves.map((l) => l.e.textContent), newLeaves.map((l) => l.e.textContent), 0.5).map(([i, j]) => [i, j]) : [];
+  const plan = removalPlan(v.rows, oldLeaves.map((l) => desc(l, old)), newLeaves.map((l) => desc(l, v.doc)), similar);
+  for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1'; // unchanged lines in a new place: they count as changed
+  for (const g of plan.groups) {
+    const target = g.before >= 0 ? newLeaves[g.before] : null;
+    const prev = g.prev >= 0 ? { e: newLeaves[g.prev].e, b: { e: newLeaves[g.prev].b.e } } : null; // (an item or a row goes back after the one it followed, and only that one)
+    let last = null; // the one placed before it: [old element, its clone]
+    for (const j of g.old) {
+      const L = oldLeaves[j].e;
+      let c;
+      // the next item of the same removed list (or row of the same table) joins the one before it: one list, numbered on
+      if (last && (L.tagName === 'LI' || L.tagName === 'TR') && last[0].parentElement === L.parentElement && last[1].tagName === L.tagName && last[1].parentNode) {
+        c = L.cloneNode(true);
+        if (last[1].classList.contains('rm')) { c.classList.add('rm'); c.title = last[1].title; }
+        last[1].after(c);
+      } else c = placeRemoved(v, old, L, target, prev, g.afterNew);
+      last = c ? [L, c] : null;
+      if (prev && c && c.previousSibling === prev.e) { prev.e = c; prev.b.e = g.afterNew; } // the next one follows it, so they keep their order
+      // word-level marks, between a removed block and the one that took its place
+      if (c && g.pair !== undefined && !(mergeWordsOn && mergeWords(c, target.e))) markWords(c, target.e);
     }
   }
-}
-
-// All removed blocks of a run are placed before the first block that follows the removal. When the first of them is shown
-// merged into its new block, the rest would read out of order (a removed image above the paragraph that introduced it),
-// so they move to just after the merged block. Returns the block the next one goes after.
-function moveRemovedAfter(v, clone, ref) {
-  const wrap = clone.closest('.rm');
-  if (!wrap) return ref;
-  if (wrap === clone) { // an item or a row, inside its list or table
-    if (ref.parentNode !== wrap.parentNode) return ref;
-    ref.after(wrap);
-    return wrap;
-  }
-  let top = ref;
-  while (top.parentNode && top.parentNode !== v.doc) top = top.parentNode;
-  if (top.parentNode !== v.doc || wrap.parentNode !== v.doc) return ref;
-  top.after(wrap);
-  return wrap;
 }
 
 // GitHub-style merged paragraph: the new block keeps its place, and the words that were removed are shown inline (struck
@@ -1174,7 +1190,6 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
 
 function renderDoc(text) {
   doc.innerHTML = safeHtml(md.render(text));
-  $('#legend').hidden = false;
   renderRemoved(cur);
   decorateSpec(cur);
   paintBlocks();
@@ -1193,13 +1208,14 @@ function paintBlocks() {
       if (state.leftThreads.some((t) => t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
       continue;
     }
-    let changed = false;
+    let changed = !!el.dataset.mv; // unchanged lines that now sit elsewhere (inside a new <details>, say)
     for (let l = b.s; l <= b.e && !changed; l++) changed = state.diff.added.has(l);
     if (changed && !wholeFileAdded) el.classList.add('chg');
     else if (state.diff.hunks.some((h) => overlaps(b, h.start, h.end))) el.classList.add('ctx');
     else el.classList.add('out');
-    if (state.threads.some((t) => t.pending && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-c');
-    if (state.threads.some((t) => t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
+    // a file-level thread has no lines (GitHub says line 1): it marks no block; its quote, if any, is highlighted by itself
+    if (state.threads.some((t) => t.pending && !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-c');
+    if (state.threads.some((t) => !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
   }
   for (const d of doc.querySelectorAll('details')) d.classList.toggle('has-change', !d.open && !!d.querySelector('.chg')); // a change inside a closed <details> marks its summary
   renderMargin();
@@ -1222,7 +1238,7 @@ function groupThreads(list) {
     msgs.sort((a, b) => (a.id === root.id ? -1 : b.id === root.id ? 1 : Date.parse(a.createdAt) - Date.parse(b.createdAt)));
     const end = root.line ?? root.originalLine ?? 1;
     const start = Math.min(end, root.startLine ?? root.originalStartLine ?? end);
-    const th = { id: root.id, kind: 'review', path: root.path, start, end, msgs, side: root.side === 'LEFT' ? 'LEFT' : 'RIGHT', outdated: root.line == null, fileLevel: root.line == null && root.originalLine == null, info: root.thread || null, pending: !!root.pending };
+    const th = { id: root.id, kind: 'review', path: root.path, start, end, msgs, side: root.side === 'LEFT' ? 'LEFT' : 'RIGHT', outdated: root.line == null && !root.fileLevel, fileLevel: !!root.fileLevel, info: root.thread || null, pending: !!root.pending };
     if (th.side === 'LEFT') { removed.push(root.path); left.push(th); continue; } // base-file line numbers: shown in the source diff
     threads.push(th);
   }
@@ -1311,17 +1327,25 @@ function reactionsRow(c, th, rerender, host) {
       if (old) return old.remove();
       const pick = el('span', 'picker');
       for (const [k, e] of Object.entries(EMOJI)) { const b = btn(e, 'react', k); b.addEventListener('click', () => toggle(k)); pick.append(b); }
-      host.append(pick);
+      (host.querySelector('.who') || host).append(pick); // under the comment's header, however many rows that has
     });
   }
   return { row: row.childNodes.length ? row : null, add };
 }
 
+// The reaction picker goes away on a click anywhere else, or Escape (the ☺ that opened it closes it too).
+document.addEventListener('click', (e) => {
+  if (e.target.closest?.('.picker')) return;
+  const add = e.target.closest?.('.react.add'); // its own picker is its to open and close; another comment's goes
+  for (const p of document.querySelectorAll('.picker')) if (!add || !p.parentElement?.contains(add)) p.remove();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const p of document.querySelectorAll('.picker')) p.remove(); });
+
 /** A ```suggestion block reads as a diff against the lines it replaces, like on GitHub. */
-function showSuggestions(text, th) {
+function showSuggestions(text, th, c) {
   for (const code of text.querySelectorAll('pre > code.language-suggestion')) {
     const next = code.textContent.replace(/\n$/, '');
-    const old = th.kind === 'review' && th.side !== 'LEFT' && !th.outdated ? views.get(th.path)?.lines?.slice(th.start - 1, th.end) : null;
+    const old = th.kind === 'review' && th.side !== 'LEFT' && !th.outdated && !th.fileLevel ? views.get(th.path)?.lines?.slice(th.start - 1, th.end) : null;
     const box = el('div', 'sugg');
     box.append(el('div', 'sugg-head', 'Suggested change'));
     for (const r of old ? lineDiff(old, next === '' ? [] : next.split('\n')) : (next === '' ? [] : next.split('\n')).map((t) => ({ type: 'add', text: t }))) {
@@ -1330,6 +1354,21 @@ function showSuggestions(text, th) {
       box.append(row);
     }
     code.parentElement.replaceWith(box);
+  }
+  // an edit proposed outside the diff comes as a ```diff block on a file comment: the same box, with no one-click apply to promise
+  // (only the comment Rico wrote that way: the first of the thread, headed by the lines it is about. Other diffs are just diffs)
+  if (th.fileLevel && c === th.msgs[0] && parseQuote(c.body).lines) for (const code of text.querySelectorAll('pre > code.language-diff')) {
+    const rows = code.textContent.replace(/\n$/, '').split('\n');
+    if (!rows.every((r) => /^[-+ ]/.test(r) || r === '')) continue;
+    const box = el('div', 'sugg');
+    box.append(el('div', 'sugg-head', 'Suggested change · apply by hand'));
+    for (const r of rows) {
+      const type = r[0] === '+' ? 'add' : r[0] === '-' ? 'del' : 'ctx';
+      const row = el('div', 'sg-' + type);
+      row.append(el('span', 'sg-mark', type === 'add' ? '+' : type === 'del' ? '−' : ' '), el('code', null, r.slice(1) || ' '));
+      box.append(row);
+    }
+    (code.closest('.highlight') || code.parentElement).replaceWith(box);
   }
 }
 
@@ -1342,10 +1381,10 @@ function msgEl(c, th, rerender) {
   who.append(avatarEl(c.user, c.avatar), el('b', null, c.user), when);
   if (c.edited ?? (c.updatedAt && c.createdAt && Date.parse(c.updatedAt) - Date.parse(c.createdAt) > 2000)) who.append(el('span', 'edited', 'edited'));
   if (ASSOC[c.assoc]) who.append(el('span', 'badge', ASSOC[c.assoc]));
-  if (c.pending) who.append(el('span', 'badge', 'Pending'));
+  if (c.pending) who.append(tipped(el('span', 'badge', 'Pending'), 'Part of your pending review: only you see it until you submit'));
   const text = el('div', 'text markdown-body');
   text.innerHTML = safeHtml(mdc.render(c.body));
-  showSuggestions(text, th);
+  showSuggestions(text, th, c);
   const err = el('div', 'err');
   const rx = !c.posting && !c.failed ? reactionsRow(c, th, rerender, d) : { row: null, add: null };
   if (!c.posting && !c.failed && !state.preview && (c.canUpdate || c.canDelete || rx.add)) {
@@ -1448,9 +1487,17 @@ function threadCard(th, rerender) {
   const mid = el('div', 'mid');
   th.msgs.forEach((m, i) => {
     const d = msgEl(m, th, rerender);
-    if (i === 0 && (th.outdated || th.fileLevel)) d.querySelector('.who').append(el('span', 'badge', th.fileLevel ? 'File comment' : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? 'Outdated · probably here' : 'Outdated · moved') : state.reanchored.get(rkey(th)) === null ? 'Outdated · text not found' : 'Outdated'));
-    if (m.bot) d.querySelector('.who')?.append(el('span', 'badge bot', 'agent'));
-    if (i === 0 && th.kind === 'issue') d.querySelector('.who').append(el('span', 'badge', `On the ${where()}`));
+    if (i === 0 && (th.outdated || th.fileLevel)) {
+      const [label, tip] = th.fileLevel
+        ? th.applied ? ['Outside the diff · applied', 'The file now reads as this edit proposed']
+          : th.lost ? ['Outside the diff · text not found', 'The lines this edit was suggested for are no longer in the file as they were']
+          : (parseQuote(th.msgs[0].body).lines ? ['Outside the diff', 'On text the diff does not include. GitHub shows it as a comment on the file'] : ['On the file', 'A comment on the file, not on any of its lines'])
+        : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? ['Outdated · probably here', 'The text changed after this was written. This is the closest match'] : ['Outdated · moved', 'The lines changed after this was written. The same text was found here'])
+          : state.reanchored.get(rkey(th)) === null ? ['Outdated · text not found', 'The text this was written on is no longer in the file'] : ['Outdated', 'The lines this was written on have changed since'];
+      d.querySelector('.who').append(tipped(el('span', 'badge', label), tip));
+    }
+    if (m.bot) d.querySelector('.who')?.append(tipped(el('span', 'badge bot', 'Agent'), 'Written by a bot or an AI agent'));
+    if (i === 0 && th.kind === 'issue') d.querySelector('.who').append(tipped(el('span', 'badge where', `On the ${where()}`), `A comment on the ${where()} as a whole. It is shown here because it quotes this text`));
     if (folded && i > 0 && i < n - 1) mid.append(d); else card.append(d);
     if (i === 0 && th.reanchor) { const tn = thenNowEl(th); if (tn) card.append(tn); }
     if (folded && i === 0) {
@@ -1591,7 +1638,20 @@ function issueBlocks(th, path, leaves) {
   // No findable prose quote (a fenced code or diagram quote, or one shortened with "…"): the header Rico wrote,
   // **`path` L32–65**, still says which lines it is about. Lines are new-file lines: removed text is always in the diff.
   if (q.path !== path || !q.lines) return null;
-  const blocks = leaves.filter((l) => overlaps(l.b, q.lines.start, q.lines.end)).map((l) => l.e);
+  let { start, end } = q.lines;
+  // An edit suggested outside the diff says what the lines were: when the file has moved on, they are looked for again
+  const was = th.fileLevel ? proposalOld(th.msgs[0].body) : null;
+  if (was?.length) {
+    const lines = views.get(path)?.lines || [];
+    const next = proposalNew(th.msgs[0].body) || [];
+    let at = findLines(lines, was, start);
+    let n = was.length;
+    th.applied = false;
+    if (!at && next.length) { at = findLines(lines, next, start); n = next.length; th.applied = !!at; } // not as it was, but as proposed: the edit was made
+    th.lost = !at;
+    if (at) { start = at; end = at + n - 1; }
+  }
+  const blocks = leaves.filter((l) => overlaps(l.b, start, end)).map((l) => l.e);
   return blocks.length ? blocks : null;
 }
 
@@ -1608,8 +1668,8 @@ function renderGeneral() {
   box.textContent = '';
   box.hidden = !items.length;
   if (!items.length) return;
-  box.append(el('h3', null, `General · ${items.length} comment${items.length > 1 ? 's' : ''} on the ${where()}`));
-  for (const t of items) box.append(threadCard(t, renderGeneral));
+  box.append(el('h3', null, `On the ${where()} · ${items.length} comment${items.length > 1 ? 's' : ''}`));
+  for (const t of items) { const c = threadCard(t, renderGeneral); c.querySelector('.badge.where')?.remove(); box.append(c); } // the heading says where
 }
 function renderMargin() {
   if (!cur || !margin) return;
@@ -1623,9 +1683,16 @@ function renderMargin() {
   const oldLeaves = all.filter((l) => l.rm);
   const oldToNew = oldToNewMap(cur.rows);
   const raw = [
-    ...state.threads.filter((t) => t.path === path).map((t) => ({ th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'RIGHT' })),
+    ...state.threads.filter((t) => t.path === path).map((t) => {
+      // a file-level thread has no lines: it goes where its quote (or the L-range Rico wrote) points, else beside the file's first block
+      const about = t.fileLevel ? issueBlocks(t, path, newLeaves) : null;
+      const blocks = t.fileLevel ? about || (newLeaves.length ? [newLeaves[0].e] : null) : null;
+      // about the whole file: it sits by the top of the file but is not about that block, so hovering it lights up nothing
+      return { th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'RIGHT', whole: t.fileLevel && !about, ...(blocks ? { blocks, fixed: true } : {}) };
+    }),
     ...state.leftThreads.filter((t) => t.path === path).map((t) => ({ th: t, card: threadCard(t), start: t.start, end: t.end, id: t.id, side: 'LEFT' })),
   ];
+  const placedBefore = [...state.placed].filter(([, p]) => p === path).map(([id]) => id).join();
   for (const [id, p] of state.placed) if (p === path) state.placed.delete(id);
   for (const t of state.prThreads) { // PR-level comments that quote text from this file sit beside it
     const blocks = issueBlocks(t, path, newLeaves);
@@ -1633,6 +1700,7 @@ function renderMargin() {
     state.placed.set(t.id, path);
     raw.push({ th: t, card: threadCard(t), start: 0, end: 0, id: t.id, side: 'RIGHT', blocks, fixed: true });
   }
+  if ([...state.placed].filter(([, p]) => p === path).map(([id]) => id).join() !== placedBefore) renderFiles(); // the tree counts them
   let unplaced = 0;
   for (const it of raw) {
     let blocks;
@@ -1653,11 +1721,11 @@ function renderMargin() {
       }
     }
     it.blocks = blocks;
-    it.th.sinceChanged = !!(state.since && blocks.some((b) => b.classList.contains('since')));
-    if (it.th.sinceChanged) it.card.querySelector('.who')?.append(el('span', 'badge changed', 'Text changed'));
+    it.th.sinceChanged = !!(state.since && !it.whole && blocks.some((b) => b.classList.contains('since')));
+    if (it.th.sinceChanged) it.card.querySelector('.who')?.append(tipped(el('span', 'badge changed', 'Text changed'), 'The text this thread is on changed since the point you are comparing with'));
     const q = parseQuote(it.th.msgs[0].body).quote; // outdated lines found no block of their own, so there is nothing exact to show
     it.ranges = q && it.exact !== false ? quoteRanges(blocks, q) : [];
-    it.card.addEventListener('mouseenter', () => { if (it.ranges.length) hoverRanges(it.ranges); else it.blocks.forEach((b) => b.classList.add('hl')); });
+    it.card.addEventListener('mouseenter', () => { if (it.ranges.length) hoverRanges(it.ranges); else if (!it.whole) it.blocks.forEach((b) => b.classList.add('hl')); });
     it.card.addEventListener('mouseleave', () => { hoverRanges(null); it.blocks.forEach((b) => b.classList.remove('hl')); });
     cur.track.append(it.card);
     it.ribbon = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -1701,8 +1769,7 @@ function layoutBars(root) {
     bar.className = x.kind;
     bar.style.top = (x.top - base + 2) + 'px';
     bar.style.height = Math.max(4, x.bottom - x.top - 4) + 'px';
-    if (x.kind === 'since') bar.title = `Changed since ${what}`;
-    if (x.kind === 'sgone') bar.title = `Text removed since ${what}`;
+    bar.dataset.tip = x.kind === 'since' ? `Changed since ${what}` : x.kind === 'sgone' ? `Text removed since ${what}` : BAR_TIPS[x.kind]();
     return bar;
   });
   layer.replaceChildren(...bars);
@@ -1717,6 +1784,13 @@ function layoutBars(root) {
  * Spacing does not matter: a diagram or a paragraph break inside one changed section does not split its bar.
  * `kindOf(e)` names a block's bar, null for a block that has none (it ends the run), or undefined for one this column ignores. -> [{kind, top, bottom}] (viewport px) */
 const OUTLINE = new Set(['out', 'ctx']);
+// what each gutter bar means, shown when the pointer is on it (this replaced a legend above the document)
+const BAR_TIPS = {
+  chg: () => `Changed in this ${where()}`,
+  del: () => `Removed in this ${where()}`,
+  ctx: () => 'Unchanged, but inside the diff: a comment here goes on these lines',
+  out: () => `Unchanged and outside the diff: GitHub takes no line comments here, so a comment is posted on the ${isCommit() ? 'commit' : 'file'} and quotes the text`,
+};
 function barRuns(root, kindOf) {
   const runs = [];
   let open = null; // the run the next block may join
@@ -1747,13 +1821,31 @@ function barRuns(root, kindOf) {
 // Ribbons (SVG) tie every card to its words either way.
 let marginMode = (() => { try { const m = localStorage.getItem('rico:margin'); return ['auto', 'aligned', 'sync'].includes(m) ? m : 'auto'; } catch { return 'auto'; } })();
 const FOCUS = 0.35; // where in the window the "current" text is
-const toolbarH = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')) || 49;
+const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
+
+// On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
+const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s), startFileComment: (v) => startFileComment(v, null, { stay: true }) });
+
+createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
+const inbox = createInbox({ // every thread in the PR on one screen; a tap goes to that passage's threads
+  el, parseQuote,
+  // review threads, and the pull request's own comments that Rico placed beside the text they quote (they have a chip there too)
+  getThreads: () => [...[...state.threads, ...state.leftThreads].filter((t) => t.kind === 'review'), ...state.prThreads.filter((t) => state.placed.has(t.id)).map((t) => ({ ...t, path: state.placed.get(t.id) }))],
+  getQueue: () => state.queue || [],
+  fileOrder: () => [...views.keys()],
+  goTo: async (th) => {
+    await openFile(th.path);
+    await new Promise((r) => requestAnimationFrame(r));
+    if (!phone.openThread(th)) await focusThread(th);
+  },
+});
 
 function layoutMargin() {
   if (!margin) return;
   if (doc) layoutBars(doc);
   const v = cur;
   const wide = !matchMedia('(max-width: 1150px)').matches;
+  if (!wide || v.rail) phone.layoutRail(v);
   const note = margin.querySelector('[data-note]');
   const body = margin.parentElement;
   v.pts = null;
@@ -1825,6 +1917,7 @@ function drawRibbons(v, br) {
   const clip = v.pts ? mr : null; // synced: cards outside the sticky window are not visible, so neither are their ribbons
   for (const it of v.marginItems || []) {
     if (!it.ribbon || !it.blocks?.length) continue;
+    if (it.whole) { it.ribbon.style.display = 'none'; continue; } // about the whole file: no text to tie it to
     const ay = it.blocks[0].getBoundingClientRect().top + 12;
     const cy = it.card.getBoundingClientRect().top + 16;
     const hidden = (clip && (cy < clip.top || cy > clip.bottom)) || (ay < -40 && cy < -40) || (ay > innerHeight + 40 && cy > innerHeight + 40);
@@ -1937,7 +2030,7 @@ function activateAt(block) {
 }
 /** Scroll a heading to just below the sticky toolbar and its card's sticky file header (a plain scrollIntoView would leave it behind them). */
 function scrollToHeading(h) {
-  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')) || 49;
+  const bar = toolbarH();
   const head = h.closest('.file-card')?.querySelector('.file-header')?.offsetHeight || 44;
   window.scrollTo({ top: Math.max(0, h.getBoundingClientRect().top + scrollY - bar - head - 12) });
 }
@@ -2285,9 +2378,10 @@ function describeSelection(range) {
   return finishSelection(Math.min(a, z), Math.max(a, z), segmentsFor(range, { mixed }), range, { side, touchesRemoved: mixed });
 }
 
-function rangeText(start, end, anchor, side = 'RIGHT') {
+function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false) {
   const noun = side === 'LEFT' ? 'removed line' : 'line';
   const span = (x, y) => (x === y ? `${noun} ${x}` : `${noun}s ${x}–${y}`);
+  if (!anchor && fileLevel) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on this file, with this quote.`, warn: true };
   if (!anchor) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on the ${where()}, with this quote.`, warn: true };
   if (anchor.exact) return { text: `Comments on ${span(anchor.start, anchor.end)}`, warn: false };
   return { text: `You selected ${span(start, end)}; GitHub can anchor ${span(anchor.start, anchor.end)} (${isCommit() ? 'a commit comment is on one line' : 'one hunk'}). The full quote is included.`, warn: true };
@@ -2297,8 +2391,8 @@ function rangeText(start, end, anchor, side = 'RIGHT') {
 // Two icons: Comment (a speech bubble) and Suggest (a +/- change). The quote is added by itself when it helps.
 const BUBBLE = '<path d="M3 2.5h14A1.5 1.5 0 0 1 18.5 4v9a1.5 1.5 0 0 1-1.5 1.5H9.5L5.5 18v-3.5H3A1.5 1.5 0 0 1 1.5 13V4A1.5 1.5 0 0 1 3 2.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>';
 const GLYPH_PLUS = '<path d="M10 5.6v5.6M7.2 8.4h5.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/>';
-$('#sb-comment').innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${BUBBLE}${GLYPH_PLUS}</svg>`;
-$('#sb-suggest').innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.5h9.5a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 15V5A1.5 1.5 0 0 1 3 3.5Z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 7.5h5.8M4.6 11.8h5.8M7.5 9.6v4.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M15.5 2.5v5M13 5h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+$('#sb-comment').innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${BUBBLE}${GLYPH_PLUS}</svg><span class=\"sb-lbl\">Comment</span>`;
+$('#sb-suggest').innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.5h9.5a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 15V5A1.5 1.5 0 0 1 3 3.5Z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 7.5h5.8M4.6 11.8h5.8M7.5 9.6v4.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M15.5 2.5v5M13 5h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="sb-lbl">Suggest edit</span>';
 const selbar = $('#selbar');
 
 function marginSlot(range, rect) {
@@ -2321,10 +2415,13 @@ function showSelbar(sel, pt) {
     pt = { x: last.right, y: last.bottom - 8 };
   }
   sel.pt = pt;
+  $('#sb-info').textContent = selectionSummary(sel);
   const cs = suggestable(sel);
   const sg = $('#sb-suggest');
   sg.disabled = !cs.ok;
   sg.title = cs.ok ? 'Suggest an edit' : `Can’t suggest here: ${cs.reason}`;
+  const why = $('#sb-why'); // a phone has no hover to read that reason from, so the sheet says it
+  why.hidden = cs.ok; why.textContent = cs.ok ? '' : `No suggested edit here: ${cs.reason[0].toLowerCase()}${cs.reason.slice(1)}`;
   selbar.hidden = false;
   const w = selbar.offsetWidth;
   selbar.style.top = (pt.y - wrap.top + 12) + 'px';
@@ -2352,6 +2449,74 @@ $('#sb-comment').addEventListener('click', () => {
 });
 
 // the selection was cleared (click elsewhere, Esc, ...): the icons go away. An open composer manages itself.
+const phoneMq = matchMedia(PHONE_QUERY);
+let touchSel = 0;
+let sbPress = false; // a finger is on the bar: the selection may blink out, the bar stays until its button has been pressed
+selbar.addEventListener('pointerdown', (e) => { sbPress = true; e.preventDefault(); });
+for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (sbPress) setTimeout(() => { sbPress = false; const s = window.getSelection(); if (!selbar.hidden && !state.pending && (!s || s.isCollapsed || !s.rangeCount)) hideSelbar(); }, 400); }); // (a selection lost meanwhile takes the bar with it) // on the window: the press may be released off the bar
+// on a phone the selection settles after a pause: show the bar, and lift the page if the bar would cover the end of the selection
+// The selection the reader made by hand, kept so Sentence / Paragraph / Section always measure from it: Section then Sentence goes
+// back down, and pressing the chosen size again returns to the hand-made selection.
+let handSel = null; // a Range
+let ourSel = null; // the Range we last put in place (a size, or the hand-made one put back): not a new hand-made selection
+let grown = ''; // which size is on
+let fingers = 0;
+document.addEventListener('touchstart', (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
+for (const t of ['touchend', 'touchcancel']) document.addEventListener(t, (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
+const sameRange = (a, b) => !!a && !!b && a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0;
+function putSelection(r) {
+  ourSel = r.cloneRange();
+  const s = window.getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+}
+const markGrown = () => { for (const b of selbar.querySelectorAll('[data-grow]')) b.setAttribute('aria-pressed', String(b.dataset.grow === grown)); };
+function onTouchSelect() {
+  if (state.pending || !phoneMq.matches) return;
+  const s = window.getSelection();
+  const live = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null;
+  if (live && !sameRange(live, ourSel)) { // a new selection by hand
+    if (fingers > 0) { clearTimeout(touchSel); touchSel = setTimeout(onTouchSelect, 220); return; } // still dragging a handle: wait
+    handSel = live.cloneRange();
+    grown = '';
+    // Putting the same selection back from script makes the phone drop its own Copy / Look Up bubble, which would sit on the text
+    // above while our bar offers what a reviewer came for. The selection itself stays.
+    // It goes back the way it was made (anchor and focus), so a selection made backwards still grows from the same end.
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = s;
+    ourSel = live.cloneRange();
+    s.removeAllRanges();
+    s.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+  }
+  markGrown();
+  const was = !selbar.hidden;
+  onSelect();
+  if (was || selbar.hidden || !state.sel) return;
+  const r = state.sel.range.getBoundingClientRect();
+  const room = innerHeight - selbar.offsetHeight - 16;
+  if (r.bottom > room) window.scrollBy({ top: r.bottom - room, behavior: 'smooth' });
+}
+$('#selbar').addEventListener('click', (e) => { // Select: sentence, paragraph, section, each measured from the hand-made selection
+  const b = e.target.closest('[data-grow]');
+  if (!b || !state.sel || !cur) return;
+  const base = handSel && cur.doc.contains(handSel.commonAncestorContainer) ? handSel : state.sel.range;
+  if (!handSel || base !== handSel) handSel = base.cloneRange();
+  const back = grown === b.dataset.grow; // pressed again: back to the hand-made selection
+  const r = back ? handSel.cloneRange() : growRange(cur.doc, handSel, b.dataset.grow);
+  if (!r) return;
+  grown = back ? '' : b.dataset.grow;
+  markGrown();
+  putSelection(r);
+});
+$('#sb-copy').addEventListener('click', async () => { // the phone's own Copy went with its bubble: this one stands in
+  const b = $('#sb-copy');
+  const text = window.getSelection().toString() || state.sel?.quote || '';
+  if (!text) return;
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch { try { ok = document.execCommand('copy'); } catch { /* no clipboard */ } }
+  b.textContent = ok ? 'Copied' : 'Could not copy';
+  setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+});
+$('#sb-clear').addEventListener('click', () => { window.getSelection().removeAllRanges(); hideSelbar(); });
 document.addEventListener('selectionchange', () => {
   const s = window.getSelection();
   const gone = !s || s.isCollapsed || !s.rangeCount;
@@ -2359,7 +2524,8 @@ document.addEventListener('selectionchange', () => {
     if (gone && !composer.contains(document.activeElement) && !$('#c-body').value.trim() && !state.pending.about && !state.pending.rows) hideComposer();
     return;
   }
-  if (!selbar.hidden && gone) hideSelbar();
+  if (!selbar.hidden && gone && !sbPress) hideSelbar();
+  if (!gone && phoneMq.matches && !state.pending) { clearTimeout(touchSel); touchSel = setTimeout(onTouchSelect, 220); } // a long-press selection sends no mouse events
 });
 // Ctrl/Cmd+Alt+M: comment on the current selection (like Google Docs)
 document.addEventListener('keydown', (e) => {
@@ -2384,7 +2550,7 @@ function setSelHighlight(range) {
 }
 
 const SUG_PLACEHOLDER = 'Add a note (optional)…  (Ctrl/Cmd+Enter to post, Esc to dismiss)';
-const srcOf = (sel) => state.lines.slice(sel.anchor.start - 1, sel.anchor.end);
+const srcOf = (sel) => { const r = sel.anchor || sel; return (sel.view?.lines || state.lines).slice(r.start - 1, r.end); };
 function renderSugDiff() {
   const p = state.pending;
   const box = $('#c-sugdiff');
@@ -2398,6 +2564,25 @@ function renderSugDiff() {
   }
 }
 $('#c-sugtext').addEventListener('input', () => { renderSugDiff(); persistComposer(); placeComposer(state.pending.range, state.pending.rect); });
+
+/**
+ * Open the comment box for a comment on the whole file (no quote, no lines). It sits where the thread will: beside the top of
+ * the file in the margin (below the file header in the Source diff). `draft` brings back unsent text.
+ */
+async function startFileComment(v, draft = null, { stay = false } = {}) {
+  if (state.pending && $('#c-body').value.trim()) { composer.classList.remove('pulse'); void composer.offsetWidth; composer.classList.add('pulse'); return; } // don't clobber a draft
+  if (!v.loaded || v.card.classList.contains('collapsed') || cur !== v) await openFile(v.file.filename);
+  else if (!stay) v.card.scrollIntoView({ block: 'start' }); // from the phone's thread screen: the page behind it stays put
+  if (!v.loaded) return;
+  use(v);
+  const first = v.mode === 'rendered' ? leafBlocks(v.doc).find((e) => !isRemoved(e)) : null;
+  const range = document.createRange();
+  if (first) { range.setStartBefore(first); range.setEndAfter(first); } else range.selectNodeContents(v.card.querySelector('.file-header'));
+  showComposer({
+    fileComment: true, view: v, start: 1, end: 1, side: 'RIGHT', quote: '', segments: [], quoteMd: '', anchor: null, includeDefault: false,
+    range, rect: first ? null : v.card.querySelector('.file-header').getBoundingClientRect(), body: draft?.body || '',
+  });
+}
 
 function showComposer(sel, suggest = sel.suggest) {
   sel.view = sel.view || cur;
@@ -2418,37 +2603,39 @@ function showComposer(sel, suggest = sel.suggest) {
     q.append(el('div', 'q-gap', `⋯ ${pv.omitted} more lines ⋯`));
     q.append(pv.tail.join('\n'));
   }
-  const rt = rangeText(sel.start, sel.end, sel.anchor, sel.side);
+  const fileLevel = fileLevelOk(sel);
+  const rt = sel.fileComment ? { text: 'Comment on this file, not on any of its lines', warn: false } : rangeText(sel.start, sel.end, sel.anchor, sel.side, fileLevel);
   $('#c-err').textContent = '';
   const rv = $('#c-review');
   const batching = !!state.pendingReview || hasPending();
   rv.textContent = batching ? 'Add to review' : 'Start a review';
-  rv.disabled = !sel.anchor;
+  rv.disabled = !sel.anchor && !fileLevel;
   rv.hidden = isCommit(); // commits have no reviews
-  rv.title = sel.anchor ? 'Keep this comment pending on GitHub until you finish the review' : `Text outside the diff can only be posted as a single comment on the ${where()}`;
+  rv.title = sel.anchor || fileLevel ? 'Keep this comment pending on GitHub until you finish the review' : `Text outside the diff can only be posted as a single comment on the ${where()}`;
   const rEl = $('#c-range');
   rEl.textContent = rt.text + (sel.touchesRemoved ? ' — includes removed text (quoted)' : '') + (state.stale ? ' — this PR has new commits since you loaded it; line numbers may have moved.' : '');
   rEl.classList.toggle('warn', rt.warn);
   const inc = $('#c-qinc');
   inc.checked = sel.includeDefault;
   inc.disabled = !sel.anchor; // unanchored comments live in the summary, where the quote is the only context
-  $('#c-qnote').textContent = sel.anchor ? (sel.includeDefault ? '' : 'GitHub already shows these lines') : 'required: goes in the summary';
+  $('#c-qnote').textContent = sel.anchor ? (sel.includeDefault ? '' : 'GitHub already shows these lines') : fileLevel ? 'required: the file comment has no lines' : 'required: goes in the summary';
   $('#c-quote').hidden = !inc.checked;
   $('#c-qtext').value = sel.quoteMd;
   $('#c-qtext').hidden = true;
   $('#c-qedit').setAttribute('aria-expanded', 'false');
   $('#c-body').value = sel.body || '';
   $('#c-suggest').hidden = !sel.suggest;
-  $('#c-body').placeholder = sel.suggest ? SUG_PLACEHOLDER : 'Leave a comment…  (Ctrl/Cmd+Enter to post, Esc to dismiss)';
+  $('#c-body').placeholder = (sel.suggest ? SUG_PLACEHOLDER : 'Leave a comment…  (Ctrl/Cmd+Enter to post, Esc to dismiss)').replace(matchMedia(PHONE_QUERY).matches ? /\s*\(Ctrl.*$/ : /$^/, ''); // no keyboard shortcuts on a phone
   if (sel.suggest) {
     $('#c-sugtext').value = sel.sugText ?? srcOf(sel).join('\n');
     $('#c-quote').hidden = true;
-    rEl.textContent = `Suggests an edit to ${sel.anchor.start === sel.anchor.end ? 'line ' + sel.anchor.start : `lines ${sel.anchor.start}–${sel.anchor.end}`} (whole lines; the author can apply it with one click)`;
+    const r = sel.anchor || sel;
+    rEl.textContent = `Suggests an edit to ${r.start === r.end ? 'line ' + r.start : `lines ${r.start}–${r.end}`} ${sel.anchor ? '(whole lines; the author can apply it with one click)' : '(whole lines, outside the diff: posted on the file as a diff for the author to apply by hand)'}`;
     rEl.classList.remove('warn');
     renderSugDiff();
   }
   composer.hidden = false;
-  setSelHighlight(sel.about || sel.rows ? null : sel.range); // an element or a diff line highlights itself, not a text range
+  setSelHighlight(sel.about || sel.rows || sel.fileComment ? null : sel.range); // an element or a diff line highlights itself, not a text range
   for (const r of sel.rows || []) r.classList.add('d-sel');
   placeComposer(sel.range, sel.rect);
   (sel.suggest ? $('#c-sugtext') : $('#c-body')).focus({ preventScroll: true });
@@ -2516,8 +2703,8 @@ function persistComposer() {
   const body = $('#c-body').value;
   const edited = !!p?.suggest && $('#c-sugtext').value !== srcOf(p).join('\n');
   if (!p || (!body.trim() && !edited) || !p.view) return draftSet('composer', null);
-  const { start, end, side, quote, quoteMd, anchor, includeDefault, touchesRemoved, about, aboutShort, diagram, suggest } = p;
-  draftSet('composer', { path: p.view.file.filename, start, end, side, quote, quoteMd, anchor, includeDefault, touchesRemoved, about, aboutShort, diagram, body, suggest, sugText: suggest ? $('#c-sugtext').value : undefined });
+  const { start, end, side, quote, quoteMd, anchor, includeDefault, touchesRemoved, about, aboutShort, diagram, suggest, fileComment } = p;
+  draftSet('composer', { path: p.view.file.filename, start, end, side, quote, quoteMd, anchor, includeDefault, touchesRemoved, about, aboutShort, diagram, body, suggest, fileComment, sugText: suggest ? $('#c-sugtext').value : undefined });
 }
 
 const hasPending = () => [...state.threads, ...state.leftThreads].some((t) => t.msgs.some((m) => m.pending));
@@ -2530,7 +2717,7 @@ async function submitComposer(mode) {
   if (p?.suggest) { // a suggestion: the replacement lines are the comment, the note is optional
     const next = $('#c-sugtext').value;
     if (next.replace(/\n$/, '') === srcOf(p).join('\n')) return showErr(err, { message: 'No change yet: edit the lines above to suggest something.' });
-    body = suggestionBody(next, body);
+    body = p.anchor ? suggestionBody(next, body) : proposalBody(srcOf(p), next, body);
   } else if (!p || !body) return $('#c-body').focus();
   if (state.preview) { persistComposer(); return showErr(err, { message: 'Sign in with GitHub to comment.', signin: true }); }
   const view = p.view;
@@ -2538,14 +2725,16 @@ async function submitComposer(mode) {
     path: view.file.filename, side: p.side || 'RIGHT', start: p.start, end: p.end, quote: p.quote, anchor: p.anchor, body,
     about: p.aboutShort || '', // diagram element, so the comment says what it is about on GitHub
     includeQuote: p.suggest ? false : p.anchor ? $('#c-qinc').checked : true, // a suggestion is its own quote
-    quoteMd: $('#c-qtext').value.trim(), // markdown actually posted
+    quoteMd: p.suggest && !p.anchor ? '' : $('#c-qtext').value.trim(), // markdown actually posted (a proposed edit shows the lines itself)
     lines: (p.side === 'LEFT' ? view.oldLines || [] : view.lines).slice(p.start - 1, p.end), // the selected source lines, in case GitHub can anchor fewer
     sha: p.side === 'LEFT' ? state.pr.baseSha : state.pr.headSha,
   };
   draftSet('composer', null);
   hideComposer();
   window.getSelection().removeAllRanges();
-  postThread(view, c, p.anchor && !isCommit() ? mode : 'single'); // text outside the diff can only be a PR (or commit) comment; a commit has no reviews
+  c.fileLevel = fileLevelOk(p, view);
+  c.fileComment = !!p.fileComment; // the whole file: the comment is just what was typed
+  postThread(view, c, (p.anchor || c.fileLevel) && !isCommit() ? mode : 'single'); // other text outside the diff can only be a PR (or commit) comment; a commit has no reviews
 }
 
 /** Show the comment in the margin at once ("posting…"), send it, then swap in GitHub's version (or the reason it failed). */
@@ -2564,6 +2753,12 @@ function postThread(view, c, mode) {
       : mode === 'review'
       ? (await apiPost('/api/pending/add', { ...prRef(), comment: { ...line, commit_id: state.pr.headSha } })).comment
       : apiPost('/api/comment', { ...prRef(), comment: { ...line, commit_id: state.pr.headSha } }));
+  } else if (c.fileLevel) { // a file-level review thread: about some text, the body names its lines and quotes it; about the file, it is just the comment
+    msg.body = c.fileComment ? c.body : buildPrComment(c);
+    th = { id: msg.id, kind: 'review', path: c.path, start: c.start, end: c.end, side: 'RIGHT', msgs: [msg], outdated: false, fileLevel: true, info: null, local: true, pending: mode === 'review' };
+    state.threads.push(th);
+    const comment = { path: c.path, subject_type: 'file', body: msg.body, commit_id: state.pr.headSha };
+    send = async () => (mode === 'review' ? (await apiPost('/api/pending/add', { ...prRef(), comment })).comment : apiPost('/api/comment', { ...prRef(), comment }));
   } else {
     msg.body = buildPrComment(c);
     th = { id: 'i' + msg.id, kind: 'issue', msgs: [msg], side: 'RIGHT', local: true };
@@ -2743,7 +2938,7 @@ $('#discard').addEventListener('click', async () => {
   } catch (e) { const d = el('div', 'err'); showErr(d, e); $('#result').replaceChildren(d); }
 });
 
-$('#stale-reload').addEventListener('click', () => { const p = state.pr; if (p.kind === 'commit') { if (p.branch) goLatest(); return; } location.assign(prPath({ owner: p.owner, repo: p.repo, number: p.number }) + location.search); });
+$('#stale-reload').addEventListener('click', () => { const p = state.pr; if (p.kind === 'commit') { if (p.branch) goLatest(); return; } const q = new URLSearchParams(location.search); q.delete('at'); location.assign(prPath({ owner: p.owner, repo: p.repo, number: p.number }) + (q.size ? '?' + q : '')); }); // the newest, so not the commit this page was pinned to
 
 // ---------- unsent comment, after a reload or sign-in ----------
 async function restoreComposer() {
@@ -2752,6 +2947,7 @@ async function restoreComposer() {
   const v = views.get(d.path);
   if (!v) return;
   try {
+    if (d.fileComment) return void await startFileComment(v, d);
     if (!v.loaded) await loadView(v);
     use(v);
     if (v.mode !== 'rendered') return;
@@ -3060,7 +3256,7 @@ function renderSteps(nav) {
     row.dataset.id = st.id;
     if (cs && cs.id === st.id) row.setAttribute('aria-current', 'true');
     const q = st.kind === 'file' ? v?.markers?.filter((m) => m.kind === 'clarify').length || 0 : 0;
-    const n = st.path && st.kind === 'file' ? state.threads.filter((t) => t.path === st.path).length : 0;
+    const [n, nTitle] = st.path && st.kind === 'file' ? fileCount(st.path) : [0, ''];
     const done = st.kind === 'file' || st.kind === 'section' ? (st.path && state.viewed.has(st.path)) : f.visited.has(st.id);
     const vd = VERDICT_MARK[f.verdicts[st.id]];
     row.innerHTML = `<span class="stepno">${i + 1}</span><span class="nm" title="${esc(st.path || st.label)}"><b>${esc(st.label)}</b> <small>${esc(st.sub || (st.source === 'plain' ? '' : (st.path || '').split('/').pop()))}</small></span>`
@@ -3068,7 +3264,7 @@ function renderSteps(nav) {
       + (q ? `<span class="qcount" title="${q} open question${q > 1 ? 's' : ''}">? ${q}</span>` : '')
       + (vd ? `<span class="verdict v-${f.verdicts[st.id]}" title="${vd[1]}">${vd[0]}</span>` : '')
       + (done ? `<span class="tick" title="${st.kind === 'file' ? 'Viewed' : 'Done'}">${icon('check')}</span>` : st.kind === 'file' && state.dismissed.has(st.path) ? '<span class="tick changed" title="Viewed before, but changed since">●</span>' : '')
-      + (n ? `<span class="Counter" title="${n} comment${n > 1 ? 's' : ''}">${n}</span>` : '');
+      + (n ? `<span class="Counter" title="${nTitle}">${n}</span>` : '');
     row.addEventListener('click', () => openStep(st.id));
     nav.append(row);
   });
@@ -3450,7 +3646,7 @@ function renderSinceBar() {
   const bar = $('#since-bar');
   bar.textContent = '';
   document.body.classList.toggle('since-on', !!state.since && state.pr?.kind !== 'commit'); // the PR's own marks step back while this layer is on
-  if (!state.pr || state.pr.kind === 'commit' || !state.baselines.length) { bar.hidden = true; $('#legend-since').hidden = true; return; }
+  if (!state.pr || state.pr.kind === 'commit' || !state.baselines.length) { bar.hidden = true; return; }
   bar.hidden = false;
   const label = el('label', 'since-label', 'Changes ');
   const sel = el('select');
@@ -3468,8 +3664,6 @@ function renderSinceBar() {
     c.id = 'since-count';
     bar.append(c);
   }
-  $('#legend-since').hidden = !state.since;
-  $('#legend-since-what').textContent = state.since ? ({ review: 'your review', visit: 'your last visit' }[state.since.kind] || state.since.sha.slice(0, 7)) : '';
 }
 
 function setSince(sha) {
@@ -3693,6 +3887,7 @@ function updateQueue() {
   const bar = $('#queue-bar');
   const items = queueItems();
   state.queue = items;
+  inbox.refresh();
   const sig = items.map((it) => `${it.th.id}:${it.reply ? 'r' : ''}${it.changed ? 'c' : ''}:${it.th.msgs.length}`).join('|');
   if (bar.dataset.sig === sig && (items.length ? !bar.hidden : bar.hidden)) return; // nothing changed: leave the list alone (it may be open, or in the middle of a click)
   bar.dataset.sig = sig;
@@ -3705,7 +3900,7 @@ function updateQueue() {
   menu.open = wasOpen;
   const sum = el('summary', 'btn');
   sum.innerHTML = `${icon('comment-discussion')} Needs you <span class="Counter">${items.length}</span>`;
-  sum.title = 'Threads waiting on you. Press ] and [ to step through them.';
+  sum.title = 'Threads that need you. Press ] and [ to step through them.';
   const pop = el('div', 'menu-pop queue-pop');
   for (const it of items) {
     const last = it.th.msgs[it.th.msgs.length - 1];
@@ -3825,7 +4020,7 @@ if (here) {
   const ref = here.number ? `${here.owner}/${here.repo}#${here.number}` : here.branch ? `https://github.com/${here.owner}/${here.repo}/tree/${here.branch}` : `${here.owner}/${here.repo}@${here.sha}`;
   $('#pr').value = here.instance === 'github.com' ? ref : '';
   if (here.instance !== 'github.com') status(`Only github.com is supported (this link is for ${here.instance}).`, true);
-  else loadPr(ref, new URLSearchParams(location.search).get('file'), here.number ? here.sha : '', false, here.number ? '' : new URLSearchParams(location.search).get('branch') || '');
+  else loadPr(ref, new URLSearchParams(location.search).get('file'), here.number ? pinnedSha(location.pathname, location.search) : '', false, here.number ? '' : new URLSearchParams(location.search).get('branch') || '');
 } else if (h.get('pr')) { $('#pr').value = h.get('pr'); loadPr(h.get('pr'), h.get('f')); } // older #pr=… links
 renderPanel();
 const onExplore = location.pathname === '/explore';
@@ -3848,8 +4043,7 @@ showWho().then(() => {
 const setMergeWords = (on) => {
   mergeWordsOn = on;
   try { localStorage.setItem('rico:merge', on ? 'on' : 'off'); } catch { /* ignore */ }
-  const b = $('#merge-toggle');
-  if (b) b.setAttribute('aria-pressed', String(on));
+  labelMerge();
   hideComposer();
   const here = topCardView(); // every rendered card is redrawn, and all of them change height: keep the line being read where it is
   const at = here && readingAnchor(here);
@@ -3858,5 +4052,29 @@ const setMergeWords = (on) => {
   if (here) restoreAnchor(here, at);
 };
 $('#merge-toggle')?.addEventListener('click', () => setMergeWords(!mergeWordsOn));
-$('#merge-toggle')?.setAttribute('aria-pressed', String(mergeWordsOn));
+const labelMerge = () => { const b = $('#merge-toggle'); if (b) { b.setAttribute('aria-pressed', String(mergeWordsOn)); b.textContent = `Word diff: ${mergeWordsOn ? 'inline' : 'separate blocks'}`; } };
+labelMerge();
+
+// One tooltip for everything that carries data-tip: it appears at once on hover or keyboard focus, and on a tap where there is no hover.
+{
+  const tip = el('div'); tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.append(tip);
+  let on = null;
+  const hide = () => { on = null; tip.hidden = true; };
+  const show = (t) => {
+    if (on === t) return;
+    on = t; tip.textContent = t.dataset.tip; tip.hidden = false;
+    const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const top = r.top - h - 6 >= 4 ? Math.min(r.top, innerHeight - 4) - h - 6 : Math.max(r.top, 0) + Math.min(r.height, 24) + 6;
+    tip.style.left = Math.max(4, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 4)) + 'px';
+    tip.style.top = Math.max(4, top) + 'px';
+  };
+  const find = (e) => e.target.closest?.('[data-tip]');
+  let touched = 0; // a tap also sends mouse events, some of them on whatever is under the finger afterwards: taps go through click alone
+  document.addEventListener('touchstart', () => { touched = Date.now(); }, { passive: true, capture: true });
+  document.addEventListener('mouseover', (e) => { if (Date.now() - touched < 1000) return; const t = find(e); if (t) show(t); else hide(); });
+  document.addEventListener('focusin', (e) => { const t = find(e); if (t) show(t); else hide(); });
+  document.addEventListener('click', (e) => { const t = find(e); if (t && on !== t) show(t); else if (!t) hide(); });
+  document.addEventListener('scroll', hide, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+}
 window.__rico = { setSince, goStep, gotoId, focusThread, updateQueue, queueItems, setViewed, nextQuestion, setMergeWords, setMarginMode: (m) => { marginMode = m; try { localStorage.setItem('rico:margin', m); } catch { /* ignore */ } layoutAll(); labelMargin(); }, setPollMs: (n) => { pollMs = n; schedulePoll(); }, state, views, use, openFile, describeSelection, groupThreads, applyComments, refreshComments, postThread };
