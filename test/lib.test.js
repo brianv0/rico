@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, parseTrailers, buildReceipt, agentSignals
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
 
 test('parsePrRef accepts urls and short forms', () => {
@@ -812,4 +812,55 @@ test('proposalNew: the lines as an out-of-diff edit proposed them, to tell an ap
   const { proposalNew } = await import('../public/lib.js');
   assert.deepEqual(proposalNew(proposalBody(['keep me', 'old line'], 'keep me\nnew line')), ['keep me', 'new line']);
   assert.equal(proposalNew('plain'), null);
+});
+
+// ---------- links whose target changed ----------
+const show = (parts) => parts.map((p) => (p.k === '=' ? p.t : p.k === '-' ? `[-${p.t}]` : `{+${p.t}}`)).join('');
+
+test('urlDiff: only the changed segments are marked; the rest of the URL stays plain', () => {
+  assert.equal(show(urlDiff('https://docs.example.com/v1/setup', 'https://docs.example.com/v2/setup')), 'https://docs.example.com/[-v1]{+v2}/setup');
+  assert.equal(show(urlDiff('https://wiki.example.com/arch', 'https://wiki.example.com/arch-2026')), 'https://wiki.example.com/arch{+-2026}'); // an addition, not a replacement
+  assert.equal(show(urlDiff('https://x.io/runbooks/2025/incident-response-v3.md', 'https://x.io/runbooks/2026/incident-response-v4.md')), 'https://x.io/runbooks/[-2025]{+2026}/incident-response-[-v3]{+v4}.md');
+  assert.equal(show(urlDiff('https://a.example.com/x', 'https://a.example.com/x')), 'https://a.example.com/x');
+});
+
+test('urlDiff: two unrelated URLs read as one removal and one insertion, not a scatter of matching slashes and dots', () => {
+  const d = urlDiff('https://chat.example.com/support-old', 'https://docs.other.org/help/payments');
+  assert.equal(show(d), 'https://[-chat.example.com/support-old]{+docs.other.org/help/payments}');
+  // the parts always rebuild both URLs
+  const rebuild = (parts, k) => parts.filter((p) => p.k === '=' || p.k === k).map((p) => p.t).join('');
+  for (const [a, b] of [['https://a/b/c', 'https://a/x/c'], ['http://e.com', 'https://e.com/'], ['', 'https://n.io'], ['mailto:a@b.c', 'mailto:a@d.c']]) {
+    const p = urlDiff(a, b);
+    assert.equal(rebuild(p, '-'), a);
+    assert.equal(rebuild(p, '+'), b);
+  }
+});
+
+test('urlDiff: a very long URL does not cost a quadratic table', () => {
+  const a = 'https://e.com/' + 'a/'.repeat(3000);
+  const b = 'https://e.com/' + 'b/'.repeat(3000);
+  const t = Date.now();
+  const p = urlDiff(a, b);
+  assert.ok(Date.now() - t < 200);
+  assert.equal(p.filter((x) => x.k !== '+').map((x) => x.t).join(''), a);
+  assert.equal(p.filter((x) => x.k !== '-').map((x) => x.t).join(''), b);
+  assert.equal(p.filter((x) => x.k === '-').length, 1); // one removal, one insertion
+});
+
+test('linkChanges: a link with the same text and another target is changed; the same target is not', () => {
+  const o = [{ text: 'setup guide', href: 'https://e.com/v1' }, { text: 'docs', href: 'https://e.com/docs' }];
+  const n = [{ text: 'setup guide', href: 'https://e.com/v2' }, { text: 'docs', href: 'https://e.com/docs' }];
+  assert.deepEqual(linkChanges(o, n, 'See the setup guide and the docs.'), [{ i: 0, old: 'https://e.com/v1' }]);
+  assert.deepEqual(linkChanges(o, o, ''), []);
+});
+
+test('linkChanges: a link put around words that were already there is added; a link on new words is the word diff\'s to show', () => {
+  const n = [{ text: 'rollback plan', href: 'https://e.com/rb' }, { text: 'brand new', href: 'https://e.com/n' }];
+  assert.deepEqual(linkChanges([], n, 'Read the notes and the rollback plan first.'), [{ i: 0, old: null }]);
+});
+
+test('linkChanges: the same link text twice pairs in order; whitespace in the text does not matter', () => {
+  const o = [{ text: 'here', href: 'https://e.com/1' }, { text: 'here', href: 'https://e.com/2' }];
+  const n = [{ text: 'here', href: 'https://e.com/1' }, { text: ' here\n', href: 'https://e.com/3' }];
+  assert.deepEqual(linkChanges(o, n, 'here and here'), [{ i: 1, old: 'https://e.com/2' }]);
 });

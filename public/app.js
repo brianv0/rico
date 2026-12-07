@@ -5,7 +5,7 @@ import {
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups } from './lib.js';
+import { patchHunkRanges, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -974,6 +974,7 @@ function renderRemoved(v) {
   // (pairs by what the blocks say are for removed blocks alone: with nothing removed, every block against every block is wasted)
   const similar = v.rows.some((r) => r.type === 'del') ? pairBlocks(oldLeaves.map((l) => l.e.textContent), newLeaves.map((l) => l.e.textContent), 0.5).map(([i, j]) => [i, j]) : [];
   const plan = removalPlan(v.rows, oldLeaves.map((l) => desc(l, old)), newLeaves.map((l) => desc(l, v.doc)), similar);
+  const paired = new Set(); // new blocks compared with the block they replaced
   for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1'; // unchanged lines in a new place: they count as changed
   for (const g of plan.groups) {
     const target = g.before >= 0 ? newLeaves[g.before] : null;
@@ -990,10 +991,15 @@ function renderRemoved(v) {
       } else c = placeRemoved(v, old, L, target, prev, g.afterNew);
       last = c ? [L, c] : null;
       if (prev && c && c.previousSibling === prev.e) { prev.e = c; prev.b.e = g.afterNew; } // the next one follows it, so they keep their order
-      // word-level marks, between a removed block and the one that took its place
-      if (c && g.pair !== undefined && !(mergeWordsOn && mergeWords(c, target.e))) markWords(c, target.e);
+      // word-level marks, between a removed block and the one that took its place (and its links that now go elsewhere)
+      if (c && g.pair !== undefined && target) {
+        const links = markLinks(c, target.e, 'lold');
+        paired.add(target.e);
+        if (!(mergeWordsOn && mergeWords(c, target.e, links))) markWords(c, target.e);
+      }
     }
   }
+  if (v.rows.some((r) => (r.type === 'del' || r.type === 'add') && REF_DEF.test(r.text))) markRefLinks(oldLeaves.map((l) => l.e), newLeaves.map((l) => l.e), 'lold', paired);
 }
 
 // GitHub-style merged paragraph: the new block keeps its place, and the words that were removed are shown inline (struck
@@ -1001,13 +1007,13 @@ function renderRemoved(v) {
 // (.away), as the anchor for comments on old lines. Selection code reads three kinds of text inside such a block:
 // unchanged and inserted words are the new file (RIGHT), words inside .wdel are the old file (LEFT).
 let mergeWordsOn = (() => { try { return localStorage.getItem('rico:merge') !== 'off'; } catch { return true; } })();
-function mergeWords(oldEl, newEl) {
+function mergeWords(oldEl, newEl, links = 0) {
   const tag = oldEl.tagName;
   if (tag !== newEl.tagName || !/^(P|H[1-6]|LI)$/.test(tag) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.querySelector('.wdel')) return false;
   const oldText = oldEl.textContent;
   const newText = newEl.textContent;
   const { groups, same } = diffGroups(oldText, newText, 3);
-  if (!same || !groups.length) return false; // nothing in common: it is a rewrite, keep the two whole blocks
+  if (!same || (!groups.length && !links)) return false; // nothing in common: it is a rewrite, keep the two whole blocks
   wrapRanges(newEl, groups.filter((g) => g.ins).map((g) => g.ins), 'wa');
   for (const g of groups.filter((x) => x.del).reverse()) insertDeleted(newEl, g.at, oldText.slice(g.del[0], g.del[1]).replace(/\s+/g, ' '), newText);
   newEl.classList.add('wmerge');
@@ -1034,6 +1040,105 @@ function insertDeleted(root, at, text, newText) {
   if (at < newText.length && !/\s/.test(newText[at]) && !insHere) frag.append(' ');
   (anchor ? anchor.parentNode : root).insertBefore(frag, anchor || null);
 }
+
+// ---------- links whose target changed ----------
+// The same words linking somewhere else is a change the word diff cannot see (it reads the text). Such a link is marked like a
+// changed word (.lchg: in this PR, the old target in data-lold; .lsince: since your review, in data-lsold; '' = there was no
+// link). A click on it opens a small box with what the URL was and is (openLinkPop).
+const REF_DEF = /^ {0,3}\[[^\]]+\]:\s*\S/; // a reference definition: [label]: url
+const linkList = (root) => [...root.querySelectorAll('a[href]')].filter((a) => !a.classList.contains('anchor')).map((a) => ({ a, text: a.textContent, href: a.getAttribute('href') }));
+function markLinks(oldEl, newEl, attr) {
+  if (!oldEl || !newEl) return 0;
+  const n = linkList(newEl);
+  if (!n.length) return 0;
+  const ch = linkChanges(linkList(oldEl), n, oldEl.textContent);
+  for (const { i, old } of ch) {
+    n[i].a.classList.add(attr === 'lold' ? 'lchg' : 'lsince');
+    n[i].a.dataset[attr] = old ?? '';
+  }
+  return ch.length;
+}
+// A reference definition that changed moves the links that use it, in blocks whose own lines did not change: mark those, by
+// finding each such block's old self (the same text, once on each side). Only called when a changed line is a definition.
+function markRefLinks(oldEls, newEls, attr, done) {
+  const key = (e) => e.tagName + '\u0000' + e.textContent.replace(/\s+/g, ' ').trim();
+  const count = (els) => { const m = new Map(); for (const e of els) if (e.querySelector('a[href]')) { const k = key(e); m.set(k, m.has(k) ? null : e); } return m; };
+  const olds = count(oldEls);
+  const news = count(newEls);
+  for (const [k, e] of news) if (e && !done.has(e) && olds.get(k)) markLinks(olds.get(k), e, attr);
+}
+
+let linkPop = null; // {box, a}
+function closeLinkPop(refocus = false) {
+  if (!linkPop) return;
+  const { box, a } = linkPop;
+  linkPop = null;
+  box.remove();
+  if (refocus && a.isConnected) a.focus();
+}
+const showUrl = (u) => u.replace(/^https?:\/\//, '');
+function openLinkPop(a, focus) {
+  closeLinkPop();
+  const now = a.getAttribute('href');
+  const box = el('div', 'lpop');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'Where this link goes');
+  const diff = (old) => {
+    const d = el('div', 'lp-d');
+    const parts = urlDiff(old, now);
+    if (parts[0]?.k === '=' && /^https?:\/\//.test(parts[0].t)) parts[0] = { k: '=', t: showUrl(parts[0].t) }; // the scheme says nothing when both have it
+    for (const p of parts) d.append(p.k === '=' ? p.t : el(p.k === '-' ? 'del' : 'ins', null, p.t));
+    box.append(d);
+  };
+  const row = (label, url, cls) => {
+    const r = el('div', 'lp-row ' + cls);
+    r.append(el('b', null, label));
+    if (/^(https?:|mailto:)/i.test(url)) { // anything else (a fragment, a relative path) means nothing from here: shown, not followed
+      const l = el('a', null, showUrl(url));
+      l.href = url;
+      l.target = '_blank';
+      l.rel = 'noopener noreferrer';
+      l.title = url;
+      r.append(l, el('span', 'lp-go', '↗'));
+    } else { const t = el('span', 'lp-u', url); t.title = url; r.append(t); }
+    box.append(r);
+  };
+  const pr = a.classList.contains('lchg') ? a.dataset.lold : undefined;
+  const since = a.classList.contains('lsince') ? a.dataset.lsold : undefined;
+  const sinceWhen = state.since?.kind === 'review' ? 'your review' : 'then';
+  if (pr !== undefined) { box.append(el('div', 'lp-h', `Link ${pr ? 'changed' : 'added'} in this ${isCommit() ? 'commit' : 'PR'}`)); if (pr) diff(pr); }
+  if (since !== undefined && since !== pr) { box.append(el('div', 'lp-h', `Link ${since ? 'changed' : 'added'} since ${sinceWhen}`)); if (since) diff(since); }
+  if (pr) row('Was', pr, 'was');
+  if (since && since !== pr) row(state.since?.kind === 'review' ? 'Review' : 'Then', since, 'then');
+  row('Now', now, 'now');
+  document.body.append(box);
+  linkPop = { box, a };
+  placeLinkPop();
+  if (focus) box.querySelector('a')?.focus();
+}
+// Under the last line the link is on (a link can wrap), inside the text column; above it only when there is no room below.
+function placeLinkPop() {
+  if (!linkPop) return;
+  const { box, a } = linkPop;
+  const rects = a.getClientRects();
+  if (!a.isConnected || !rects.length) { closeLinkPop(); return; } // redrawn, or hidden (a closed <details>, a collapsed file)
+  const first = rects[0];
+  const last = rects[rects.length - 1];
+  const col = (a.closest('.markdown-body') || document.body).getBoundingClientRect();
+  const lo = Math.max(col.left, 8);
+  const hi = Math.min(col.right, innerWidth - 8);
+  const w = box.offsetWidth;
+  const h = box.offsetHeight;
+  const left = Math.max(8, Math.min(Math.max(lo, last.left), hi - w)); // wider than the column (a phone): past its edge, never past the screen's
+  let top = last.bottom + 6;
+  if (top + h > innerHeight - 8 && first.top - 6 - h > 8 + (innerHeight - last.bottom)) top = first.top - 6 - h;
+  box.style.left = `${left + scrollX}px`;
+  box.style.top = `${top + scrollY}px`;
+}
+document.addEventListener('pointerdown', (e) => { if (linkPop && !linkPop.box.contains(e.target) && e.target.closest?.('a') !== linkPop.a) closeLinkPop(); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && linkPop) closeLinkPop(linkPop.box.contains(document.activeElement)); });
+addEventListener('resize', placeLinkPop);
+document.addEventListener('toggle', placeLinkPop, true); // a <details> closed over it
 
 // Wrap the words that differ between a removed block and its new counterpart (text nodes only: the text and data-l stay the same).
 function markWords(oldEl, newEl) {
@@ -1095,6 +1200,7 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
 }
 
 function renderDoc(text) {
+  closeLinkPop();
   doc.innerHTML = safeHtml(md.render(text));
   renderRemoved(cur);
   decorateSpec(cur);
@@ -1970,6 +2076,13 @@ $('#cards').addEventListener('click', (e) => {
   const v = viewOfNode(e.target);
   const cell = e.target.closest && e.target.closest('.d-num');
   if (cell && v && v.mode === 'source') { use(v); onLineClick(v, cell, e.shiftKey); return; }
+  const moved = e.target.closest && e.target.closest('a.lchg, a.lsince');
+  if (moved && v && v.mode === 'rendered' && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    e.preventDefault(); // the box holds the link: the click shows where it went first
+    if (e.detail && !window.getSelection().isCollapsed) return; // the end of a selection, not a click on the link
+    if (linkPop?.a === moved) closeLinkPop(); else openLinkPop(moved, e.detail === 0);
+    return;
+  }
   const link = e.target.closest && e.target.closest('a[href^="#"]');
   if (link && v) { // our own URL hash holds the PR, so keep fragment links in the page
     e.preventDefault();
@@ -3620,6 +3733,8 @@ function clearSince(v) {
   for (const e of v.doc.querySelectorAll('.since')) e.classList.remove('since');
   for (const e of v.doc.querySelectorAll('.sdel, .since-gone')) e.remove();
   for (const e of v.doc.querySelectorAll('.sa')) e.replaceWith(...e.childNodes);
+  for (const a of v.doc.querySelectorAll('a.lsince')) { a.classList.remove('lsince'); delete a.dataset.lsold; }
+  if (linkPop && v.doc.contains(linkPop.a)) closeLinkPop();
   v.doc.normalize();
   v.sinceCount = 0;
 }
@@ -3650,7 +3765,8 @@ function paintSinceWith(v, old) {
       for (const [i, j] of pairs) {
         const o = olds[i].l.e;
         const w = news[j].e;
-        if (o.tagName === w.tagName && o.textContent.replace(/\s+/g, ' ').trim() === w.textContent.replace(/\s+/g, ' ').trim()) { // only re-wrapped: the words are the same, so nothing changed
+        const links = markLinks(o, w, 'lsold');
+        if (!links && o.tagName === w.tagName && o.textContent.replace(/\s+/g, ' ').trim() === w.textContent.replace(/\s+/g, ' ').trim()) { // only re-wrapped: the words are the same, so nothing changed
           w.classList.remove('since');
           v.sinceCount--;
           continue;
@@ -3659,6 +3775,8 @@ function paintSinceWith(v, old) {
       }
       const paired = new Set(pairs.map(([i]) => i));
       olds.forEach((x, i) => { if (!paired.has(i)) ghostGone(v, x.l.e.textContent, leaves, x.afterNew); }); // removed, with nothing that replaced it
+      // a reference definition that changed: the links that use it, in blocks that did not change themselves
+      if ([...added].some((n) => REF_DEF.test(v.lines[n - 1] || '')) || runs.some((r) => r.oldLines.some((l) => REF_DEF.test(l)))) markRefLinks(oldLeaves.map((l) => l.e), leaves.map((l) => l.e), 'lsold', new Set(pairs.map(([, j]) => news[j].e)));
     }
   }
   withView(v, renderMargin); // the cards say "text changed" for the blocks that did
