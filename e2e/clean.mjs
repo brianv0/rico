@@ -35,6 +35,18 @@ async function open() {
   await page.addInitScript(() => { try { localStorage.setItem('rico:margin', 'aligned'); } catch { /* ignore */ } });
   await page.goto(URL7);
   await page.waitForFunction((c) => document.querySelector(`${c} .rico-doc .rm`), CARD, { timeout: 10000 }); // the old file is drawn in
+  // the files above it are still loading and growing, and then the page scrolls to this one: nothing is measured before it stays put
+  await R(async (c) => {
+    const read = () => { const r = document.querySelector(`${c} .rico-doc h1`)?.getBoundingClientRect(); return r && r.height && r.top >= 0 && r.bottom <= innerHeight ? `${r.top},${r.left},${scrollY}` : null; };
+    let was = null;
+    let since = 0;
+    for (const t0 = performance.now(); performance.now() - t0 < 15000;) {
+      const now = read();
+      if (now !== was) { was = now; since = performance.now(); } else if (now && performance.now() - since >= 500) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('the file never came to rest on screen');
+  }, CARD);
 }
 const seg = (name) => page.locator(`${CARD} .seg`).getByRole('button', { name, exact: true });
 const pressed = () => R((c) => [...document.querySelectorAll(`${c} .seg button`)].map((b) => `${b.textContent}:${b.getAttribute('aria-pressed')}`).join(' '), CARD);

@@ -83,6 +83,20 @@ async function shiftSelect(from, to) {
 const composerText = () => page.locator('#c-range').innerText();
 const quote = () => page.evaluate(() => window.__rico.state.pending?.quote);
 // Writes now reach GitHub at once: wait for the fake to see the next one, and clean up through the UI (two-step Delete).
+// A page opened on one file keeps moving for a while after that file shows: the files above it load and grow, then the page
+// scrolls to the file. Coordinates measured before that are stale by the time the mouse gets there (more so on a slow machine),
+// so wait until the thing to be dragged over is on screen and has stayed put for half a second.
+const atRest = (p, sel, nth = 0) => p.evaluate(async ([sel, nth]) => {
+  const read = () => { const r = document.querySelectorAll(sel)[nth]?.getBoundingClientRect(); return r && r.height && r.top >= 0 && r.bottom <= innerHeight ? `${r.top},${r.left},${scrollY}` : null; };
+  let was = null;
+  let since = 0;
+  for (const t0 = performance.now(); performance.now() - t0 < 15000;) {
+    const now = read();
+    if (now !== was) { was = now; since = performance.now(); } else if (now && performance.now() - since >= 500) return now;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('never came to rest on screen: ' + sel);
+}, [sel, nth]);
 const waitOp = async (n) => { const done = () => fake.ops.slice(n).some((o) => o.op !== 'pending.create'); for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(done(), 'no write reached GitHub'); return fake.ops.at(-1); };
 const sendAndWait = async (key = 'Control+Enter') => { const n = fake.ops.length; await page.keyboard.press(key); return waitOp(n); };
 const deleteMine = async (loc) => { const n = fake.ops.length; const b = loc.locator('.macts .danger').last(); await b.click(); await b.click(); const o = await waitOp(n); assert.match(o.op, /delete/); await page.waitForFunction(() => !document.querySelector('.thread.local'), null, { timeout: 5000 }); };
@@ -1049,6 +1063,7 @@ await step('a comment on the summary of a folded section sits beside that summar
     assert.deepEqual(await p8.evaluate(() => [...document.querySelectorAll('#doc .hl')].map((e) => e.tagName)), ['SUMMARY'], 'hovering it lights the summary');
     await p8.mouse.move(5, 5);
     // select the words of the second summary
+    await atRest(p8, '#doc details > summary', 1);
     const box = await p8.evaluate(() => { const s = document.querySelectorAll('#doc details > summary')[1]; const r = document.createRange(); r.selectNodeContents(s); const b = r.getBoundingClientRect(); return { l: b.left, r: b.right, y: b.top + b.height / 2 }; });
     await p8.mouse.move(box.l + 1, box.y); await p8.mouse.down(); await p8.mouse.move((box.l + box.r) / 2, box.y, { steps: 4 }); await p8.mouse.move(box.r - 0.5, box.y, { steps: 4 }); await p8.mouse.up();
     await p8.waitForSelector('#selbar:not([hidden])');
@@ -1074,7 +1089,7 @@ await step('a comment on the summary of a folded section sits beside that summar
     const both = await p8.evaluate(() => { const s = window.__rico.state.sel; return { start: s.start, end: s.end, quoteMd: s.quoteMd }; });
     assert.deepEqual(both, { start: 8, end: 11, quoteMd: '> With conda\n\n```\nconda install ndarray\n```' }, JSON.stringify(both));
     await p8.screenshot({ path: path.join(root, 'e2e', 'summary-comment.png') });
-  } finally { fake.state.folded = false; fake.state.comments = fake.state.comments.filter((c) => c.path !== 'docs/folded.md'); await p8.close(); }
+  } finally { fake.state.folded = false; fake.state.comments = fake.state.comments.filter((c) => c.path !== 'docs/folded.md'); await p8.close(); await page.evaluate(() => window.__rico.refreshComments(true)); }
 });
 await step('merged view: the quote reads as the file does where words were struck in front of punctuation', async () => {
   fake.state.folded = true;
@@ -1123,7 +1138,8 @@ await step('a thread from github.com that starts on one side of the diff and end
     await c10.getByRole('button', { name: 'Source diff' }).click();
     assert.match(await c10.locator('tr.d-add[data-new="7"]').locator('xpath=following-sibling::tr[1]').innerText(), /Mixed A/);
     assert.match(await c10.locator('tr.d-del[data-old="16"]').locator('xpath=following-sibling::tr[1]').innerText(), /Mixed B/);
-  } finally { fake.state.comments = fake.state.comments.filter((c) => !/^Mixed [AB]/.test(c.body)); await p10.close(); }
+  // (the main page may have polled while these two comments were there; it must not keep them for the steps that count its threads)
+  } finally { fake.state.comments = fake.state.comments.filter((c) => !/^Mixed [AB]/.test(c.body)); await p10.close(); await page.evaluate(() => window.__rico.refreshComments(true)); }
 });
 await step('removed text: red tint, text in the same column as kept text, and its red bar in the same gutter', async () => {
   const p6 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
