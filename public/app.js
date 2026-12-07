@@ -5,7 +5,7 @@ import {
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, patchDeletions, removalPlan, oldToNewMap, wordDiff, diffGroups } from './lib.js';
+import { patchHunkRanges, removalPlan, proposalOld, findLines, oldToNewMap, wordDiff, diffGroups } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -582,7 +582,9 @@ function renderCommitHeader(p) {
 /** What the file tree counts for a file: every card beside it, so its threads and the pull request comments placed there. -> [n, title] */
 function fileCount(path) {
   const threads = [...state.threads, ...state.leftThreads].filter((t) => t.path === path).length; // those on removed text too
-  const placed = [...state.placed.values()].filter((p) => p === path).length;
+  // A pull request comment is placed when its file is drawn. Before that, the file its header names is where it will go
+  // (one that only quotes, with no header, is counted once the file has been opened).
+  const placed = views.get(path)?.loaded ? [...state.placed.values()].filter((p) => p === path).length : state.prThreads.filter((t) => parseQuote(t.msgs[0]?.body).path === path).length;
   const say = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
   return [threads + placed, [threads ? say(threads, 'thread') : '', placed ? `${say(placed, 'comment')} on the ${where()}` : ''].filter(Boolean).join(', ')];
 }
@@ -961,7 +963,7 @@ const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) =
 // Put the blocks that were removed back where they were, in red, like GitHub's rich diff.
 function renderRemoved(v) {
   if (!v.oldText) return;
-  if (!patchDeletions(v.rows).length) return;
+  if (!v.rows.some((r) => r.type === 'del' || r.type === 'add')) return; // additions alone can move a block (new <details> around it)
   const old = el('div');
   old.innerHTML = safeHtml(md.render(v.oldText));
   const oldLeaves = leafBlocks(old).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(v.oldLines, a, z) }; });
@@ -1228,7 +1230,7 @@ function reactionsRow(c, th, rerender, host) {
 }
 
 /** A ```suggestion block reads as a diff against the lines it replaces, like on GitHub. */
-function showSuggestions(text, th) {
+function showSuggestions(text, th, c) {
   for (const code of text.querySelectorAll('pre > code.language-suggestion')) {
     const next = code.textContent.replace(/\n$/, '');
     const old = th.kind === 'review' && th.side !== 'LEFT' && !th.outdated && !th.fileLevel ? views.get(th.path)?.lines?.slice(th.start - 1, th.end) : null;
@@ -1242,7 +1244,8 @@ function showSuggestions(text, th) {
     code.parentElement.replaceWith(box);
   }
   // an edit proposed outside the diff comes as a ```diff block on a file comment: the same box, with no one-click apply to promise
-  if (th.fileLevel) for (const code of text.querySelectorAll('pre > code.language-diff')) {
+  // (only the comment Rico wrote that way: the first of the thread, headed by the lines it is about. Other diffs are just diffs)
+  if (th.fileLevel && c === th.msgs[0] && parseQuote(c.body).lines) for (const code of text.querySelectorAll('pre > code.language-diff')) {
     const rows = code.textContent.replace(/\n$/, '').split('\n');
     if (!rows.every((r) => /^[-+ ]/.test(r) || r === '')) continue;
     const box = el('div', 'sugg');
@@ -1269,7 +1272,7 @@ function msgEl(c, th, rerender) {
   if (c.pending) who.append(tipped(el('span', 'badge', 'Pending'), 'Part of your pending review: only you see it until you submit'));
   const text = el('div', 'text markdown-body');
   text.innerHTML = safeHtml(mdc.render(c.body));
-  showSuggestions(text, th);
+  showSuggestions(text, th, c);
   const err = el('div', 'err');
   const rx = !c.posting && !c.failed ? reactionsRow(c, th, rerender, d) : { row: null, add: null };
   if (!c.posting && !c.failed && !state.preview && (c.canUpdate || c.canDelete || rx.add)) {
@@ -1374,7 +1377,8 @@ function threadCard(th, rerender) {
     const d = msgEl(m, th, rerender);
     if (i === 0 && (th.outdated || th.fileLevel)) {
       const [label, tip] = th.fileLevel
-        ? (parseQuote(th.msgs[0].body).lines ? ['Outside the diff', 'On text the diff does not include. GitHub shows it as a comment on the file'] : ['On the file', 'A comment on the file, not on any of its lines'])
+        ? th.lost ? ['Outside the diff · text not found', 'The lines this edit was suggested for are no longer in the file as they were']
+          : (parseQuote(th.msgs[0].body).lines ? ['Outside the diff', 'On text the diff does not include. GitHub shows it as a comment on the file'] : ['On the file', 'A comment on the file, not on any of its lines'])
         : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? ['Outdated · probably here', 'The text changed after this was written. This is the closest match'] : ['Outdated · moved', 'The lines changed after this was written. The same text was found here'])
           : state.reanchored.get(rkey(th)) === null ? ['Outdated · text not found', 'The text this was written on is no longer in the file'] : ['Outdated', 'The lines this was written on have changed since'];
       d.querySelector('.who').append(tipped(el('span', 'badge', label), tip));
@@ -1521,7 +1525,15 @@ function issueBlocks(th, path, leaves) {
   // No findable prose quote (a fenced code or diagram quote, or one shortened with "…"): the header Rico wrote,
   // **`path` L32–65**, still says which lines it is about. Lines are new-file lines: removed text is always in the diff.
   if (q.path !== path || !q.lines) return null;
-  const blocks = leaves.filter((l) => overlaps(l.b, q.lines.start, q.lines.end)).map((l) => l.e);
+  let { start, end } = q.lines;
+  // An edit suggested outside the diff says what the lines were: when the file has moved on, they are looked for again
+  const was = th.fileLevel ? proposalOld(th.msgs[0].body) : null;
+  if (was?.length) {
+    const at = findLines(views.get(path)?.lines || [], was, start);
+    th.lost = !at;
+    if (at) { start = at; end = at + was.length - 1; }
+  }
+  const blocks = leaves.filter((l) => overlaps(l.b, start, end)).map((l) => l.e);
   return blocks.length ? blocks : null;
 }
 
@@ -1591,7 +1603,7 @@ function renderMargin() {
       }
     }
     it.blocks = blocks;
-    it.th.sinceChanged = !!(state.since && blocks.some((b) => b.classList.contains('since')));
+    it.th.sinceChanged = !!(state.since && !it.whole && blocks.some((b) => b.classList.contains('since')));
     if (it.th.sinceChanged) it.card.querySelector('.who')?.append(tipped(el('span', 'badge changed', 'Text changed'), 'The text this thread is on changed since the point you are comparing with'));
     const q = parseQuote(it.th.msgs[0].body).quote; // outdated lines found no block of their own, so there is nothing exact to show
     it.ranges = q && it.exact !== false ? quoteRanges(blocks, q) : [];
@@ -2351,7 +2363,11 @@ function onTouchSelect() {
     grown = '';
     // Putting the same selection back from script makes the phone drop its own Copy / Look Up bubble, which would sit on the text
     // above while our bar offers what a reviewer came for. The selection itself stays.
-    putSelection(live.cloneRange());
+    // It goes back the way it was made (anchor and focus), so a selection made backwards still grows from the same end.
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = s;
+    ourSel = live.cloneRange();
+    s.removeAllRanges();
+    s.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
   }
   markGrown();
   const was = !selbar.hidden;

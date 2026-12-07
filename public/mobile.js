@@ -396,7 +396,8 @@ export function growRange(doc, range, kind) {
     out.setEnd(...pointAt(lastB, e1));
     return out;
   }
-  const leaves = [...doc.querySelectorAll('[data-l]')].filter(isLeaf);
+  const inRm = !!first.closest('.rm'); // removed blocks are the old file's: they join only a selection that began in one
+  const leaves = [...doc.querySelectorAll('[data-l]')].filter((b) => isLeaf(b) && (inRm || !b.closest('.rm') || b === lastB));
   const i0 = leaves.indexOf(first);
   const i1 = leaves.indexOf(lastB);
   if (i0 < 0 || i1 < 0) return null;

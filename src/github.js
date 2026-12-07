@@ -657,9 +657,10 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     if (typeof body !== 'string' || !body.trim() || body.length > 65536) throw new HttpError(400, 'empty or too long comment');
     return body;
   }
+  const dotted = (p) => p.split('/').some((seg) => seg === '..' || seg === '.'); // a path that climbs; "v1..v2.md" is a file name
   /** Allow-list a review-comment payload: only what GitHub's API takes for a line comment. */
   function lineComment(c) {
-    if (!c || typeof c.path !== 'string' || !c.path || c.path.includes('..') || !Number.isInteger(c.line) || c.line < 1 || !/^[0-9a-f]{7,64}$/i.test(c.commit_id || '')) throw new HttpError(400, 'bad comment');
+    if (!c || typeof c.path !== 'string' || !c.path || dotted(c.path) || !Number.isInteger(c.line) || c.line < 1 || !/^[0-9a-f]{7,64}$/i.test(c.commit_id || '')) throw new HttpError(400, 'bad comment');
     const side = SIDES.includes(c.side) ? c.side : 'RIGHT';
     const out = { commit_id: c.commit_id, path: c.path, line: c.line, side, body: text(c.body) };
     if (c.start_line != null) {
@@ -674,7 +675,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
    * resolved and can wait in a pending review, but has no line. Only a file the PR changes can carry one.
    */
   function fileComment(c) {
-    if (!c || typeof c.path !== 'string' || !c.path || c.path.includes('..') || !/^[0-9a-f]{7,64}$/i.test(c.commit_id || '')) throw new HttpError(400, 'bad comment');
+    if (!c || typeof c.path !== 'string' || !c.path || dotted(c.path) || !/^[0-9a-f]{7,64}$/i.test(c.commit_id || '')) throw new HttpError(400, 'bad comment');
     return { commit_id: c.commit_id, path: c.path, subject_type: 'file', body: text(c.body) };
   }
   const isFile = (c) => c?.subject_type === 'file';
@@ -688,7 +689,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
   const noReviews = () => new HttpError(400, 'A commit has no reviews or resolvable threads: only pull requests do.');
   /** Allow-list a commit-comment payload: GitHub anchors it by diff position (one line), not by line range. */
   function positionComment(c) {
-    if (!c || typeof c.path !== 'string' || !c.path || c.path.includes('..') || !Number.isInteger(c.position) || c.position < 1) throw new HttpError(400, 'bad comment');
+    if (!c || typeof c.path !== 'string' || !c.path || dotted(c.path) || !Number.isInteger(c.position) || c.position < 1) throw new HttpError(400, 'bad comment');
     return { path: c.path, position: c.position, body: text(c.body) };
   }
   const cid = (b) => { if (!Number.isInteger(b?.commentId)) throw new HttpError(400, 'bad comment id'); return b.commentId; };

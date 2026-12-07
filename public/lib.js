@@ -129,7 +129,7 @@ export function pinnedSha(pathname, search) {
 /**
  * Inverse of prPath. -> {instance, owner, repo, number, sha} | null
  * Also read: GitHub's other tabs on a pull request (/pull/7, /files, /commits, /checks: all the same page here), and Rico's
- * older paths, with the commit in the path (/pull/7/files/abc1234) or without "pull" (/…/7, /…/7/abc1234, /…/7@abc1234 and
+ * older paths, with the commit in the path (/pull/7/files/abc1234, which is also GitHub's "up to this commit") or without "pull" (/…/7, /…/7/abc1234, /…/7@abc1234 and
  * the '%40' some static hosts redirect that to), so shared links keep working.
  */
 export function parsePrPath(pathname) {
@@ -137,8 +137,11 @@ export function parsePrPath(pathname) {
   if (!m || /^\.+$/.test(m[2]) || /^\.+$/.test(m[3])) return null; // dot segments, as in parsePrRef
   if (m[6] && !m[4]) return null; // the tab names belong to GitHub's form
   const tab = (m[6] || '').toLowerCase();
-  if (m[7] && (tab === 'commits' || tab === 'checks')) return null; // one commit of a pull request is another page on GitHub, not this one pinned
-  return { instance: m[1].toLowerCase(), owner: m[2], repo: m[3], number: Number(m[5]), sha: m[7] || '' };
+  if (m[7] && tab === 'checks') return null;
+  // /changes/<sha> and /commits/<sha> are GitHub's page for one commit of the pull request: there is no such view here, so the
+  // whole pull request opens, and the commit is not read as the one the link was made at (/files/<sha> does mean "up to here")
+  const one = tab === 'changes' || tab === 'commits';
+  return { instance: m[1].toLowerCase(), owner: m[2], repo: m[3], number: Number(m[5]), sha: one ? '' : m[7] || '' };
 }
 
 /**
@@ -395,6 +398,24 @@ export function proposalBody(oldLines, newText, note = '') {
   let f = '```';
   while (rows.some((r) => r.includes(f))) f += '`';
   return [String(note).trim(), `${f}diff\n${rows.join('\n')}\n${f}`].filter(Boolean).join('\n\n');
+}
+
+/** The lines as they were, from a proposalBody comment (its ```diff block's unchanged and removed rows). -> [line] | null */
+export function proposalOld(body) {
+  const m = /(^|\n)(`{3,})diff\n([\s\S]*?)\n\2(\n|$)/.exec(String(body || '').replace(/\r/g, ''));
+  if (!m) return null;
+  const rows = m[3].split('\n');
+  if (!rows.every((r) => /^[-+ ]/.test(r) || r === '')) return null;
+  return rows.filter((r) => r[0] !== '+').map((r) => r.slice(1));
+}
+
+/** Where a run of lines sits in a file now: the 1-based line of the match nearest to `hint`, or 0 when it is not there. */
+export function findLines(lines, want, hint = 1) {
+  let best = 0;
+  for (let i = 0; i + want.length <= lines.length; i++) {
+    if (want.every((w, k) => lines[i + k] === w) && (!best || Math.abs(i + 1 - hint) < Math.abs(best - hint))) best = i + 1;
+  }
+  return best;
 }
 
 /** The comment body for a suggestion: an optional note, then a ```suggestion block holding the replacement lines. */
@@ -1002,10 +1023,10 @@ export function removalPlan(rows, oldBlocks, newBlocks, similar = []) {
       }
       if (pair < 0 && like.has(j) && newBlocks[like.get(j)]?.tag === b.tag && !fixed[like.get(j)]) { // alike, and no unchanged block between the two
         const i = like.get(j);
-        let lo = Math.min(i, newBlocks.findIndex((x) => x.e > afterNew));
-        if (lo < 0) lo = i;
+        let f = newBlocks.findIndex((x) => x.e > afterNew); // the first new block after the place it was removed from
+        if (f < 0) f = newBlocks.length;
         let clear = true;
-        for (let m = lo; m <= Math.max(i, lo) && clear; m++) clear = !fixed[m];
+        for (let m = Math.min(i, f); m < Math.max(i + 1, f) && clear; m++) clear = !fixed[m];
         if (clear) pair = i;
       }
       if (taken.has(pair)) pair = -1;

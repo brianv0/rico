@@ -378,9 +378,10 @@ test('prPath / parsePrPath round-trip a linkable PR location, with an optional c
   assert.equal(pinnedSha('/github.com/acme/docs/7/abcdef1', ''), 'abcdef1'); // an older link
   assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/files/abcdef1'), at('abcdef1'));
   for (const tab of ['files', 'changes', 'commits', 'checks']) assert.deepEqual(parsePrPath(`/github.com/acme/docs/pull/7/${tab}`), at(), tab); // GitHub's tabs are this page
-  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/changes/abcdef1'), at('abcdef1'));
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/changes/abcdef1'), at()); // GitHub: one commit of the pull request. The whole one opens, not pinned
+  assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/commits/abcdef1'), at());
+  assert.equal(parsePrPath('/github.com/acme/docs/pull/7/checks/abcdef1'), null);
   assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/abcdef1'), at('abcdef1'));
-  assert.equal(parsePrPath('/github.com/acme/docs/pull/7/commits/abcdef1'), null); // one commit of a pull request: not this page pinned
   assert.equal(parsePrPath('/github.com/acme/docs/7/files'), null); // the tabs belong to GitHub's form
   // the older paths, without "pull", still open
   assert.deepEqual(parsePrPath('/github.com/acme/docs/7/abcdef1'), { instance: 'github.com', owner: 'acme', repo: 'docs', number: 7, sha: 'abcdef1' });
@@ -785,4 +786,24 @@ test('buildReceipt: with no verdict given on a long flow, one line says so inste
   const steps = ['a', 'b', 'c', 'd', 'e'].map(st);
   assert.equal(buildReceipt(steps, {}, new Set(['a.md']), [], [], { head: 'abc1234', opened: new Set(['a']) }), '**Reviewed with Rico** (head abc1234)\n- No verdicts given (5 steps)\n- Files viewed: 1 of 5\n- Never opened: 4 of 5 steps');
   assert.match(buildReceipt(steps, { a: 'ok' }, new Set(), [], [], {}), /\n- a: looks right\n- b: not reviewed\n/);
+});
+
+test('removalPlan: a similar block on the other side of an unchanged one is not its replacement, whichever comes first', () => {
+  // old: B, A, C   new: A' (reworded A), B, C
+  const rows = [{ type: 'hunk', newStart: 1 }, { type: 'add', new: 1 }, { type: 'add', new: 2 }, { type: 'ctx', old: 1, new: 3 }, { type: 'ctx', old: 2, new: 4 }, { type: 'del', old: 3 }, { type: 'del', old: 4 }, { type: 'ctx', old: 5, new: 5 }];
+  const P = (s) => ({ s, e: s, tag: 'P', chain: '' });
+  const plan = removalPlan(rows, [P(1), P(3), P(5)], [P(1), P(3), P(5)], [[1, 0]]);
+  assert.deepEqual(plan.groups, [{ old: [1], before: 2, prev: 1, afterNew: 4 }]); // after B, where it was
+});
+
+test('proposalOld / findLines: an edit suggested outside the diff is found again after the file moved on', async () => {
+  const { proposalOld, findLines } = await import('../public/lib.js');
+  const body = '**`a.md` L3–4**\n\nA note.\n\n' + proposalBody(['keep me', 'old line'], 'keep me\nnew line');
+  assert.deepEqual(proposalOld(body), ['keep me', 'old line']);
+  assert.equal(proposalOld('no diff here'), null);
+  assert.equal(proposalOld('```diff\n@@ -1 +1 @@\n-a\n+b\n```'), null); // a real patch, not ours
+  const file = ['x', 'keep me', 'old line', 'y', 'keep me', 'old line'];
+  assert.equal(findLines(file, ['keep me', 'old line'], 3), 2); // the nearest of two
+  assert.equal(findLines(file, ['keep me', 'old line'], 6), 5);
+  assert.equal(findLines(file, ['gone'], 1), 0);
 });
