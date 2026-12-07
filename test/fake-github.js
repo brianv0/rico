@@ -79,6 +79,23 @@ export const BASE11 = 'b11b11b11b11b1';
 export const CODE_OLD = fx('code.old.md');
 export const CODE_NEW = fx('code.new.md');
 export const CODE_PATCH = fx('code.patch');
+// PRs 12 and 13 (e2e/fixes.mjs): fixtures for fixes found in review.
+// 12: a file whose only change is two lines added to a code block; a paragraph removed right above an edited code block; a file
+// moved to another folder that dropped an image (the old text's image is in the old folder, at the base commit).
+export const SHA12 = 'a12a12a12a12a1';
+export const BASE12 = 'b12b12b12b12b1';
+// 13: fourteen long new pages, more than are loaded up front.
+export const SHA13 = 'a13a13a13a13a1';
+export const BASE13 = 'b13b13b13b13b1';
+const pageText = (n) => `# Page ${n}\n\n` + Array.from({ length: 40 }, (_, k) => `Page ${n}, paragraph ${k + 1}: enough words here to fill a line of the rendered page.`).join('\n\n') + '\n';
+const FIXPRS = {
+  12: { title: 'Grow, reorder and move', sha: SHA12, base: BASE12, files: [
+    { filename: 'docs/grow.md', status: 'modified', old: fx('grow.old.md'), new: fx('grow.new.md'), patch: fx('grow.patch') },
+    { filename: 'docs/order.md', status: 'modified', old: fx('order.old.md'), new: fx('order.new.md'), patch: fx('order.patch') },
+    { filename: 'docs/guide.md', previous: 'docs/old/guide.md', status: 'renamed', old: fx('guide.old.md'), new: fx('guide.new.md'), patch: fx('guide.patch') },
+  ] },
+  13: { title: 'Many long pages', sha: SHA13, base: BASE13, files: Array.from({ length: 14 }, (_, i) => { const n = String(i + 1).padStart(2, '0'); return { filename: `docs/p${n}.md`, status: 'added', new: pageText(n) }; }) },
+};
 export const FILES9 = { '.cursor/rules/docs.mdc': RULE9, 'REVIEW.md': REVIEW9, 'docs/notes.md': NOTES9 };
 const lines8 = (t) => t.replace(/\n$/, '').split('\n');
 const add8 = (t) => `@@ -0,0 +1,${lines8(t).length} @@\n` + lines8(t).map((l) => '+' + l).join('\n');
@@ -188,7 +205,7 @@ export async function startFake() {
         bump();
         return data({ [on ? 'markFileAsViewed' : 'unmarkFileAsViewed']: { clientMutationId: null } });
       }
-      if (q.includes('reviewThreads') && (v.number === 8 || v.number === 9 || v.number === 10 || v.number === 11)) return data({ viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_8', reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
+      if (q.includes('reviewThreads') && (v.number === 8 || v.number === 9 || v.number === 10 || v.number === 11 || FIXPRS[v.number])) return data({ viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_8', reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
       if (q.includes('reviewThreads')) {
         const roots = state.comments.filter((c) => !c.in_reply_to_id);
         const nodes = roots.map((r) => {
@@ -359,15 +376,38 @@ export async function startFake() {
         return cached('pull8', () => ({ title: 'Login spec', state: 'open', draft: false, merged: false, commits: 1, changed_files: 4, additions: 40, deletions: 0, comments: 0, review_comments: 0, created_at: '2026-11-18T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/8', user: { login: 'claude-bot', type: 'Bot', avatar_url: AVATAR }, head: { sha: SHA8, ref: 'claude/login-spec', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE8 } }));
       }
       if (u.pathname === '/repos/acme/docs/pulls/9' && req.method === 'GET') return cached('pull9', () => ({ title: 'Agent rules', state: 'open', draft: false, merged: false, commits: 1, changed_files: 4, additions: 20, deletions: 0, comments: 0, review_comments: 0, created_at: '2026-11-18T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/9', body: '', user: { login: 'brian', type: 'User', avatar_url: AVATAR }, head: { sha: SHA9, ref: 'claude/agent-rules', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE9 } }));
-      if (u.pathname === '/repos/acme/docs/pulls/10' && req.method === 'GET') return cached('pull10', () => ({ title: 'Update release links', state: 'open', draft: false, merged: false, commits: 1, changed_files: 1, additions: 5, deletions: 5, comments: 0, review_comments: 0, created_at: '2026-12-01T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/10', body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: SHA10, ref: 'links', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE10 } }));
+      if (u.pathname === '/repos/acme/docs/pulls/10' && req.method === 'GET') return cached('pull10', () => ({ title: 'Update release links', state: 'open', draft: false, merged: false, commits: 1, changed_files: 1, additions: 6, deletions: 6, comments: 0, review_comments: 0, created_at: '2026-12-01T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/10', body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: SHA10, ref: 'links', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE10 } }));
       if (u.pathname === `/repos/acme/docs/compare/${BASE10}...${SHA10}`) return json({ merge_base_commit: { sha: BASE10 } });
-      if (u.pathname === '/repos/acme/docs/pulls/10/files') return json([{ filename: 'docs/links.md', status: 'modified', additions: 5, deletions: 5, patch: LINKS_PATCH }]);
+      if (u.pathname === '/repos/acme/docs/pulls/10/files') return json([{ filename: 'docs/links.md', status: 'modified', additions: 6, deletions: 6, patch: LINKS_PATCH }]);
       if (u.pathname === '/repos/acme/docs/pulls/10/commits') return json([{ sha: 'c10c10c10c', author: { login: 'bob', type: 'User' }, commit: { message: 'Update the release links' } }]);
       if (u.pathname === '/repos/acme/docs/pulls/10/reviews' && req.method === 'GET') return json(state.reviews10);
       if (/^\/repos\/acme\/docs\/(pulls|issues)\/10\/comments$/.test(u.pathname) && req.method === 'GET') return json([]);
       if (u.pathname === '/repos/acme/docs/contents/docs/links.md' && !state.contents.has(`${u.searchParams.get('ref')}:docs/links.md`)) {
         if (u.searchParams.get('ref') === SHA10) return text(LINKS_NEW);
         if (u.searchParams.get('ref') === BASE10) return text(LINKS_OLD);
+      }
+      { // PRs 12 and 13: one table, the same routes
+        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[23])(\/[a-z]+)?$/.exec(u.pathname);
+        const fp = m && FIXPRS[m[2]];
+        if (fp && req.method === 'GET') {
+          const rest = m[3] || '';
+          const patchOf = (f) => f.patch ?? add8(f.new);
+          const count = (f, sign) => patchOf(f).split('\n').filter((l) => l[0] === sign).length;
+          if (m[1] === 'pulls' && !rest) return cached('pull' + m[2], () => ({ title: fp.title, state: 'open', draft: false, merged: false, commits: 1, changed_files: fp.files.length, additions: 0, deletions: 0, comments: 0, review_comments: 0, created_at: '2026-12-07T09:00:00Z', html_url: `https://github.com/acme/docs/pull/${m[2]}`, body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: fp.sha, ref: 'fix' + m[2], repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: fp.base } }));
+          if (rest === '/files') return json(fp.files.map((f) => ({ filename: f.filename, ...(f.previous ? { previous_filename: f.previous } : {}), status: f.status, additions: count(f, '+'), deletions: count(f, '-'), patch: patchOf(f) })));
+          if (rest === '/commits') return json([{ sha: `c${m[2]}c${m[2]}c${m[2]}c`, author: { login: 'bob', type: 'User' }, commit: { message: fp.title } }]);
+          if (rest === '/reviews' || rest === '/comments') return json([]);
+        }
+        for (const fpr of Object.values(FIXPRS)) {
+          if (u.pathname === `/repos/acme/docs/compare/${fpr.base}...${fpr.sha}`) return json({ merge_base_commit: { sha: fpr.base } });
+          const cm = /^\/repos\/acme\/docs\/contents\/(.+)$/.exec(u.pathname);
+          const ref = u.searchParams.get('ref');
+          if (cm && (ref === fpr.sha || ref === fpr.base) && !state.contents.has(`${ref}:${decodeURIComponent(cm[1])}`)) {
+            const path = decodeURIComponent(cm[1]);
+            const f = fpr.files.find((x) => (ref === fpr.sha ? x.filename : x.previous || x.filename) === path);
+            if (f && (ref === fpr.sha ? f.new : f.old) != null) return text(ref === fpr.sha ? f.new : f.old);
+          }
+        }
       }
       if (u.pathname === '/repos/acme/docs/pulls/11' && req.method === 'GET') return cached('pull11', () => ({ title: 'Rename the project folder', state: 'open', draft: false, merged: false, commits: 1, changed_files: 1, additions: 8, deletions: 9, comments: 0, review_comments: 0, created_at: '2026-12-05T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/11', body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: SHA11, ref: 'code', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE11 } }));
       if (u.pathname === `/repos/acme/docs/compare/${BASE11}...${SHA11}`) return json({ merge_base_commit: { sha: BASE11 } });

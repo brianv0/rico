@@ -1,0 +1,13 @@
+@@ -2,11 +2,9 @@
+ 
+ Intro.
+ 
+-This paragraph goes away.
+-
+ ```js
+ const a = 1;
+-const b = 2;
++const b = 3;
+ ```
+ 
+ End.

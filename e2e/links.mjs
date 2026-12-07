@@ -48,6 +48,8 @@ try {
     assert.equal(l['rollback plan'].chg, true); // a link put around words that were already there
     assert.equal(l['rollback plan'].old, '');
     assert.equal(l['status page'].chg, false);
+    assert.equal(l['the top'].chg, true); // a link to a heading of this file that now points at another one
+    assert.equal(l['the top'].old, '#release-notes');
   });
 
   await step('same words, new URL: one merged paragraph, not a red copy above an identical green one', async () => {
@@ -137,6 +139,50 @@ try {
     assert.equal(await R(() => document.activeElement.textContent), 'setup guide');
   });
 
+  await step('the box closes when its link is hidden from the keyboard: Source diff, or the file folded', async () => {
+    await link('setup guide').click();
+    await pop().waitFor();
+    await page.focus('.file-card[data-path="docs/links.md"] button[data-mode="source"]');
+    await page.keyboard.press('Space'); // no click anywhere: only the switch
+    await page.waitForFunction(() => document.querySelector('.file-card[data-path="docs/links.md"]').classList.contains('src'));
+    assert.equal(await pop().count(), 0);
+    await page.focus('.file-card[data-path="docs/links.md"] button[data-mode="rendered"]');
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => document.querySelector('#doc a.lchg'));
+    await link('setup guide').click();
+    await pop().waitFor();
+    await page.focus('.file-card[data-path="docs/links.md"] .chev');
+    await page.keyboard.press('Enter'); // folds the file
+    await page.waitForFunction(() => document.querySelector('.file-card[data-path="docs/links.md"]').classList.contains('collapsed'));
+    await page.waitForFunction(() => !document.querySelector('.lpop'));
+    await page.focus('.file-card[data-path="docs/links.md"] .chev');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.file-card[data-path="docs/links.md"]').classList.contains('collapsed'));
+  });
+
+  await step('the box stays under its link when the text above it grows', async () => {
+    await link('setup guide').click();
+    await pop().waitFor();
+    await R(() => { const d = document.createElement('div'); d.id = 'grow'; d.style.height = '160px'; document.querySelector('#doc').prepend(d); }); // as an image above it loading
+    await page.waitForFunction(() => { const a = [...document.querySelectorAll('#doc a.lchg')].find((x) => x.textContent === 'setup guide' && !x.closest('.rm')).getClientRects(); const b = document.querySelector('.lpop')?.getBoundingClientRect(); return b && Math.abs(b.top - (a[a.length - 1].bottom + 6)) < 2; });
+    await R(() => document.getElementById('grow').remove());
+    await page.keyboard.press('Escape');
+  });
+
+  await step('a link to a heading that changed: the box shows both, and the new one is followed in the page', async () => {
+    await R(() => scrollTo(0, document.body.scrollHeight));
+    await link('the top').click();
+    await pop().waitFor();
+    assert.equal(await pop().locator('.lp-row.was .lp-u').innerText(), '#release-notes'); // no such heading any more: shown, not a link
+    assert.equal(await pop().locator('.lp-row.was a').count(), 0);
+    const now = pop().locator('.lp-row.now a');
+    assert.equal(await now.getAttribute('href'), '#release-links');
+    await now.click();
+    assert.equal(await pop().count(), 0);
+    await page.waitForFunction(() => { const h = document.querySelector('#doc [data-slug="release-links"]'); const r = h.getBoundingClientRect(); return r.top >= 0 && r.top < 300; });
+    assert.match(page.url(), /release-links/); // the address names the heading, as any link to one does
+  });
+
   await step('selecting text with the mouse is not a click on the link: no box', async () => {
     const a = await link('architecture overview').boundingBox();
     const p = await page.locator('#doc p.wmerge', { hasText: 'The service is described' }).boundingBox();
@@ -175,6 +221,16 @@ try {
     assert.ok(heads.some((h) => /this PR/.test(h)) && heads.some((h) => /since your review/.test(h)), heads.join('|'));
     assert.equal(await pop().locator('.lp-row.then a').getAttribute('href'), 'https://docs.example.com/v1.5/setup');
     await page.keyboard.press('Escape');
+    // Clean draws no change marks: a link that moved since then is a plain link there, and a click on it is a click on a link
+    await page.click('.file-card[data-path="docs/links.md"] button[data-mode="clean"]');
+    await page.waitForFunction(() => document.querySelector('.file-card[data-path="docs/links.md"]').classList.contains('clean'));
+    const deco = await R(() => { const a = [...document.querySelectorAll('#doc a')].find((x) => x.textContent === 'support channel'); const cs = getComputedStyle(a); return { since: a.classList.contains('lsince'), color: cs.textDecorationColor, fg: cs.color }; });
+    assert.equal(deco.color, deco.fg, JSON.stringify(deco)); // its underline is the link's own colour, not the since-amber
+    await R(() => { window.__prevented = null; addEventListener('click', (e) => { if (e.target.closest?.('a')) { window.__prevented = e.defaultPrevented; e.preventDefault(); } }, { once: true }); });
+    await link('support channel').click();
+    assert.equal(await R(() => window.__prevented), false); // not taken over by the box
+    assert.equal(await pop().count(), 0);
+    await page.click('.file-card[data-path="docs/links.md"] button[data-mode="rendered"]');
     fake.state.reviews10 = [];
     fake.state.version++;
   });

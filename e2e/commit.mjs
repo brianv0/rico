@@ -114,7 +114,6 @@ try {
   await page.goBack();
   await page.waitForFunction(() => window.__rico?.state.pr?.kind === 'commit', null, { timeout: 8000 });
   await page.evaluate(() => scrollTo(0, 0));
-  await page.screenshot({ path: path.join('/tmp/claude-0/-home-user-rico/fe79f8af-5a9f-5061-b889-1cf9fd7e3416/scratchpad', 'commit.png') });
   await step('a branch link opens its tip commit, names the branch, and pins the commit in the address bar', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/tree/feature/plan-v2`);
     await page.waitForFunction(() => window.__rico?.state.pr?.branch === 'feature/plan-v2', null, { timeout: 8000 });

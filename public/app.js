@@ -162,11 +162,14 @@ function repoUrl(kind, path, frag = '') {
   const origin = new URL(p.url).origin;
   return `${origin}/${p.owner}/${p.repo}/${kind}/${p.headSha}/${path.split('/').map(encodeURIComponent).join('/')}${frag}`;
 }
-const fileDir = () => (state.file ? state.file.filename.split('/').slice(0, -1).join('/') : '');
+const dirOf = (path) => path.split('/').slice(0, -1).join('/');
+const fileDir = () => (state.file ? dirOf(state.file.filename) : '');
 // Removed blocks are rendered from the old file: an image they show may be gone at the head commit (deleted in this very PR),
-// so while old text is being rendered, images are read from the commit that text came from.
-let rawRef = null;
-const withRawRef = (ref, fn) => { const prev = rawRef; rawRef = ref || null; try { return fn(); } finally { rawRef = prev; } };
+// so while old text is being rendered, images are read from the commit that text came from, and from the folder the file was
+// in then (a file moved to another folder takes its relative images' paths with it). Links keep the new folder: they are
+// compared with the new text's links, and a moved file's unchanged links are not changes.
+let rawRef = null; // {ref, dir} | null
+const withRawRef = (ref, path, fn) => { const prev = rawRef; rawRef = ref ? { ref, dir: dirOf(path) } : null; try { return fn(); } finally { rawRef = prev; } };
 if (window.DOMPurify) {
   window.DOMPurify.addHook('uponSanitizeElement', (node, data) => {
     if (data.tagName === 'input') data.allowedTags.input = node.getAttribute('type') === 'checkbox' && node.hasAttribute('disabled'); // only task-list boxes
@@ -182,8 +185,8 @@ if (window.DOMPurify) {
       }
     }
     if (node.tagName === 'IMG' && node.hasAttribute('src')) {
-      const path = state.pr ? resolveRepoPath(fileDir(), node.getAttribute('src')) : null;
-      if (path && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)) node.setAttribute('src', '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: rawRef || state.pr.headSha, path }));
+      const path = state.pr ? resolveRepoPath(rawRef ? rawRef.dir : fileDir(), node.getAttribute('src')) : null;
+      if (path && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)) node.setAttribute('src', '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: rawRef?.ref || state.pr.headSha, path }));
       else if (path) node.removeAttribute('src'); // not an image we can serve: do not request it
       node.setAttribute('loading', 'lazy');
       node.setAttribute('referrerpolicy', 'no-referrer');
@@ -445,7 +448,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     loadNear(); // short files can leave an unloaded card on screen already
     // Do NOT force the first file active again here: the user may have opened another file while these loads ran.
     if (wantFile && cur === views.get(first.filename) && !state.linked) scrollToCard(first.filename); // (a link to lines goes to the lines, not to the top of their file)
-    showLinked(true); // again now that every file above it has its height, unless the reader has moved on
+    showLinked(); // again now that every file above it has its height, unless the reader has moved on
     if (wantSlug && !(await goToSlug(wantSlug, wantFile))) { state.slug = ''; syncUrl(cur?.file.filename || '', false); } // not in any file: the link names nothing
     renderFiles();
     renderSpecBar();
@@ -818,13 +821,14 @@ const afterChange = () => { renderPanel(); renderFiles(); };
 const refreshView = (v) => { if (v.mode === 'source') renderSource(v); else withView(v, renderMargin); afterChange(); };
 const refreshAll = () => { for (const v of views.values()) if (v.loaded) { if (v.mode === 'source') renderSource(v); else withView(v, paintBlocks); } afterChange(); };
 // The lines a link points at (?lines=): their blocks carry a mark for as long as the link is the page's address.
-// Shown as soon as their file is drawn, and once more when the rest of the page has loaded (`again`), unless the reader has
-// taken over by then. (Comparing scroll positions cannot tell: files loading above move the page too.)
-function showLinked(again = false) {
+// Shown as soon as their file is drawn, and once more when the rest of the page has loaded, unless the reader has taken over
+// by then (scrolled, typed, pressed): from then on the mark stays, but the page is theirs. (Comparing scroll positions cannot
+// tell: files loading above move the page too.)
+function showLinked() {
   const l = state.linked;
   const v = l && views.get(l.path);
   if (!v?.loaded || v.mode !== 'rendered' || v.card.classList.contains('collapsed')) return;
-  if (again && l.moved) return;
+  if (l.moved) return;
   const first = v.doc.querySelector('[data-l].linked');
   if (first) first.scrollIntoView({ block: 'center' });
   else revealLines(l.path, l.from, l.to);
@@ -853,8 +857,9 @@ async function loadView(v) {
       v.loaded = true;
       withView(v, () => renderDoc(text));
       afterViewLoad(v);
-      new ResizeObserver(() => { cancelAnimationFrame(v.raf); v.raf = requestAnimationFrame(() => withView(v, layoutMargin)); }).observe(v.doc);
-    })().finally(() => { v.loading = null; });
+      // (a file that grows or shrinks moves everything below it, and a hidden one hides its links: the link box follows, or goes)
+      new ResizeObserver(() => { cancelAnimationFrame(v.raf); v.raf = requestAnimationFrame(() => { withView(v, layoutMargin); placeLinkPop(); }); }).observe(v.doc);
+    })().finally(() => { v.loading = null; setTimeout(loadNear); }); // cards that came near while this one loaded have waited for it
   }
   await v.loading;
 }
@@ -943,6 +948,7 @@ const topCardView = () => { // the first card on screen, in page order
 const modeOf = (v) => (v.mode === 'source' ? 'source' : v.clean ? 'clean' : 'rendered');
 function setMode(v, mode) {
   hideComposer();
+  if (linkPop && v.card.contains(linkPop.a)) closeLinkPop(); // the document it points into is redrawn or hidden
   const from = modeOf(v);
   const here = from !== mode ? readingAnchor(v, mode === 'clean') : null;
   // Straight back without scrolling: the very line that was there before the first switch, even one the diff does not show
@@ -1100,13 +1106,19 @@ const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) =
 const textBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : null)).filter(Boolean);
 const linesEl = (e) => (e.dataset.l ? e : e.parentElement); // a summary's lines are written on its <details>
 
-// Put the blocks that were removed back where they were, in red, like GitHub's rich diff.
+// Put the blocks that were removed back where they were, in red, like GitHub's rich diff; then mark the lines code blocks gained.
 function renderRemoved(v) {
   v.goneAt = null; // (it names blocks of the document that was just replaced)
+  const paired = new Set(); // new blocks compared with the block they replaced
+  drawRemoved(v, paired);
+  // (apart from the removals: a file that only adds lines has no old text to draw, and its code blocks gain lines all the same)
+  if (mergeWordsOn && !v.clean && v.file.status !== 'added') markAddedCode(v, paired);
+}
+function drawRemoved(v, paired) {
   if (!v.oldText) return;
   if (!v.rows.some((r) => r.type === 'del' || r.type === 'add')) return; // additions alone can move a block (new <details> around it)
   const old = el('div');
-  old.innerHTML = withRawRef(state.pr.baseSha, () => safeHtml(md.render(v.oldText)));
+  old.innerHTML = withRawRef(state.pr.baseSha, v.file.previous || v.file.filename, () => safeHtml(md.render(v.oldText)));
   const oldLeaves = leafBlocks(old).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(v.oldLines, a, z) }; });
   const newLeaves = leafBlocks(v.doc).map((e) => ({ e, b: blockLines(e) }));
   // which blocks went and where they are shown follows GitHub's rich diff, not the line diff's order (see removalPlan)
@@ -1115,7 +1127,6 @@ function renderRemoved(v) {
   // (pairs by what the blocks say are for removed blocks alone: with nothing removed, every block against every block is wasted)
   const similar = v.rows.some((r) => r.type === 'del') ? pairBlocks(oldLeaves.map((l) => l.e.textContent), newLeaves.map((l) => l.e.textContent), 0.5).map(([i, j]) => [i, j]) : [];
   const plan = removalPlan(v.rows, oldLeaves.map((l) => desc(l, old)), newLeaves.map((l) => desc(l, v.doc)), similar);
-  const paired = new Set(); // new blocks compared with the block they replaced
   for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1'; // unchanged lines in a new place: they count as changed
   if (v.clean) { // no marks: nothing of the old file is drawn. What is kept is where each removed block went, for the threads on it
     v.goneAt = plan.groups.flatMap((g) => g.old.map((j) => ({
@@ -1146,15 +1157,6 @@ function renderRemoved(v) {
         paired.add(target.e);
         if (!(mergeWordsOn && (mergeWords(c, target.e, links) || mergeCode(v, c, target.e)))) markWords(c, target.e);
       }
-    }
-  }
-  if (mergeWordsOn) {
-    const added = new Set(v.rows.filter((r) => r.type === 'add').map((r) => r.new));
-    for (const l of newLeaves) {
-      if (paired.has(l.e) || !codeOf(l.e)) continue;
-      let any = false;
-      for (let n = l.b.s; n <= l.b.e && !any; n++) any = added.has(n);
-      if (any) markAddedLines(v, l.e, l.b, added);
     }
   }
   if (v.rows.some((r) => (r.type === 'del' || r.type === 'add') && REF_DEF.test(r.text))) markRefLinks(oldLeaves.map((l) => l.e), newLeaves.map((l) => l.e), 'lold', paired);
@@ -1305,6 +1307,18 @@ function codeModeButton(newEl, lines, any) {
   if (shown && !shown.hidden && shown.textContent === b.dataset.tip) shown.textContent = tip; // the pointer is still on it
   b.dataset.tip = tip;
 }
+// Code blocks of the new file with added lines that no removed block was merged into (or set beside, `paired`).
+function markAddedCode(v, paired) {
+  const added = new Set(v.rows.filter((r) => r.type === 'add').map((r) => r.new));
+  if (!added.size) return;
+  for (const e of leafBlocks(v.doc)) {
+    if (paired.has(e) || isRemoved(e) || !codeOf(e)) continue;
+    const b = blockLines(e);
+    let any = false;
+    for (let n = b.s; n <= b.e && !any; n++) any = added.has(n);
+    if (any) markAddedLines(v, e, b, added);
+  }
+}
 // A code block that only gained lines has no removed block to merge with: its new lines are marked the same way, by the diff's
 // own line numbers. One that is new from top to bottom stays as it is (a whole changed block).
 function markAddedLines(v, newEl, b, added) {
@@ -1373,7 +1387,13 @@ function openLinkPop(a, focus) {
   const row = (label, url, cls) => {
     const r = el('div', 'lp-row ' + cls);
     r.append(el('b', null, label));
-    if (/^(https?:|mailto:)/i.test(url)) { // anything else (a fragment, a relative path) means nothing from here: shown, not followed
+    if (url.startsWith('#') && headingFor(viewOfNode(a), url)) { // a heading of this file: followed in the page, as the link itself would be
+      const l = el('a', null, url);
+      l.href = url;
+      l.title = url;
+      l.addEventListener('click', (e) => { e.preventDefault(); const v = viewOfNode(a); closeLinkPop(); if (v) goToFragment(v, url); });
+      r.append(l, el('span', 'lp-go', '↓'));
+    } else if (/^(https?:|mailto:)/i.test(url)) { // anything else (a relative path) means nothing from here: shown, not followed
       const l = el('a', null, showUrl(url));
       l.href = url;
       l.target = '_blank';
@@ -2460,6 +2480,18 @@ async function goToSlug(slug, prefer) {
   }
   return false;
 }
+/** The heading of this file a link (#slug) points at, or null (none by that name, or a malformed escape). */
+function headingFor(v, href) {
+  if (!v) return null;
+  let slug = '';
+  try { slug = decodeURIComponent(href.slice(1)); } catch { return null; }
+  return v.doc.querySelector(`[data-slug="${CSS.escape(slug)}"]`);
+}
+/** Follow a link to a heading of this file (#slug) inside the page: the URL hash is ours (it holds the PR). */
+function goToFragment(v, href) {
+  const h = headingFor(v, href);
+  if (h) { scrollToHeading(h); flash(h); setHeadingLink(v.file.filename, h.dataset.slug); } // and the address bar becomes a link to it
+}
 const slugInHash = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
 window.addEventListener('hashchange', () => { const s = slugInHash(); if (s && state.pr && !s.includes('=')) goToSlug(s, state.file?.filename); }); // a heading link pasted into the address bar
 
@@ -2468,7 +2500,7 @@ $('#cards').addEventListener('click', (e) => {
   const cell = e.target.closest && e.target.closest('.d-num');
   if (cell && v && v.mode === 'source') { use(v); onLineClick(v, cell, e.shiftKey); return; }
   const moved = e.target.closest && e.target.closest('a.lchg, a.lsince');
-  if (moved && v && v.mode === 'rendered' && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+  if (moved && v && v.mode === 'rendered' && !v.clean && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
     e.preventDefault(); // the box holds the link: the click shows where it went first
     if (e.detail && !window.getSelection().isCollapsed) return; // the end of a selection, not a click on the link
     if (linkPop?.a === moved) closeLinkPop(); else openLinkPop(moved, e.detail === 0);
@@ -2477,10 +2509,7 @@ $('#cards').addEventListener('click', (e) => {
   const link = e.target.closest && e.target.closest('a[href^="#"]');
   if (link && v) { // our own URL hash holds the PR, so keep fragment links in the page
     e.preventDefault();
-    let slug = '';
-    try { slug = decodeURIComponent(link.getAttribute('href').slice(1)); } catch { return; } // a malformed escape goes nowhere
-    const h = v.doc.querySelector(`[data-slug="${CSS.escape(slug)}"]`);
-    if (h) { scrollToHeading(h); flash(h); setHeadingLink(v.file.filename, slug); } // and the address bar becomes a link to it
+    goToFragment(v, link.getAttribute('href'));
     return;
   }
   if (!v || v.mode !== 'rendered') return;

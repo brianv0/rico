@@ -201,6 +201,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 .file-card.clean .markdown-body [data-l].chg { background: none; }
 .file-card.clean .markdown-body .sa { text-decoration: none; }
 .file-card.clean .markdown-body .sdel, .file-card.clean .markdown-body .since-gone { display: none; }
+.file-card.clean .markdown-body a.lsince { text-decoration-color: currentColor; text-decoration-thickness: auto; text-underline-offset: auto; } /* a plain link again: its click follows it */
 .markdown-body [data-l].has-c { background: var(--mark); box-shadow: 0 0 0 3px var(--mark); border-radius: 2px; }
 .markdown-body [data-l].has-t { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
 /* the lines a link points at (?lines=) */

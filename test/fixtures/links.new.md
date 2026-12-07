@@ -18,7 +18,7 @@ The [status page](https://status.example.com) is unchanged.
 
 Filler paragraph one.
 
-Filler paragraph two.
+Back to [the top](#release-links).
 
 Filler paragraph three.
 
