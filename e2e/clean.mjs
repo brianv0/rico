@@ -242,7 +242,10 @@ try {
     for (let i = 0; i < g.kids.length; i++) for (let j = i + 1; j < g.kids.length; j++) { const a = g.kids[i], b = g.kids[j]; assert.ok(a.r <= b.l + 1 || b.r <= a.l + 1 || a.b <= b.t + 1 || b.b <= a.t + 1, `${a.k} and ${b.k} overlap: ${JSON.stringify([a, b])}`); }
     assert.ok(g.btns.length === 3 && g.btns.every((b) => b.h >= 36 && b.w >= 44), JSON.stringify(g.btns));
     // two rows, as before there were three views: the name with its buttons, then the stats, the views and Viewed
-    assert.equal(new Set(g.kids.map((k) => Math.round((k.t + k.b) / 20))).size, 2, JSON.stringify(g.kids));
+    let rows = 0; // (a row: things that overlap vertically; the next one starts below everything before it)
+    let bottom = -Infinity;
+    for (const k of [...g.kids].sort((a, b) => a.t - b.t)) { if (k.t >= bottom) rows++; bottom = Math.max(bottom, k.b); }
+    assert.equal(rows, 2, JSON.stringify(g.kids));
     assert.equal(await R(() => document.getElementById('tip').hidden), true, 'no tooltip left over the header by a tap');
     await page.locator(`${CARD} .file-header`).scrollIntoViewIfNeeded();
     await seg('Clean').tap();
