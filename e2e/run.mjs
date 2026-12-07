@@ -1638,13 +1638,41 @@ await step('synced margin: sticky column, non-linear scroll keeps the thread at 
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('margin')).position), 'sticky');
   const F = await page.evaluate(() => { const T = 49; return T + (innerHeight - T) * 0.35; });
   const cards = () => page.evaluate(() => window.__rico.views.get('docs/complex.md').marginItems.map((it) => ({ id: it.id, a: it.blocks[0].getBoundingClientRect().top, c: it.card.getBoundingClientRect().top })));
-  // bring each of several threads' text to the focus line: its card must be level with it
+  // bring each of several threads' text to the focus line: its card is level with it, or, where other threads are on text
+  // close by and each needs room to pass, a short ribbon away
+  let level = 0;
   for (const k of [0, 3, 5, 9]) {
     const list = await cards();
+    const alone = list.every((o, i) => i === k || Math.abs(o.a - list[k].a) > 120);
     await page.evaluate(([y]) => window.scrollBy(0, y), [list[k].a - F]);
     await page.waitForTimeout(150);
     const now = (await cards())[k];
-    assert.ok(Math.abs(now.c - F) < 6 && Math.abs(now.a - F) < 6, `thread ${k}: text at ${now.a}, card at ${now.c}, focus ${F}`);
+    // (two cards on one line: each is half a card from it)
+    assert.ok(Math.abs(now.c - F) < (alone ? 6 : 130) && Math.abs(now.a - F) < 6, `thread ${k}${alone ? ' (alone)' : ''}: text at ${now.a}, card at ${now.c}, focus ${F}`);
+    if (alone) level++;
+  }
+  assert.ok(level >= 1, 'at least one of them has no neighbours and is exactly level');
+  // two threads are on the same line here, and more on lines close together: scrolled through slowly, the cards never jump
+  // (four times the speed of the text at most), and every one of them is at the focus line at some point
+  {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(150);
+    const seen = new Set();
+    let before = null;
+    let worst = 0;
+    for (let i = 0; i < 400; i++) {
+      const now = await page.evaluate(() => { const v = window.__rico.views.get('docs/complex.md'); const r = v.doc.getBoundingClientRect(); return { y: scrollY, on: r.top < innerHeight && r.bottom > 0, done: r.bottom < 0 || scrollY + innerHeight >= document.documentElement.scrollHeight - 1, cards: v.marginItems.map((it) => ({ id: it.id, top: it.card.getBoundingClientRect().top, h: it.card.offsetHeight })) }; });
+      for (const c of now.cards) if (c.top <= F && c.top + c.h >= F) seen.add(c.id);
+      // (a file well off screen is not kept in step: its margin catches up as it comes near, which nobody sees)
+      if (before && before.on && now.on && now.y - before.y > 0) worst = Math.max(worst, ...now.cards.map((c, j) => Math.abs(c.top - before.cards[j].top) / (now.y - before.y)));
+      if (now.done) break;
+      before = now;
+      await page.evaluate(() => window.scrollBy(0, 20));
+      await page.waitForTimeout(40);
+    }
+    const all = (await cards()).map((c) => c.id);
+    assert.ok(worst <= 4.3, `the cards moved ${worst.toFixed(1)} times as fast as the page at some point`);
+    assert.deepEqual(all.filter((id) => !seen.has(id)), [], 'every card passed the focus line');
   }
   // non-linear: between two threads the margin moves at its own speed (not the page's)
   const list = await cards();

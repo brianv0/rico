@@ -61,8 +61,9 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   Settings → *Code diff* makes that smaller diff the default.
   When the marks get in the way of reading (a paragraph with many changed words), **Clean** draws the file as it reads
   now, with none of them: no red blocks, no struck or underlined words, no diff rows in code. The bars beside the text still
-  say where it changed, selecting text comments on the new file as usual, and a thread on removed text stays in the margin,
-  labelled *On removed text*, where that text was. A file that is all new has nothing to hide and no Clean button.
+  say where it changed, selecting text comments on the new file as usual, and a thread on removed text is a one-line
+  placeholder in the margin where that text was (*On removed text*, who, the first words), with *Show in Rendered* to go to the
+  thread and its text. On a phone it keeps its chip and opens whole. A file that is all new has nothing to hide and no Clean button.
   Comments work across the diff:
   - select inside removed text: a **left-side** comment on the *old* file's lines;
   - select kept or added text: a normal new-side comment;
@@ -138,7 +139,9 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   the margin becomes **synced**: a sticky, window-high column with the cards stacked, and *non-linear scrolling*. A focus line sits
   about a third down the window; the margin slides so the thread at the focus line is level with its text, moving fast through a long
   discussion and barely at all through plain text (piecewise linear through the text-position / card-position pairs, `mapPosition` in
-  `lib.js`). The wheel over the margin scrolls at the margin's own speed (the page follows through the inverse mapping), "▲ 3 above /
+  `lib.js`). Threads piled on one block, or on lines close together, each get room to pass: the cards never move more than four
+  times as fast as the text, so a card can be a short ribbon away from its text rather than exactly level (`spreadPositions`).
+  The wheel over the margin scrolls at the margin's own speed (the page follows through the inverse mapping), "▲ 3 above /
   ▼ 8 below" jump to what is out of view. The header button *Comments: auto / aligned / synced* chooses (remembered in this browser);
   narrow windows stack the comments under the text as before.
 - Threads show avatars, the author association (Owner / Member / …), "commented 2 days ago", and GitHub-flavoured

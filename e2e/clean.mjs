@@ -143,6 +143,30 @@ try {
     await seg('Clean').click();
   });
 
+  await step('clean: beside the page a thread on removed text is a one-line placeholder; "Show in Rendered" leads to the thread and its text', async () => {
+    const look = () => R((c) => [...document.querySelectorAll(`${c} .rico-margin .thread`)].map((t) => {
+      const shown = (e) => !!e && e.getClientRects().length > 0;
+      return { text: t.textContent.replace(/\s+/g, ' '), stub: t.classList.contains('gone-stub'), h: Math.round(t.getBoundingClientRect().height), line: shown(t.querySelector('.gmark')), body: shown(t.querySelector('.who')), reply: shown([...t.querySelectorAll('button')].find((b) => b.textContent === 'Reply')) };
+    }), CARD);
+    const t = await look();
+    const gone = t.filter((x) => x.stub);
+    assert.equal(gone.length, 2, JSON.stringify(t));
+    for (const g of gone) assert.ok(g.line && !g.body && !g.reply && g.h <= 40, 'one line, nothing else of the thread: ' + JSON.stringify(g));
+    assert.ok(gone.some((g) => /On removed text · alice Why drop this paragraph\?/.test(g.text)), gone.map((g) => g.text).join(' | '));
+    const kept = t.find((x) => !x.stub);
+    assert.ok(kept.body && kept.reply && !kept.line && kept.h > 60, 'a thread on current text is whole: ' + JSON.stringify(kept));
+    await page.mouse.move(5, 5);
+    await page.screenshot({ path: path.join(root, 'e2e', 'clean-placeholder.png') });
+    // the way to it: the file goes to Rendered, where the removed paragraph and the whole thread are
+    await page.locator(`${CARD} .rico-margin .thread`, { hasText: 'Why drop this paragraph' }).getByRole('button', { name: 'Show in Rendered' }).click();
+    await page.waitForFunction((c) => document.querySelector(`${c} .rico-doc .rm`), CARD, { timeout: 5000 });
+    assert.equal(await pressed(), 'Rendered:true Clean:false Source diff:false');
+    const back = await look();
+    assert.ok(back.every((x) => !x.stub && !x.line && x.body), JSON.stringify(back));
+    assert.equal(await R((c) => { const card = [...document.querySelectorAll(`${c} .rico-margin .thread`)].find((x) => x.textContent.includes('Why drop this paragraph')); return card.classList.contains('flash') || card.contains(document.activeElement); }, CARD), true, 'the thread is pointed out');
+    await seg('Clean').click();
+  });
+
   await step('clean: a thread parked beside a block it is not about lights up nothing; one beside what replaced its text lights that up', async () => {
     const lit = () => R((c) => ({ hl: [...document.querySelectorAll(`${c} .rico-doc .hl`)].map((e) => e.textContent.trim()), ranges: CSS.highlights?.get('rico-hl')?.size || 0 }), CARD);
     const ribbon = (text) => R(([c, text]) => { const v = window.__rico.views.get('docs/removed.md'); const it = v.marginItems.find((i) => i.card.innerText.includes(text)); return getComputedStyle(it.ribbon).display; }, [CARD, text]);
@@ -265,6 +289,14 @@ try {
     const s = await shape();
     assert.deepEqual([s.marks, s.blocks], [0, NEW]);
     assert.equal(await R(() => document.getElementById('tip').hidden), true);
+    // on a phone a thread opens on a screen of its own, whole: no placeholder line there, and as many chips as in Rendered
+    const chips = () => R((c) => [...document.querySelectorAll(`${c} .m-chip`)].map((x) => x.textContent.trim()).join(' '), CARD);
+    const inClean = await chips();
+    assert.ok(inClean.length > 0, 'the threads have chips');
+    assert.equal(await R((c) => [...document.querySelectorAll(`${c} .thread .gmark`)].filter((e) => e.getClientRects().length).length, CARD), 0);
+    await seg('Rendered').tap();
+    assert.equal(await chips(), inClean);
+    await seg('Clean').tap();
     await page.screenshot({ path: path.join(root, 'e2e', 'clean-phone.png') });
   });
 

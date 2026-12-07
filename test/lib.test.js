@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diffLines, mixedSpan,
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
 
 test('parsePrRef accepts urls and short forms', () => {
@@ -525,6 +525,31 @@ test('clamped comments carry the actual selected lines in a collapsed block; lon
   assert.match(many, /l19\n… 60 more lines …\nl80\n/);
   assert.match(rangeDetails({ ...base, side: 'LEFT' }), /at abc1234 \(old file\)/);
   assert.match(rangeDetails({ ...base, lines: ['```js'] }), /````\n```js\n````/, 'fences cannot be broken out of');
+});
+
+test('spreadPositions: threads piled on one block each get room to pass, around that block, inside the file', () => {
+  const steepest = (pts) => Math.max(...pts.slice(1).map((p, i) => (p.m - pts[i].m) / (p.d - pts[i].d)));
+  // as it was: three cards on the same text are a step in the map, and the middle one is never at the focus line
+  const pile = [{ d: 100, m: 0 }, { d: 500, m: 300 }, { d: 500, m: 700 }, { d: 500, m: 1100 }, { d: 2000, m: 1500 }];
+  assert.equal(steepest(pile), Infinity);
+  const out = spreadPositions(pile, 4, 0, 3000);
+  assert.ok(steepest(out) <= 4 + 1e-9, String(steepest(out)));
+  assert.deepEqual(out.map((p) => p.m), pile.map((p) => p.m));
+  assert.deepEqual(out.map((p) => p.d), [100, 400, 500, 600, 2000]); // 400 margin px at 4 to 1: 100 px of text each, around the block
+  for (let d = 0; d < 2200; d += 7) assert.ok(mapPosition(out, d + 7) - mapPosition(out, d) <= 4 * 7 + 1e-6, 'no jump at ' + d);
+  // nothing steep: nothing moves
+  const calm = [{ d: 0, m: 0 }, { d: 100, m: 200 }, { d: 400, m: 500 }];
+  assert.deepEqual(spreadPositions(calm, 4, 0, 1000), calm);
+  // a pile at the top or the bottom of the file stays inside it
+  const top = spreadPositions([{ d: 10, m: 0 }, { d: 10, m: 400 }, { d: 10, m: 800 }], 4, 0, 1000);
+  assert.deepEqual(top.map((p) => p.d), [0, 100, 200]);
+  const end = spreadPositions([{ d: 990, m: 0 }, { d: 990, m: 400 }, { d: 990, m: 800 }], 4, 0, 1000);
+  assert.deepEqual(end.map((p) => p.d), [800, 900, 1000]);
+  // a file too short for its threads at that speed: as gentle as fits, still without a step
+  const short = spreadPositions([{ d: 50, m: 0 }, { d: 50, m: 1000 }, { d: 60, m: 2000 }], 4, 0, 100);
+  assert.deepEqual(short.map((p) => p.d), [0, 50, 100]);
+  assert.deepEqual(spreadPositions([], 4, 0, 10), []);
+  assert.deepEqual(spreadPositions([{ d: 5, m: 0 }], 4, 0, 10), [{ d: 5, m: 0 }]);
 });
 
 test('mapPosition: linear between threads, 1:1 outside, monotonic, never stalls the wheel', () => {

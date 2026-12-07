@@ -1,5 +1,5 @@
 import {
-  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope,
+  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
   formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
 } from './lib.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
@@ -1967,6 +1967,16 @@ function renderGeneral() {
   box.append(el('h3', null, `On the ${where()} · ${items.length} comment${items.length > 1 ? 's' : ''}`));
   for (const t of items) { const c = threadCard(t, renderGeneral); c.querySelector('.badge.where')?.remove(); box.append(c); } // the heading says where
 }
+// The clean view's placeholder for a thread on removed text: who, the first words, and the way to the thread and its text.
+function goneMark(v, th) {
+  const first = th.msgs[0];
+  const m = el('div', 'gmark');
+  m.title = 'A thread on text this change removed. Clean does not draw that text';
+  const show = btn('Show in Rendered', 'linkish');
+  show.addEventListener('click', async () => { setMode(v, 'rendered'); await focusThread(th); });
+  m.append(el('span', 'gone-what', 'On removed text · '), el('b', null, first.user), el('span', 'rtext', ' ' + foldedText(first.body)), show);
+  return m;
+}
 function renderMargin() {
   if (!cur || !margin) return;
   cur.track.textContent = '';
@@ -2033,7 +2043,11 @@ function renderMargin() {
     it.blocks = blocks;
     it.th.sinceChanged = !!(state.since && !it.whole && blocks.some((b) => b.classList.contains('since')));
     if (it.th.sinceChanged) it.card.querySelector('.who')?.append(tipped(el('span', 'badge changed', 'Text changed'), 'The text this thread is on changed since the point you are comparing with'));
-    if (it.gone) it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. Rendered and Source diff show it'));
+    if (it.gone) { // the clean view does not draw its text: beside the page the thread is one line that leads to it (see .gone-stub)
+      it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. Rendered and Source diff show it'));
+      it.card.classList.add('gone-stub');
+      it.card.prepend(goneMark(cur, it.th));
+    }
     const q = parseQuote(it.th.msgs[0].body).quote; // outdated lines found no block of their own, so there is nothing exact to show
     it.ranges = q && it.exact !== false ? quoteRanges(blocks, q) : [];
     it.card.addEventListener('mouseenter', () => { if (it.ranges.length) hoverRanges(it.ranges); else if (!it.whole) it.blocks.forEach((b) => b.classList.add('hl')); });
@@ -2156,6 +2170,7 @@ function foldOf(e, root) {
 // Ribbons (SVG) tie every card to its words either way.
 let marginMode = (() => { try { const m = localStorage.getItem('rico:margin'); return ['auto', 'aligned', 'sync'].includes(m) ? m : 'auto'; } catch { return 'auto'; } })();
 const FOCUS = 0.35; // where in the window the "current" text is
+const MAX_SLOPE = 4; // synced margin: the cards never move more than this many times faster than the text
 const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
@@ -2204,13 +2219,14 @@ function layoutMargin() {
   // synced: stack with no gaps, remember (text position -> card position) pairs
   margin.style.height = '';
   body.classList.add('sync');
-  const pts = [];
+  let pts = [];
   let m = 0;
   for (const { it, want } of placed) {
     it.card.style.top = m + 'px';
     pts.push({ d: want, m });
     m += it.card.offsetHeight + 8;
   }
+  pts = spreadPositions(pts, MAX_SLOPE, 0, docH); // threads piled on one block pass one after the other, not in one jump
   if (note) { note.style.top = m + 'px'; m += note.offsetHeight + 8; }
   const viewH = innerHeight - toolbarH() - 24;
   pts.push({ d: Math.max(docH, pts[pts.length - 1].d + 1), m: Math.max(pts[pts.length - 1].m, m - viewH * (1 - FOCUS)) }); // the last cards stay reachable at the end of the file

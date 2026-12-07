@@ -396,6 +396,17 @@ textarea { resize: vertical; padding: 8px 12px; }
 .thread.resolved .rmark { display: flex; align-items: center; gap: 4px; padding: 6px 12px; font-size: 12px; color: var(--fg-muted); overflow: hidden; white-space: nowrap; }
 .thread.resolved .rmark .tick { color: var(--success, #1a7f37); font-weight: 700; } .thread.resolved .rmark .rtext { overflow: hidden; text-overflow: ellipsis; flex: 1; } 
 .thread.resolved { border-color: var(--border); background: var(--bg-inset); }
+/* clean view: a thread on removed text is one line beside the page (its text is not drawn). On a phone the thread opens on a
+   screen of its own, whole, so the line is for the margin alone */
+.thread .gmark { display: none; }
+@media (min-width: 1151px) {
+  .thread.gone-stub { border-color: var(--border); background: var(--bg-inset); }
+  .thread.gone-stub > :not(.gmark) { display: none; }
+  .thread.gone-stub > .gmark { display: flex; align-items: center; gap: 4px; padding: 6px 12px; font-size: 12px; color: var(--fg-muted); overflow: hidden; white-space: nowrap; }
+  .thread.gone-stub > .gmark .gone-what { flex: none; }
+  .thread.gone-stub > .gmark .rtext { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+  .thread.gone-stub > .gmark .linkish { flex: none; }
+}
 #general { margin: 0 0 16px; padding: 8px 12px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; }
 #general h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--fg-muted); }
 #general .thread { position: static; margin-bottom: 8px; max-width: 640px; }

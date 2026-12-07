@@ -1320,6 +1320,32 @@ export function mapPosition(pts, d) {
   return z.m + (d - z.d);
 }
 
+/**
+ * Several threads on the same text, or on lines close together, are far taller than that text: a map through their real
+ * positions has a step there, and the margin would jump past cards that are then never on screen. Give every card room to
+ * pass at a readable speed instead: the text positions are moved apart until no stretch is steeper than `maxSlope`, by as
+ * little as that takes and to both sides alike (the first card of a pile comes up a little before its text reaches the
+ * focus line, the last a little after), inside [lo, hi] (the file). A file too short for that gets the gentlest slope that fits.
+ * pts: [{d, m}] in order of m -> the same, with new d.
+ */
+export function spreadPositions(pts, maxSlope, lo, hi) {
+  const n = pts.length;
+  if (n < 2) return pts.map((p) => ({ ...p }));
+  const slope = Math.max(maxSlope, (pts[n - 1].m - pts[0].m) / Math.max(1, hi - lo));
+  const room = (i) => (pts[i].m - pts[i - 1].m) / slope; // the text there must be between card i-1 and card i
+  const late = [pts[0].d]; // every card at its text or after it
+  for (let i = 1; i < n; i++) late[i] = Math.max(pts[i].d, late[i - 1] + room(i));
+  const early = []; // every card at its text or before it
+  early[n - 1] = pts[n - 1].d;
+  for (let i = n - 2; i >= 0; i--) early[i] = Math.min(pts[i].d, early[i + 1] - room(i + 1));
+  const d = late.map((x, i) => (x + early[i]) / 2); // half-way between the two is as far apart, and nearest the text
+  d[n - 1] = Math.min(d[n - 1], Math.max(hi, pts[n - 1].d));
+  for (let i = n - 2; i >= 0; i--) d[i] = Math.min(d[i], d[i + 1] - room(i + 1));
+  d[0] = Math.max(d[0], Math.min(lo, pts[0].d));
+  for (let i = 1; i < n; i++) d[i] = Math.max(d[i], d[i - 1] + room(i));
+  return pts.map((p, i) => ({ ...p, d: d[i] }));
+}
+
 /** How many margin pixels one pixel of text is worth at d (never 0, so the wheel can always move). */
 export const positionSlope = (pts, d) => Math.max(0.05, mapPosition(pts, d + 1) - mapPosition(pts, d));
 
