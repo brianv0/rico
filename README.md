@@ -44,7 +44,7 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
 - **File tree** of *every* changed file (folders collapse and single-child chains merge like GitHub's), with
   status icons, comment counts, a filter, and "viewed" progress. Non-markdown files link to their diff on GitHub.
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
-  **Viewed** checkbox (collapses the file, remembered in this browser), and a **Rendered / Source diff** toggle.
+  **Viewed** checkbox (collapses the file, remembered in this browser), and a **Rendered / Clean / Source diff** toggle.
 - **Rendered view** uses GitHub's own markdown CSS (`github-markdown-css`) and highlight.js's GitHub themes, light
   and dark. It also does what GitHub's renderer does: task lists, `> [!NOTE]` alerts, heading permalinks, aligned
   tables, `<details>` and other raw HTML (sanitized with DOMPurify), relative links to the file on GitHub at the
@@ -55,12 +55,30 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   (the same block edited, the one added in its place, or a reworded paragraph further down), and when a section is rewritten
   around lines that survive (prose replaced by `<details>` around the same code blocks) the rest is shown together, what went
   and then what came. A block whose lines are unchanged but which now sits in another container counts as removed and added.
+  A code block that was edited is drawn once, not as a red copy above a green one, as a line diff inside the block: the
+  old line in red (`−`) above the new one in green (`+`), the words that differ a shade darker. The button on the block's
+  corner switches it to changed words only (one line, the removed words struck through next to the new ones) and back;
+  Settings → *Code diff* makes that smaller diff the default.
+  When the marks get in the way of reading (a paragraph with many changed words), **Clean** draws the file as it reads
+  now, with none of them: no red blocks, no struck or underlined words, no diff rows in code. The bars beside the text still
+  say where it changed, selecting text comments on the new file as usual, and a thread on removed text is a one-line
+  placeholder in the margin where that text was (*On removed text*, who, the first words), with *Show in Rendered* to go to the
+  thread and its text. On a phone it keeps its chip and opens whole. A file that is all new has nothing to hide and no Clean button.
   Comments work across the diff:
   - select inside removed text: a **left-side** comment on the *old* file's lines;
   - select kept or added text: a normal new-side comment;
-  - select across both: anchored to the new lines you covered (GitHub allows one side per comment), with the removed
-    text quoted as a fenced `diff` block so nothing is lost;
-  - existing left-side threads and your drafts sit beside the removed block they are about.
+  - select across both: one side per comment, and where the selection starts picks it. Starting in a removed block it is
+    about the removal (the old lines, with the new text quoted); otherwise it is about the text as it is now (the new lines,
+    with the removed text quoted). The other file's part is quoted as a fenced `diff` block so nothing is lost, lines that
+    only moved are not marked as removed or added, and a link in the comment box puts the same selection on the other side;
+  - the summary of a folded section (`<details>`) is commented on, quoted and marked like any other line;
+  - existing left-side threads and your drafts sit beside the removed block they are about;
+  - a thread made on github.com that starts on one side of the diff and ends on the other (GitHub reads it as the rows
+    of the diff between the two) sits beside all of that text, removed and current.
+- **Links that now go somewhere else.** The same words linking to a new URL (or a link put around words that were already
+  there, or a `[label]: url` definition that changed far from the paragraph using it) are marked like a changed word. Click,
+  tap or press Enter on one for a small box with the URL's own diff (only the changed segments marked) and the old and new
+  targets as links. The same goes for links that changed since your review. A ⌘/Ctrl-click still opens the link itself.
 - **Source diff view:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
   existing threads inline under their lines (left-side ones under the removed line, outdated ones grouped), a hover
   **+** to comment on a line and shift-click to extend a range within the hunk. Comments on removed lines are posted on
@@ -106,7 +124,8 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
 - **Suggest edit.** The pill's second icon opens an editor with the *raw markdown source lines* the selection covers and a live
   red/green preview; it posts a GitHub ` ```suggestion ` comment (the author sees *Apply suggestion*). Suggestions replace whole
   lines, and GitHub applies them only on new-file (right-side) lines inside one hunk: the icon is disabled, with the reason as its
-  tooltip (on a phone, as a line in the selection sheet), for removed text or a selection that spans hunks. An empty replacement
+  tooltip (on a phone, as a line in the selection sheet), for removed text or a selection that spans hunks (a comment may span
+  them; a suggestion is kept to one). An empty replacement
   suggests deleting the lines. Existing suggestions render in threads as a diff against the lines they replace. A suggestion is a
   normal comment: *Comment* posts it now, *Start a review* batches it.
   **Outside the diff** the same editor still works, but GitHub has no line to apply a suggestion to (on a file comment it draws a
@@ -121,7 +140,9 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   the margin becomes **synced**: a sticky, window-high column with the cards stacked, and *non-linear scrolling*. A focus line sits
   about a third down the window; the margin slides so the thread at the focus line is level with its text, moving fast through a long
   discussion and barely at all through plain text (piecewise linear through the text-position / card-position pairs, `mapPosition` in
-  `lib.js`). The wheel over the margin scrolls at the margin's own speed (the page follows through the inverse mapping), "▲ 3 above /
+  `lib.js`). Threads piled on one block, or on lines close together, each get room to pass: the cards never move more than four
+  times as fast as the text, so a card can be a short ribbon away from its text rather than exactly level (`spreadPositions`).
+  The wheel over the margin scrolls at the margin's own speed (the page follows through the inverse mapping), "▲ 3 above /
   ▼ 8 below" jump to what is out of view. The header button *Comments: auto / aligned / synced* chooses (remembered in this browser);
   narrow windows stack the comments under the text as before.
 - Threads show avatars, the author association (Owner / Member / …), "commented 2 days ago", and GitHub-flavoured
@@ -190,6 +211,9 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   clearly the best) the paragraph that shares most of its words. The thread moves beside that text, badged *Outdated · moved* or
   *probably here*, and a *What changed here* fold shows the passage then and now. Text that cannot be found is badged *text not found*.
   This is only how Rico shows it: on github.com the thread stays outdated.
+  Next to the amber *Outdated* badge, *commit abc1234* names the commit the comment was written on and opens it in Rico at
+  that file with those lines marked (`…/commit/<sha>?file=docs/plan.md&lines=12-14`), also when that commit did not change the
+  file, which is then shown as *Unchanged in this commit*. `&lines=` works on any Rico link that names a file.
 - **Needs you.** *Needs you · N* in the toolbar lists the threads you are part of (or, on your own PR, all of them) where someone
   answered last (agents are badged) or the text you commented on changed. Press `]` and `[` to step through them.
 - **Viewed marks** are GitHub's own when GitHub answers (they follow you to github.com, and a file that changed since you ticked it is
@@ -256,8 +280,10 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 ## How it works
 - markdown-it stamps every rendered block with its source line range (`token.map`).
 - A selection is mapped to source lines; inside a hard-wrapped paragraph the line is refined by word position.
-- GitHub only accepts comments on lines inside the diff, and a multi-line range must sit in one hunk.
-  Rico clamps to the hunk with the most overlap, tells you when it did, and quotes the full selection in the comment.
+- GitHub only accepts comments on lines inside the diff: both ends of a range must be such lines, in the same hunk or not.
+  A selection that runs from one hunk into a later one is anchored as selected, and keeps its quote, because github.com shows
+  such a thread with only the lines of its last hunk. An end that is outside the diff is moved back to the nearest line inside
+  it; Rico tells you when it did, and quotes the full selection in the comment.
   Selections wholly outside the diff become a file-level review comment with a quote (a PR comment for a reference-only file).
 - **Quotes.** A comment keeps GitHub's native line range; the body can also quote the relevant parts of
   your selection: prose as a blockquote, code (and D2) as a fenced block of the source lines with its
@@ -335,7 +361,8 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
   comments, but resolve/reopen and *Start a review* are not offered or fail with GitHub's message.
 - Replying inside a thread while you have a pending review adds the reply to that review (GitHub refuses a separate one), so it is
   posted when you finish the review. This needs GraphQL.
-- GitHub doesn't document whether a multi-line comment may span hunks, so Rico stays within one (and says so).
+- GitHub doesn't document that a multi-line comment may span hunks, but it accepts one on either side of the diff (checked
+  against github.com, hunks far apart included), so Rico posts them. A suggestion is still kept to one hunk.
 - The Conversation, Commits and Checks tabs open on GitHub; Rico only reviews files.
 - No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes or footnotes.
 - Mermaid element mapping covers flowcharts and sequence diagrams; other types comment on the whole block.

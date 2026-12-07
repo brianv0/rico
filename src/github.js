@@ -27,6 +27,7 @@ const compact = (c) => ({
   startLine: c.start_line ?? null,
   originalStartLine: c.original_start_line ?? null,
   side: c.side || 'RIGHT',
+  startSide: c.start_side || null, // a range made on github.com can start on the other side of the diff
   // A comment on the file, not on lines. GitHub reports such a thread at line 1 (REST and GraphQL), so only subject_type tells.
   fileLevel: c.subject_type === 'file',
   user: c.user?.login || 'ghost',
@@ -328,7 +329,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       for (const n of t.comments.nodes) {
         if (n.state !== 'PENDING' || haveIds.has(n.databaseId)) continue;
         const out = compact({
-          id: n.databaseId, in_reply_to_id: n.replyTo?.databaseId ?? null, path: t.path, line: t.line, original_line: t.originalLine, start_line: t.startLine, original_start_line: t.originalStartLine,
+          id: n.databaseId, in_reply_to_id: n.replyTo?.databaseId ?? null, path: t.path, line: t.line, original_line: t.originalLine, start_line: t.startLine, original_start_line: t.originalStartLine, start_side: t.startDiffSide,
           side: t.diffSide, subject_type: t.subjectType === 'FILE' ? 'file' : 'line', user: { login: n.author?.login, avatar_url: n.author?.avatarUrl }, body: n.body, created_at: n.createdAt, updated_at: n.updatedAt, html_url: n.url, author_association: n.authorAssociation, node_id: n.id,
         });
         out.pending = true;
@@ -789,7 +790,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     const t = d.addPullRequestReviewThread.thread;
     const n = t.comments.nodes[0];
     const out = compact({
-      id: n.databaseId, path: n.path || t.path, line: t.line, original_line: t.originalLine, start_line: t.startLine, original_start_line: t.originalStartLine,
+      id: n.databaseId, path: n.path || t.path, line: t.line, original_line: t.originalLine, start_line: t.startLine, original_start_line: t.originalStartLine, start_side: t.startDiffSide,
       side: t.diffSide, subject_type: t.subjectType === 'FILE' ? 'file' : 'line', user: { login: n.author?.login, avatar_url: n.author?.avatarUrl }, body: n.body, created_at: n.createdAt, html_url: n.url, author_association: n.authorAssociation, node_id: n.id,
     });
     out.pending = true;

@@ -120,6 +120,15 @@ export function prPath({ owner, repo, number }, sha = '', instance = 'github.com
   return `/${instance}/${owner}/${repo}/pull/${number}/changes${sha ? '?at=' + String(sha).slice(0, 7) : ''}`;
 }
 
+/** A link to lines of a file: ?lines=83 or ?lines=83-85 (beside ?file=). -> {from, to} | null */
+export function parseLinesParam(value) {
+  const m = /^(\d{1,7})(?:-(\d{1,7}))?$/.exec(String(value || ''));
+  if (!m) return null;
+  const from = Number(m[1]);
+  const to = Number(m[2] || m[1]);
+  return from >= 1 && to >= from ? { from, to } : null;
+}
+
 /** The head commit a PR link was made at: ?at=abc1234, or a commit in the path of an older link. -> short sha | '' */
 export function pinnedSha(pathname, search) {
   const q = new URLSearchParams(search || '').get('at') || '';
@@ -180,20 +189,17 @@ export function parsePatch(patch) {
 }
 
 /**
- * Clamp a wanted source-line range to what GitHub can anchor a comment to.
- * A multi-line comment must sit inside one hunk, so pick the hunk with the largest overlap.
- * Returns {start, end, exact} or null when the range touches no hunk.
+ * Clamp a wanted source-line range to what GitHub can anchor a comment to: both ends must be lines of the diff. They need not
+ * be in the same hunk (GitHub takes a range that runs from one hunk into a later one), so each end only moves inwards to the
+ * nearest line that is in the diff.
+ * Returns {start, end, exact, hunks (how many the range touches)} or null when the range touches no hunk.
  */
 export function clampRange(start, end, hunks) {
-  let best = null;
-  for (const h of hunks) {
-    const s = Math.max(start, h.start);
-    const e = Math.min(end, h.end);
-    if (s > e) continue;
-    const len = e - s + 1;
-    if (!best || len > best.len) best = { start: s, end: e, len };
-  }
-  return best ? { start: best.start, end: best.end, exact: best.start === start && best.end === end } : null;
+  const hit = hunks.filter((h) => h.start <= end && h.end >= start);
+  if (!hit.length) return null;
+  const s = Math.max(start, Math.min(...hit.map((h) => h.start)));
+  const e = Math.min(end, Math.max(...hit.map((h) => h.end)));
+  return { start: s, end: e, exact: s === start && e === end, hunks: hit.length };
 }
 
 /** Number of "words" (whitespace-separated tokens containing a letter or digit). */
@@ -281,6 +287,12 @@ function clipLines(text, maxLines) {
   return [...ls.slice(0, h), '…', ...ls.slice(ls.length - (maxLines - h))].join('\n');
 }
 
+/** Source lines s..e (1-based) as the body of a ```diff block: `sign` ('+' or '-') before the lines `changed(n)` says the diff
+ * really adds or removes, two spaces before the ones it only carries along (unchanged text that moved, or sits inside a change). */
+export function diffLines(lines, s, e, sign, changed) {
+  return lines.slice(s - 1, e).map((l, i) => `${changed(s + i) ? sign : ' '} ${l}`).join('\n');
+}
+
 /**
  * Format the relevant parts of a selection as markdown.
  *  segments: [{kind: 'text', text} | {kind: 'code', lang, text}] in document order.
@@ -352,7 +364,7 @@ export function rangeDetails(c, { maxLine = 240, maxLines = 40 } = {}) {
 /**
  * One review comment, formatted for GitHub's line-comment API ({path, line, side, start_line?, start_side?, body}).
  * The body is: an optional "Re:" note (a diagram element), a note when the range was clamped to the diff, the
- * quote (only when `includeQuote`, or by default when the anchor is not exact), then the comment itself.
+ * quote (only when `includeQuote`, or by default when the anchor is not exact or runs across hunks), then the comment itself.
  * Needs c.anchor; use buildPrComment for text outside the diff.
  */
 export function buildLineComment(c) {
@@ -363,7 +375,7 @@ export function buildLineComment(c) {
     const old = c.side === 'LEFT' ? ' (old file)' : '';
     parts.push(`_Selected ${spanOf(c.start, c.end)} of \`${c.path}\`${old}. GitHub can only anchor ${spanOf(c.anchor.start, c.anchor.end)} here, but this comment is about all of ${spanOf(c.start, c.end)}._`);
   }
-  const include = c.includeQuote !== undefined ? c.includeQuote : !c.anchor.exact;
+  const include = c.includeQuote !== undefined ? c.includeQuote : !c.anchor.exact || c.anchor.hunks > 1; // across hunks github.com shows only the last hunk's lines
   if (include && quote) parts.push(quote);
   parts.push(c.body);
   if (!c.anchor.exact && c.lines?.length) parts.push(rangeDetails(c));
@@ -378,12 +390,13 @@ export function buildLineComment(c) {
 
 // ---------- suggested edits ----------
 
-/** Can this selection carry a GitHub suggestion? Only whole new-file lines inside one hunk can. */
+/** Can this selection carry a GitHub suggestion? Only whole new-file lines inside one hunk can (a comment may cross hunks; a suggestion is kept to one). */
 export function canSuggest(sel) {
   if (!sel) return { ok: false, reason: 'Select some text first.' };
   if (sel.side === 'LEFT' || sel.touchesRemoved) return { ok: false, reason: 'Suggestions edit the new file, and this is removed text.' };
   if (!sel.anchor) return { ok: false, reason: 'This text is outside the diff, so GitHub cannot attach a suggestion to it.' };
-  if (!sel.anchor.exact) return { ok: false, reason: 'Part of the selection is outside the diff or in another hunk. Select within one hunk.' };
+  if (!sel.anchor.exact) return { ok: false, reason: 'Part of the selection is outside the diff. Select lines the pull request changed, or the few around them.' };
+  if (sel.anchor.hunks > 1) return { ok: false, reason: 'The selection runs from one part of the diff into another, and a suggestion replaces lines within one. Select within one hunk.' };
   return { ok: true, reason: '' };
 }
 
@@ -896,6 +909,25 @@ export function parsePatchRows(patch) {
 }
 
 /**
+ * A review thread made on github.com can start on one side of the diff and end on the other. GitHub reads such a range as the rows
+ * of the diff from its start to its end, so that is what it covers: the removed lines among them in the old file, the rest (added
+ * or unchanged) in the new. start, end: {side, line}. -> { old: [old-file lines], new: [new-file lines] }, or null when an end is
+ * not in the diff or they are not in diff order (GitHub refuses those, but the diff can have moved on since).
+ */
+export function mixedSpan(rows, start, end) {
+  const at = (p) => rows.findIndex((r) => (p.side === 'LEFT' ? (r.type === 'del' || r.type === 'ctx') && r.old === p.line : (r.type === 'add' || r.type === 'ctx') && r.new === p.line));
+  const i = at(start);
+  const j = at(end);
+  if (i < 0 || j < 0 || i > j) return null;
+  const out = { old: [], new: [] };
+  for (const r of rows.slice(i, j + 1)) {
+    if (r.type === 'del') out.old.push(r.old);
+    else if (r.type === 'add' || r.type === 'ctx') out.new.push(r.new);
+  }
+  return out;
+}
+
+/**
  * Commit comments are anchored by *position*: the line's index in the file's patch, counting from 1 just below the first
  * "@@" header, and on through every later line (later "@@" headers included). -> position | null when the line is not in the diff.
  * side LEFT is an old-file line (a removed line, or context by its old number); RIGHT a new-file line.
@@ -969,6 +1001,8 @@ export function patchDeletions(rows) {
  *   - a removed block with a new block that took its place is shown right before that block (`pair`). That is the block
  *     it shares unchanged lines with (one block, edited), else the added block of the same kind that directly replaces it
  *     in the diff, else the one `similar` names ([[old index, new index]], by what they say);
+ *     A block that only lost lines (its new self has no changed line of its own) is paired with what is left of it, which
+ *     then counts as changed too (it is listed in `moved`);
  *   - the other removed blocks are grouped: those between two fixed points (an unchanged block that has not moved, or a
  *     pair) are shown together before the first new block after the earlier point: what went, then what came.
  *   -> {moved: [new index], groups: [{old: [old index], before: new index | -1, prev: new index | -1, afterNew, pair?: new index}]}
@@ -1018,7 +1052,12 @@ export function removalPlan(rows, oldBlocks, newBlocks, similar = []) {
     if (afterNew === undefined) return;
     let pair = -1;
     if (!wasMoved) {
-      for (let n = b.s; n <= b.e && pair < 0; n++) if (o2n.has(n)) { const i = blockOf(o2n.get(n)); if (i >= 0 && !fixed[i]) pair = i; } // one block, edited
+      for (let n = b.s; n <= b.e && pair < 0; n++) if (o2n.has(n)) { // one block, edited
+        const i = blockOf(o2n.get(n));
+        if (i < 0) continue;
+        if (!fixed[i]) pair = i;
+        else if (newBlocks[i].tag === b.tag && !taken.has(i)) { pair = i; moved.push(i); } // nothing was added to it: this block, less the lines that went
+      }
       if (pair < 0) { // replaced in place: the k-th block removed in this run by the k-th block added right after it, if they are alike
         const adds = replacedBy.get(firstDel);
         const starts = [...new Set(adds.map(blockOf).filter((i) => i >= 0 && adds.includes(newBlocks[i].s)))];
@@ -1119,6 +1158,155 @@ export function wordDiff(a, b) {
   return { del: groups.filter((g) => g.del).map((g) => g.del), add: groups.filter((g) => g.ins).map((g) => g.ins), same };
 }
 
+// ---------- a code block edited in place ----------
+
+/** What two lines of code still share, as the character ranges that differ, and the removed words with the place in the new
+ * line where each used to be (with the space that set it apart, when nothing replaced it): {del, add, gone: [{at, text}]}
+ * | null when they are not one line, edited. */
+function lineMarks(x, y) {
+  if (x.length + y.length > 4000) return null; // a minified line: word by word costs too much, and reads as nothing
+  const { groups } = diffGroups(x, y, 0);
+  const d = { del: groups.filter((g) => g.del).map((g) => g.del), add: groups.filter((g) => g.ins).map((g) => g.ins) };
+  const rest = (s, ranges) => { let out = ''; let at = 0; for (const [p, q] of ranges) { out += s.slice(at, p); at = q; } return out + s.slice(at); };
+  const solid = (s) => s.replace(/\s+/g, '').length;
+  const kx = rest(x, d.del);
+  const ky = rest(y, d.add);
+  if (!/[\p{L}\p{N}]/u.test(kx) || solid(kx) < 0.2 * solid(x) || solid(ky) < 0.2 * solid(y)) return null; // brackets alone, or one word in a long line, are not "the same line"
+  const gone = groups.filter((g) => g.del).map((g) => {
+    const [p, q] = g.del;
+    if (g.ins) return { at: g.at, text: x.slice(p, q) };
+    return g.at >= y.length ? { at: g.at, text: /\s*$/.exec(x.slice(0, p))[0] + x.slice(p, q) } : { at: g.at, text: x.slice(p, q) + /^\s*/.exec(x.slice(q))[0] };
+  });
+  return { del: d.del, add: d.add, gone };
+}
+
+/**
+ * A code block that was edited, as one line diff of its old and new lines, so it can be drawn once and not as a red copy above a
+ * green one: [{type: 'ctx' | 'del' | 'add', old: index | null, new: index | null, marks?: [[s, e)]}], the removed lines of a
+ * change before the lines that replaced them. Where the k-th removed and the k-th added line of a change are still one line,
+ * edited, `marks` are the characters of each that differ (possibly none: only its spacing changed). When words differ, the
+ * two are also tied together so they can be drawn as one line: the removed line has `by` (the new line's index), the added
+ * line `of` (the old line's index) and `gone`: [{at, text}], the removed words and where in the new line they were.
+ *   -> null when it is not one block, edited: the code is the same, or nothing of it survived (a rewrite: no line that says
+ *      something is unchanged, and no line was only edited), or it is too large to compare.
+ */
+export function codeDiff(a, b) {
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const ma = a.slice(head, a.length - tail);
+  const mb = b.slice(head, b.length - tail);
+  if (!ma.length && !mb.length) return null;
+  if (ma.length * mb.length > 250000) return null; // lineDiff gives up there, and "all of it went, all of it came" is two blocks
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  let edited = false;
+  let run = null;
+  const flush = () => {
+    if (!run) return;
+    for (let k = 0; k < run.del.length && k < run.add.length; k++) {
+      const m = lineMarks(a[run.del[k].old], b[run.add[k].new]);
+      if (!m) continue;
+      edited = true;
+      run.del[k].marks = m.del;
+      run.add[k].marks = m.add;
+      if (m.del.length || m.add.length) { run.del[k].by = run.add[k].new; run.add[k].of = run.del[k].old; run.add[k].gone = m.gone; }
+    }
+    ops.push(...run.del, ...run.add);
+    run = null;
+  };
+  for (; i < head; i++, j++) ops.push({ type: 'ctx', old: i, new: j });
+  for (const o of lineDiff(ma, mb)) {
+    if (o.type === 'ctx') { flush(); ops.push({ type: 'ctx', old: i++, new: j++ }); continue; }
+    run ||= { del: [], add: [] };
+    if (o.type === 'del') run.del.push({ type: 'del', old: i++, new: null });
+    else run.add.push({ type: 'add', old: null, new: j++ });
+  }
+  flush();
+  for (let k = 0; k < tail; k++) ops.push({ type: 'ctx', old: i++, new: j++ });
+  return edited || ops.some((o) => o.type === 'ctx' && a[o.old].trim()) ? ops : null;
+}
+
+// ---------- a link whose target changed ----------
+
+const URL_DELIM = /^[/.?#=&:;,+~-]$/;
+/**
+ * What changed between two URLs, by segment (the runs between / . ? # = & and the like), as parts in reading order:
+ * [{k: '=' | '-' | '+', t}]. The '=' and '-' parts rebuild a; the '=' and '+' parts rebuild b. Separators left in common
+ * between two changes are folded into them, so two unrelated URLs read as one removal and one insertion.
+ */
+export function urlDiff(a, b) {
+  a = String(a); b = String(b);
+  const tok = (s) => s.match(/[^/.?#=&:;,+~-]+|[\s\S]/g) || [];
+  const x = tok(a);
+  const y = tok(b);
+  let p = 0;
+  while (p < x.length && p < y.length && x[p] === y[p]) p++;
+  let q = 0;
+  while (q < x.length - p && q < y.length - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++;
+  const xm = x.slice(p, x.length - q);
+  const ym = y.slice(p, y.length - q);
+  const runs = []; // {same, xs: [tokens], ys: [tokens]}
+  const push = (same, xt, yt) => {
+    const last = runs[runs.length - 1];
+    if (last && last.same === same) { if (xt !== null) last.xs.push(xt); if (yt !== null) last.ys.push(yt); } else runs.push({ same, xs: xt === null ? [] : [xt], ys: yt === null ? [] : [yt] });
+  };
+  if (xm.length * ym.length > 40000) { // a long middle: one removal and one insertion, without the table
+    if (xm.length || ym.length) runs.push({ same: false, xs: xm, ys: ym });
+  } else {
+    const w = ym.length + 1;
+    const L = new Uint16Array((xm.length + 1) * w);
+    for (let i = xm.length - 1; i >= 0; i--) for (let j = ym.length - 1; j >= 0; j--) L[i * w + j] = xm[i] === ym[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+    let i = 0;
+    let j = 0;
+    while (i < xm.length || j < ym.length) {
+      if (i < xm.length && j < ym.length && xm[i] === ym[j]) { push(true, xm[i++], ym[j++]); }
+      else if (j >= ym.length || (i < xm.length && L[(i + 1) * w + j] >= L[i * w + j + 1])) push(false, xm[i++], null);
+      else push(false, null, ym[j++]);
+    }
+  }
+  // separators alone in common between two changes belong to the change
+  const merged = [];
+  for (let k = 0; k < runs.length; k++) {
+    const r = runs[k];
+    const fold = r.same && k > 0 && k < runs.length - 1 && r.xs.every((t) => URL_DELIM.test(t));
+    const last = merged[merged.length - 1];
+    if ((fold || !r.same) && last && !last.same) { last.xs.push(...r.xs); last.ys.push(...r.ys); continue; }
+    merged.push(fold ? { same: false, xs: [...r.xs], ys: [...r.ys] } : { same: r.same, xs: [...r.xs], ys: [...r.ys] });
+  }
+  const parts = [];
+  const add = (k, t) => { if (!t) return; const last = parts[parts.length - 1]; if (last && last.k === k) last.t += t; else parts.push({ k, t }); };
+  add('=', x.slice(0, p).join(''));
+  for (const r of merged) {
+    if (r.same) add('=', r.xs.join(''));
+    else { add('-', r.xs.join('')); add('+', r.ys.join('')); }
+  }
+  add('=', x.slice(x.length - q).join(''));
+  return parts;
+}
+
+/**
+ * The links of a new block whose target changed against the old block it replaced. Links pair by their text (in order, when the
+ * same text is linked twice). oldLinks, newLinks: [{text, href}]; oldText: the old block's text.
+ *   -> [{i: index in newLinks, old: the old href}] for a link that now goes elsewhere, and {i, old: null} for a link put around
+ *      words that were already there. A link on words that are themselves new is left to the word diff.
+ */
+export function linkChanges(oldLinks, newLinks, oldText = '') {
+  const norm = (s) => String(s).replace(/\s+/g, ' ').trim();
+  const used = new Set();
+  const out = [];
+  const before = norm(oldText);
+  newLinks.forEach((n, i) => {
+    const t = norm(n.text);
+    const j = oldLinks.findIndex((o, k) => !used.has(k) && norm(o.text) === t);
+    if (j >= 0) { used.add(j); if (oldLinks[j].href !== n.href) out.push({ i, old: oldLinks[j].href }); return; }
+    if (t && before.includes(t)) out.push({ i, old: null });
+  });
+  return out;
+}
+
 // ---------- synced margin: text position -> margin position ----------
 
 /**
@@ -1137,6 +1325,32 @@ export function mapPosition(pts, d) {
   }
   const z = pts[pts.length - 1];
   return z.m + (d - z.d);
+}
+
+/**
+ * Several threads on the same text, or on lines close together, are far taller than that text: a map through their real
+ * positions has a step there, and the margin would jump past cards that are then never on screen. Give every card room to
+ * pass at a readable speed instead: the text positions are moved apart until no stretch is steeper than `maxSlope`, by as
+ * little as that takes and to both sides alike (the first card of a pile comes up a little before its text reaches the
+ * focus line, the last a little after), inside [lo, hi] (the file). A file too short for that gets the gentlest slope that fits.
+ * pts: [{d, m}] in order of m -> the same, with new d.
+ */
+export function spreadPositions(pts, maxSlope, lo, hi) {
+  const n = pts.length;
+  if (n < 2) return pts.map((p) => ({ ...p }));
+  const slope = Math.max(maxSlope, (pts[n - 1].m - pts[0].m) / Math.max(1, hi - lo));
+  const room = (i) => (pts[i].m - pts[i - 1].m) / slope; // the text there must be between card i-1 and card i
+  const late = [pts[0].d]; // every card at its text or after it
+  for (let i = 1; i < n; i++) late[i] = Math.max(pts[i].d, late[i - 1] + room(i));
+  const early = []; // every card at its text or before it
+  early[n - 1] = pts[n - 1].d;
+  for (let i = n - 2; i >= 0; i--) early[i] = Math.min(pts[i].d, early[i + 1] - room(i + 1));
+  const d = late.map((x, i) => (x + early[i]) / 2); // half-way between the two is as far apart, and nearest the text
+  d[n - 1] = Math.min(d[n - 1], Math.max(hi, pts[n - 1].d));
+  for (let i = n - 2; i >= 0; i--) d[i] = Math.min(d[i], d[i + 1] - room(i + 1));
+  d[0] = Math.max(d[0], Math.min(lo, pts[0].d));
+  for (let i = 1; i < n; i++) d[i] = Math.max(d[i], d[i - 1] + room(i));
+  return pts.map((p, i) => ({ ...p, d: d[i] }));
 }
 
 /** How many margin pixels one pixel of text is worth at d (never 0, so the wheel can always move). */

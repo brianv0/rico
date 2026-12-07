@@ -46,6 +46,7 @@
     <div class="menu-pop">
       <button id="mmode" class="menu-item" type="button"></button>
       <button id="merge-toggle" class="menu-item" type="button" aria-pressed="true" title="Show removed and inserted words together in one paragraph, like GitHub, or as separate red and green blocks"></button>
+      <button id="code-toggle" class="menu-item" type="button" aria-pressed="false" title="An edited code block as a line diff (old line above the new one, like GitHub), or with only the changed words marked in the line"></button>
       <button id="theme" class="menu-item" type="button" title="Colour theme: follow the system, or force light or dark"></button>
     </div>
   </details>
@@ -163,6 +164,7 @@
     <div id="composer" hidden>
       <blockquote id="c-quote"></blockquote>
       <div id="c-range"></div>
+      <button type="button" id="c-flip" class="linkish" hidden></button>
       <div id="c-invisible" class="invisible-warn" role="alert" hidden></div>
       <div hidden><!-- what the icon chose: the composer's own state, not shown -->
         <div class="qrow"><label><input type="checkbox" id="c-qinc"> Include quote</label><button type="button" id="c-qedit" class="linkish" aria-expanded="false">edit</button><span id="c-qnote"></span></div>

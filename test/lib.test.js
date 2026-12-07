@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { diffLines, mixedSpan,
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, parseTrailers, buildReceipt, agentSignals
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, parseLinesParam, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
 
 test('parsePrRef accepts urls and short forms', () => {
@@ -45,12 +45,16 @@ test('parsePatch tolerates stripped blank context lines and missing patch', () =
   assert.deepEqual(parsePatch(undefined).hunks, []);
 });
 
-test('clampRange picks the hunk with most overlap', () => {
-  const hunks = [{ start: 1, end: 4 }, { start: 21, end: 23 }];
-  assert.deepEqual(clampRange(2, 3, hunks), { start: 2, end: 3, exact: true });
-  assert.deepEqual(clampRange(3, 30, hunks), { start: 21, end: 23, exact: false });
-  assert.deepEqual(clampRange(2, 25, hunks), { start: 2, end: 4, exact: false });
+test('clampRange: both ends must be lines of the diff, in one hunk or not; an end outside it moves inwards', () => {
+  const hunks = [{ start: 1, end: 4 }, { start: 21, end: 23 }, { start: 40, end: 44 }];
+  assert.deepEqual(clampRange(2, 3, hunks), { start: 2, end: 3, exact: true, hunks: 1 });
+  assert.deepEqual(clampRange(2, 22, hunks), { start: 2, end: 22, exact: true, hunks: 2 }, 'from one hunk into the next: as selected');
+  assert.deepEqual(clampRange(3, 42, hunks), { start: 3, end: 42, exact: true, hunks: 3 }, 'a hunk wholly inside the range counts too');
+  assert.deepEqual(clampRange(3, 30, hunks), { start: 3, end: 23, exact: false, hunks: 2 }, 'the end is between hunks: back to the last line of the diff before it');
+  assert.deepEqual(clampRange(10, 22, hunks), { start: 21, end: 22, exact: false, hunks: 1 }, 'the start is between hunks: on to the next line of the diff');
+  assert.deepEqual(clampRange(2, 15, hunks), { start: 2, end: 4, exact: false, hunks: 1 });
   assert.equal(clampRange(10, 15, hunks), null);
+  assert.equal(clampRange(2, 3, []), null);
 });
 
 test('word counting ignores markers and punctuation-only tokens', () => {
@@ -410,6 +414,8 @@ test('buildLineComment: exact anchor is just the comment; clamped or quoted adds
   const base = { path: 'a.md', start: 3, end: 3, side: 'RIGHT', anchor: { start: 3, end: 3, exact: true }, body: 'Hi', quoteMd: '> words' };
   assert.deepEqual(buildLineComment(base), { path: 'a.md', line: 3, side: 'RIGHT', body: 'Hi' });
   assert.equal(buildLineComment({ ...base, includeQuote: true }).body, '> words\n\nHi');
+  assert.equal(buildLineComment({ ...base, anchor: { ...base.anchor, hunks: 2 } }).body, '> words\n\nHi', 'across hunks the quote goes along unless told otherwise: github.com shows only the last hunk');
+  assert.equal(buildLineComment({ ...base, anchor: { ...base.anchor, hunks: 2 }, includeQuote: false }).body, 'Hi');
   const clamped = buildLineComment({ ...base, start: 3, end: 9, anchor: { start: 5, end: 6, exact: false }, about: 'node “A”', side: 'LEFT' });
   assert.deepEqual(clamped, { path: 'a.md', line: 6, side: 'LEFT', start_line: 5, start_side: 'LEFT', body: '_Re: node “A”_\n\n_Selected lines 3–9 of `a.md` (old file). GitHub can only anchor lines 5–6 here, but this comment is about all of lines 3–9._\n\n> words\n\nHi' });
 });
@@ -451,7 +457,9 @@ test('canSuggest: only whole new-file lines inside one hunk, with a reason other
   assert.match(canSuggest({ ...ok, side: 'LEFT' }).reason, /removed text/);
   assert.match(canSuggest({ ...ok, touchesRemoved: true }).reason, /removed text/);
   assert.match(canSuggest({ side: 'RIGHT', anchor: null }).reason, /outside the diff/);
-  assert.match(canSuggest({ ...ok, anchor: { start: 5, end: 6, exact: false } }).reason, /another hunk/);
+  assert.match(canSuggest({ ...ok, anchor: { start: 5, end: 6, exact: false } }).reason, /outside the diff/);
+  assert.match(canSuggest({ ...ok, anchor: { start: 3, end: 14, exact: true, hunks: 2 } }).reason, /from one part of the diff into another/, 'a comment may cross hunks; a suggestion replaces lines within one');
+  assert.equal(canSuggest({ ...ok, anchor: { start: 3, end: 4, exact: true, hunks: 1 } }).ok, true);
   assert.equal(canSuggest(null).ok, false);
 });
 
@@ -474,6 +482,13 @@ test('removalPlan: what was removed is shown by its replacement, or grouped wher
   // one block, edited: it shares unchanged lines with its new self
   const r3 = parsePatchRows(['@@ -1,3 +1,3 @@', ' ```', '-old();', '+fresh();', ' ```'].join('\n'));
   assert.deepEqual(removalPlan(r3, [B(1, 3, 'CODE', 'PRE')], [B(1, 3, 'CODE', 'PRE')]).groups, [{ old: [0], before: 0, prev: -1, afterNew: 1, pair: 0 }]);
+  // a block that only lost a line: nothing was added to its new self, which is still what took its place (and counts as changed)
+  const rLost = parsePatchRows(['@@ -1,7 +1,6 @@', ' intro', ' ', ' ```', ' keep();', '-gone();', ' ```', ' ', ' end'].join('\n'));
+  const lost = removalPlan(rLost, [B(1, 1), B(3, 6, 'CODE', 'PRE'), B(8, 8)], [B(1, 1), B(3, 5, 'CODE', 'PRE'), B(7, 7)]);
+  assert.deepEqual(lost, { moved: [1], groups: [{ old: [1], before: 1, prev: 0, afterNew: 4, pair: 1 }] });
+  // but not with a block of another kind that happens to hold one of its lines
+  const other = removalPlan(rLost, [B(1, 1), B(3, 6, 'CODE', 'PRE'), B(8, 8)], [B(1, 1), B(3, 5, 'P'), B(7, 7)]);
+  assert.deepEqual([other.moved, other.groups.map((g) => g.pair)], [[], [undefined]]);
   // alike by what they say: paired, unless an unchanged block lies between them
   const r4 = parsePatchRows(['@@ -1,5 +1,5 @@', '-removed item', ' ', ' keep', ' ', '+added item'].join('\n'));
   const o4 = [B(1, 1), B(3, 3)];
@@ -518,6 +533,37 @@ test('clamped comments carry the actual selected lines in a collapsed block; lon
   assert.match(many, /l19\n… 60 more lines …\nl80\n/);
   assert.match(rangeDetails({ ...base, side: 'LEFT' }), /at abc1234 \(old file\)/);
   assert.match(rangeDetails({ ...base, lines: ['```js'] }), /````\n```js\n````/, 'fences cannot be broken out of');
+});
+
+test('parseLinesParam: one line or a range, nothing else', () => {
+  assert.deepEqual(parseLinesParam('83'), { from: 83, to: 83 });
+  assert.deepEqual(parseLinesParam('83-85'), { from: 83, to: 85 });
+  for (const bad of ['', null, undefined, '0', '85-83', '83-', 'L83', '8 3', '1e3', '-4', '12345678']) assert.equal(parseLinesParam(bad), null, String(bad));
+});
+
+test('spreadPositions: threads piled on one block each get room to pass, around that block, inside the file', () => {
+  const steepest = (pts) => Math.max(...pts.slice(1).map((p, i) => (p.m - pts[i].m) / (p.d - pts[i].d)));
+  // as it was: three cards on the same text are a step in the map, and the middle one is never at the focus line
+  const pile = [{ d: 100, m: 0 }, { d: 500, m: 300 }, { d: 500, m: 700 }, { d: 500, m: 1100 }, { d: 2000, m: 1500 }];
+  assert.equal(steepest(pile), Infinity);
+  const out = spreadPositions(pile, 4, 0, 3000);
+  assert.ok(steepest(out) <= 4 + 1e-9, String(steepest(out)));
+  assert.deepEqual(out.map((p) => p.m), pile.map((p) => p.m));
+  assert.deepEqual(out.map((p) => p.d), [100, 400, 500, 600, 2000]); // 400 margin px at 4 to 1: 100 px of text each, around the block
+  for (let d = 0; d < 2200; d += 7) assert.ok(mapPosition(out, d + 7) - mapPosition(out, d) <= 4 * 7 + 1e-6, 'no jump at ' + d);
+  // nothing steep: nothing moves
+  const calm = [{ d: 0, m: 0 }, { d: 100, m: 200 }, { d: 400, m: 500 }];
+  assert.deepEqual(spreadPositions(calm, 4, 0, 1000), calm);
+  // a pile at the top or the bottom of the file stays inside it
+  const top = spreadPositions([{ d: 10, m: 0 }, { d: 10, m: 400 }, { d: 10, m: 800 }], 4, 0, 1000);
+  assert.deepEqual(top.map((p) => p.d), [0, 100, 200]);
+  const end = spreadPositions([{ d: 990, m: 0 }, { d: 990, m: 400 }, { d: 990, m: 800 }], 4, 0, 1000);
+  assert.deepEqual(end.map((p) => p.d), [800, 900, 1000]);
+  // a file too short for its threads at that speed: as gentle as fits, still without a step
+  const short = spreadPositions([{ d: 50, m: 0 }, { d: 50, m: 1000 }, { d: 60, m: 2000 }], 4, 0, 100);
+  assert.deepEqual(short.map((p) => p.d), [0, 50, 100]);
+  assert.deepEqual(spreadPositions([], 4, 0, 10), []);
+  assert.deepEqual(spreadPositions([{ d: 5, m: 0 }], 4, 0, 10), [{ d: 5, m: 0 }]);
 });
 
 test('mapPosition: linear between threads, 1:1 outside, monotonic, never stalls the wheel', () => {
@@ -812,4 +858,121 @@ test('proposalNew: the lines as an out-of-diff edit proposed them, to tell an ap
   const { proposalNew } = await import('../public/lib.js');
   assert.deepEqual(proposalNew(proposalBody(['keep me', 'old line'], 'keep me\nnew line')), ['keep me', 'new line']);
   assert.equal(proposalNew('plain'), null);
+});
+
+// ---------- links whose target changed ----------
+const show = (parts) => parts.map((p) => (p.k === '=' ? p.t : p.k === '-' ? `[-${p.t}]` : `{+${p.t}}`)).join('');
+
+test('urlDiff: only the changed segments are marked; the rest of the URL stays plain', () => {
+  assert.equal(show(urlDiff('https://docs.example.com/v1/setup', 'https://docs.example.com/v2/setup')), 'https://docs.example.com/[-v1]{+v2}/setup');
+  assert.equal(show(urlDiff('https://wiki.example.com/arch', 'https://wiki.example.com/arch-2026')), 'https://wiki.example.com/arch{+-2026}'); // an addition, not a replacement
+  assert.equal(show(urlDiff('https://x.io/runbooks/2025/incident-response-v3.md', 'https://x.io/runbooks/2026/incident-response-v4.md')), 'https://x.io/runbooks/[-2025]{+2026}/incident-response-[-v3]{+v4}.md');
+  assert.equal(show(urlDiff('https://a.example.com/x', 'https://a.example.com/x')), 'https://a.example.com/x');
+});
+
+test('urlDiff: two unrelated URLs read as one removal and one insertion, not a scatter of matching slashes and dots', () => {
+  const d = urlDiff('https://chat.example.com/support-old', 'https://docs.other.org/help/payments');
+  assert.equal(show(d), 'https://[-chat.example.com/support-old]{+docs.other.org/help/payments}');
+  // the parts always rebuild both URLs
+  const rebuild = (parts, k) => parts.filter((p) => p.k === '=' || p.k === k).map((p) => p.t).join('');
+  for (const [a, b] of [['https://a/b/c', 'https://a/x/c'], ['http://e.com', 'https://e.com/'], ['', 'https://n.io'], ['mailto:a@b.c', 'mailto:a@d.c']]) {
+    const p = urlDiff(a, b);
+    assert.equal(rebuild(p, '-'), a);
+    assert.equal(rebuild(p, '+'), b);
+  }
+});
+
+test('urlDiff: a very long URL does not cost a quadratic table', () => {
+  const a = 'https://e.com/' + 'a/'.repeat(3000);
+  const b = 'https://e.com/' + 'b/'.repeat(3000);
+  const t = Date.now();
+  const p = urlDiff(a, b);
+  assert.ok(Date.now() - t < 200);
+  assert.equal(p.filter((x) => x.k !== '+').map((x) => x.t).join(''), a);
+  assert.equal(p.filter((x) => x.k !== '-').map((x) => x.t).join(''), b);
+  assert.equal(p.filter((x) => x.k === '-').length, 1); // one removal, one insertion
+});
+
+test('linkChanges: a link with the same text and another target is changed; the same target is not', () => {
+  const o = [{ text: 'setup guide', href: 'https://e.com/v1' }, { text: 'docs', href: 'https://e.com/docs' }];
+  const n = [{ text: 'setup guide', href: 'https://e.com/v2' }, { text: 'docs', href: 'https://e.com/docs' }];
+  assert.deepEqual(linkChanges(o, n, 'See the setup guide and the docs.'), [{ i: 0, old: 'https://e.com/v1' }]);
+  assert.deepEqual(linkChanges(o, o, ''), []);
+});
+
+test('linkChanges: a link put around words that were already there is added; a link on new words is the word diff\'s to show', () => {
+  const n = [{ text: 'rollback plan', href: 'https://e.com/rb' }, { text: 'brand new', href: 'https://e.com/n' }];
+  assert.deepEqual(linkChanges([], n, 'Read the notes and the rollback plan first.'), [{ i: 0, old: null }]);
+});
+
+test('linkChanges: the same link text twice pairs in order; whitespace in the text does not matter', () => {
+  const o = [{ text: 'here', href: 'https://e.com/1' }, { text: 'here', href: 'https://e.com/2' }];
+  const n = [{ text: 'here', href: 'https://e.com/1' }, { text: ' here\n', href: 'https://e.com/3' }];
+  assert.deepEqual(linkChanges(o, n, 'here and here'), [{ i: 1, old: 'https://e.com/2' }]);
+});
+
+test('codeDiff: an edited code block as one line diff, with the words that changed in a line that was only edited', () => {
+  const kinds = (ops) => ops.map((o) => o.type[0] + (o.old ?? '') + '/' + (o.new ?? '')).join(' ');
+  // one line of five changed: the old line, then the new one, each with the one word that differs
+  const a = ['django-locallibrary-tutorial/   # top level folder', '  catalog/', '  templates/'];
+  const b = ['django_local_library/   # top level folder', '  catalog/', '  templates/'];
+  const d = codeDiff(a, b);
+  assert.equal(kinds(d), 'd0/ a/0 c1/1 c2/2');
+  assert.deepEqual([d[0].marks, d[1].marks], [[[0, 28]], [[0, 20]]]);
+  assert.equal(a[0].slice(0, 28), 'django-locallibrary-tutorial');
+  assert.equal(b[0].slice(0, 20), 'django_local_library');
+  // the two are tied together, so they can be drawn as one line: the removed word, and where in the new line it was
+  assert.deepEqual([d[0].by, d[1].of, d[1].gone], [0, 0, [{ at: 0, text: 'django-locallibrary-tutorial' }]]);
+  // a word that went with nothing in its place takes the space that set it apart: after it, or before it at the end of a line
+  assert.deepEqual(codeDiff(['run --fast now', 'x'], ['run now', 'x'])[1].gone, [{ at: 4, text: '--fast ' }]);
+  assert.deepEqual(codeDiff(['run now --fast', 'x'], ['run now', 'x'])[1].gone, [{ at: 7, text: ' --fast' }]);
+  // removals of a change come before its additions, pair by pair; a third added line has no old line to compare with
+  const e = codeDiff(['x = 1', 'y = 2', 'end'], ['x = 10', 'y = 20', 'z = 30', 'end']);
+  assert.equal(kinds(e), 'd0/ d1/ a/0 a/1 a/2 c2/3');
+  assert.deepEqual(e.map((o) => !!o.marks), [true, true, true, true, false, false]);
+  // lines only added, lines only removed (a blank one too)
+  assert.equal(kinds(codeDiff(['a', 'b'], ['a', 'b', 'c'])), 'c0/0 c1/1 a/2');
+  assert.equal(kinds(codeDiff(['a', '', 'b'], ['a', 'b'])), 'c0/0 d1/ c2/1');
+  // a line replaced by an unrelated one, among lines that stayed: no marks, it is all of the line
+  const f = codeDiff(['keep', 'print("old")', 'keep too'], ['keep', 'import antigravity', 'keep too']);
+  assert.equal(kinds(f), 'c0/0 d1/ a/1 c2/2');
+  assert.equal(f[1].marks, undefined);
+  // only the spacing of a line changed: the same line, with nothing to mark in it
+  assert.deepEqual(codeDiff(['if x:', '  go()'], ['if x:', '    go()']).map((o) => o.marks), [undefined, [], []]);
+  assert.deepEqual(codeDiff(['if x:', '  go()'], ['if x:', '    go()']).map((o) => o.of ?? o.by), [undefined, undefined, undefined]); // no word to show in one line: two rows
+  // not one block, edited: the same code; a rewrite (brackets in common are not a line in common); only a blank line survived
+  assert.equal(codeDiff(['a', 'b'], ['a', 'b']), null);
+  assert.equal(codeDiff(['print("old")'], ['import antigravity']), null);
+  assert.equal(codeDiff(['old();'], ['fresh();']), null);
+  assert.equal(codeDiff(['one', '', 'two'], ['three', '', 'four']), null);
+  // a one-line block whose line was edited is still that block
+  assert.equal(kinds(codeDiff(['npm install rico'], ['npm install --save rico'])), 'd0/ a/0');
+  // a small edit in a very large block is found from its ends; two large unrelated blocks are not compared at all
+  const big = Array.from({ length: 5000 }, (_, i) => `line ${i}`);
+  const big2 = big.slice();
+  big2[2500] = 'line changed';
+  const g = codeDiff(big, big2);
+  assert.equal(g.length, 5001);
+  assert.deepEqual(g.filter((o) => o.type !== 'ctx').map((o) => [o.type, o.old, o.new]), [['del', 2500, null], ['add', null, 2500]]);
+  assert.equal(codeDiff(big.map((l) => 'a' + l), big.map((l) => 'b' + l)), null);
+});
+test('diffLines: only lines the diff really changes get the sign; text that moved or sits inside the change is context', () => {
+  const lines = ['or with `mamba`:', '', '```', 'mamba install ndarray', '```'];
+  assert.equal(diffLines(lines, 1, 5, '-', (n) => n === 1), '- or with `mamba`:\n  \n  ```\n  mamba install ndarray\n  ```');
+  assert.equal(diffLines(lines, 4, 4, '+', () => true), '+ mamba install ndarray');
+  assert.equal(diffLines(lines, 3, 5, '-', () => false), '  ```\n  mamba install ndarray\n  ```');
+});
+
+test('mixedSpan: a thread from one side of the diff to the other covers the rows between its ends', () => {
+  const rows = parsePatchRows(['@@ -2,9 +2,8 @@', ' ', ' Intro.', ' ', '-Gone paragraph.', '-', ' - keep one', '-- removed item', ' - keep two', '+- added item', ' ', '-Old words.', '+New words.'].join('\n'));
+  // old: 2 '', 3 Intro, 4 '', 5 Gone, 6 '', 7 keep one, 8 removed item, 9 keep two, 10 '', 11 Old words   new: 5 keep one, 6 keep two, 7 added item, 8 '', 9 New words
+  assert.deepEqual(mixedSpan(rows, { side: 'LEFT', line: 5 }, { side: 'RIGHT', line: 7 }), { old: [5, 6, 8], new: [5, 6, 7] });
+  assert.deepEqual(mixedSpan(rows, { side: 'RIGHT', line: 7 }, { side: 'LEFT', line: 11 }), { old: [11], new: [7, 8] });
+  // an unchanged line can be named by either number
+  assert.deepEqual(mixedSpan(rows, { side: 'LEFT', line: 7 }, { side: 'RIGHT', line: 7 }), { old: [8], new: [5, 6, 7] });
+  // not in diff order (GitHub refuses it), or an end that is not in the diff: nothing to read
+  assert.equal(mixedSpan(rows, { side: 'RIGHT', line: 7 }, { side: 'LEFT', line: 5 }), null);
+  assert.equal(mixedSpan(rows, { side: 'LEFT', line: 40 }, { side: 'RIGHT', line: 7 }), null);
+  assert.equal(mixedSpan(rows, { side: 'RIGHT', line: 9 }, { side: 'LEFT', line: 11 }), null); // "New words." comes after "Old words."
+  assert.equal(mixedSpan(rows, { side: 'RIGHT', line: 7 }, { side: 'RIGHT', line: 5 }), null);
 });

@@ -193,7 +193,7 @@ try {
     // where it is not (a selection across two hunks), the button is off, and with no hover to read why, the sheet says it
     assert.ok(await selectAcross('item two', 'const'));
     await page.waitForFunction(() => document.querySelector('#sb-suggest').disabled);
-    assert.match(await page.innerText('#sb-why'), /^No suggested edit here: part of the selection is outside the diff or in another hunk/);
+    assert.match(await page.innerText('#sb-why'), /^No suggested edit here: the selection runs from one part of the diff into another/);
     // outside the diff an edit can still be proposed (as a file comment), so the button is on
     assert.ok(await selectWords('Far away paragraph'));
     await page.waitForFunction(() => !document.querySelector('#sb-suggest').disabled && document.querySelector('#sb-why').hidden);

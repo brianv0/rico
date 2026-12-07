@@ -1,0 +1,9 @@
+@@ -4,6 +4,8 @@
+ 
+ ```sh
+ npm install rico
++npm run lint
++npm test
+ npm run build
+ ```
+ 

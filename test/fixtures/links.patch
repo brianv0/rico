@@ -1,0 +1,29 @@
+@@ -6,22 +6,22 @@
+ 
+ Intro filler two.
+ 
+-See the [setup guide](https://docs.example.com/v1/setup) before you start.
++See the [setup guide](https://docs.example.com/v2/setup) before you start.
+ 
+-Read the deployment notes and the rollback plan before the first deploy.
++Read the deployment notes and the [rollback plan](https://docs.example.com/rollback) before the first deploy.
+ 
+-The service is described in the [architecture overview](https://wiki.example.com/arch) and runs in one region.
++The service is described in the [architecture overview](https://wiki.example.com/arch-2026) and runs in two regions.
+ 
+-Full runbook: [runbook](https://internal.example.com/teams/platform/services/payments-gateway/runbooks/2025/incident-response-v3.md).
++Full runbook: [runbook](https://internal.example.com/teams/platform/services/payments-gateway/runbooks/2026/incident-response-v4.md).
+ 
+ The [status page](https://status.example.com) is unchanged.
+ 
+ Filler paragraph one.
+ 
+-Back to [the top](#release-notes).
++Back to [the top](#release-links).
+ 
+ Filler paragraph three.
+ 
+ Filler paragraph four.
+ 
+-[support]: https://chat.example.com/support-old
++[support]: https://chat.example.com/payments-support

@@ -1,11 +1,11 @@
 import {
-  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope,
-  formatQuote, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
+  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
+  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
 } from './lib.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups } from './lib.js';
+import { patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -23,12 +23,23 @@ let margin = null;
 const docwrap = $('#main');
 const composer = $('#composer');
 
+// One line of a comment for a folded thread: a suggestion reads as its text, not as the ```suggestion fence around it.
+const foldedText = (body) => String(body || '').replace(/```suggestion[^\n]*\n([\s\S]*?)(?:```|$)/g, (_m, code) => `Suggests: ${code.trim() || '(delete these lines)'} `).replace(/\s+/g, ' ').trim().slice(0, 70);
+
 // GitHub-style code colours (highlight.js, loaded before this module); falls back to plain text.
 const highlight = (str, lang) => {
   try { if (window.hljs && lang && window.hljs.getLanguage(lang)) return window.hljs.highlight(str, { language: lang, ignoreIllegals: true }).value; } catch { /* plain */ }
   return '';
 };
 const md = window.markdownit({ html: !!window.DOMPurify, linkify: true, highlight });
+// GitHub auto-links only what starts with a scheme or "www." (and e-mail addresses). markdown-it would also link any
+// bare word that ends in a top-level domain, so `admin.py`, `settings.py` or `Railway.com` in prose became links to nowhere.
+const gfmAutolinks = (m) => {
+  const match = m.linkify.match.bind(m.linkify);
+  m.linkify.match = (text) => { const all = match(text); return all && all.filter((l) => l.schema || /^www\./i.test(l.raw)); };
+  return m;
+};
+gfmAutolinks(md);
 // Stamp every block with its source line range (markdown-it's token.map): data-l="start0-end0".
 md.core.ruler.push('rico_lines', (state) => {
   for (const t of state.tokens) {
@@ -151,7 +162,14 @@ function repoUrl(kind, path, frag = '') {
   const origin = new URL(p.url).origin;
   return `${origin}/${p.owner}/${p.repo}/${kind}/${p.headSha}/${path.split('/').map(encodeURIComponent).join('/')}${frag}`;
 }
-const fileDir = () => (state.file ? state.file.filename.split('/').slice(0, -1).join('/') : '');
+const dirOf = (path) => path.split('/').slice(0, -1).join('/');
+const fileDir = () => (state.file ? dirOf(state.file.filename) : '');
+// Removed blocks are rendered from the old file: an image they show may be gone at the head commit (deleted in this very PR),
+// so while old text is being rendered, images are read from the commit that text came from, and from the folder the file was
+// in then (a file moved to another folder takes its relative images' paths with it). Links keep the new folder: they are
+// compared with the new text's links, and a moved file's unchanged links are not changes.
+let rawRef = null; // {ref, dir} | null
+const withRawRef = (ref, path, fn) => { const prev = rawRef; rawRef = ref ? { ref, dir: dirOf(path) } : null; try { return fn(); } finally { rawRef = prev; } };
 if (window.DOMPurify) {
   window.DOMPurify.addHook('uponSanitizeElement', (node, data) => {
     if (data.tagName === 'input') data.allowedTags.input = node.getAttribute('type') === 'checkbox' && node.hasAttribute('disabled'); // only task-list boxes
@@ -167,8 +185,8 @@ if (window.DOMPurify) {
       }
     }
     if (node.tagName === 'IMG' && node.hasAttribute('src')) {
-      const path = state.pr ? resolveRepoPath(fileDir(), node.getAttribute('src')) : null;
-      if (path && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)) node.setAttribute('src', '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: state.pr.headSha, path }));
+      const path = state.pr ? resolveRepoPath(rawRef ? rawRef.dir : fileDir(), node.getAttribute('src')) : null;
+      if (path && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)) node.setAttribute('src', '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: rawRef?.ref || state.pr.headSha, path }));
       else if (path) node.removeAttribute('src'); // not an image we can serve: do not request it
       node.setAttribute('loading', 'lazy');
       node.setAttribute('referrerpolicy', 'no-referrer');
@@ -193,7 +211,7 @@ md.renderer.rules.fence = (tokens, i, o, e, self) => {
 };
 
 // Separate renderer for comment bodies (no line stamping; raw HTML stays off).
-const mdc = window.markdownit({ html: !!window.DOMPurify, linkify: true, breaks: true });
+const mdc = gfmAutolinks(window.markdownit({ html: !!window.DOMPurify, linkify: true, breaks: true }));
 mdc.renderer.rules.link_open = md.renderer.rules.link_open;
 
 const state = {
@@ -261,6 +279,7 @@ const apiPost = (path, body) => api(path, { method: 'POST', headers: { 'Content-
   return out;
 });
 const isCommit = () => state.pr?.kind === 'commit';
+const MD_FILE = /\.(md|markdown|mdown|mdx|mdc)$/i; // the files a page is about (as MD_RE in src/github.js)
 // GitHub's "Apply suggestion" belongs to pull requests: on a commit a ```suggestion block would be dead text
 const suggestable = (sel) => {
   if (isCommit()) return { ok: false, reason: 'Suggestions need a pull request; this is a single commit.' };
@@ -358,7 +377,7 @@ function syncUrl(filename, push = false) {
   if (!state.pr) return;
   const p = state.pr;
   // a commit opened from a branch keeps the branch in its link, so it can follow the branch later (see refreshComments)
-  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
+  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(filename && state.linked?.path === filename ? { lines: state.linked.from === state.linked.to ? String(state.linked.from) : `${state.linked.from}-${state.linked.to}` } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
   const q = params.size ? '?' + params : '';
   const hash = state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : ''; // a link to a heading belongs to its file
   const url = (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number })) + q + hash;
@@ -383,6 +402,12 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     window.__ricoBooted = true;
     const pr = await api(url, undefined, early?.url === url ? early.res : null).then(JSON.parse);
     if (pr.kind === 'commit' && !pr.branch && isBranchName(wantBranch)) pr.branch = wantBranch; // a pinned commit, still following its branch
+    const wantLines = push || !wantFile ? null : parseLinesParam(new URLSearchParams(location.search).get('lines'));
+    state.linked = wantLines ? { path: wantFile, ...wantLines } : null;
+    // the linked file as it was at this commit, also when the commit did not touch it (a comment is made on the head of the day)
+    if (state.linked && pr.kind === 'commit' && MD_FILE.test(wantFile) && !pr.files.some((f) => f.filename === wantFile)) {
+      pr.files = [...pr.files, { filename: wantFile, status: 'unchanged', additions: 0, deletions: 0, previous: null, patch: null, ref: true }];
+    }
     state.pr = pr;
     if (pr.kind !== 'commit') rememberPr(pr);
     if (wantSha && pr.headSha && !pr.headSha.startsWith(wantSha)) {
@@ -417,10 +442,13 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     const first = order.find((x) => x.filename === wantFile) || order[0];
     syncUrl(wantFile && first.filename === wantFile ? wantFile : '', push);
     use(views.get(first.filename)); // active before anything renders
+    if (state.linked && first.filename === state.linked.path) { const v = views.get(first.filename); v.card.classList.remove('collapsed'); v.chev.setAttribute('aria-expanded', 'true'); } // (a file the commit did not change starts folded)
     const eager = [first, ...order.filter((f) => f !== first)].slice(0, flowOn() ? 16 : EAGER);
     await Promise.all(eager.map((f) => loadView(views.get(f.filename)).catch((e) => status(e.message, true))));
+    loadNear(); // short files can leave an unloaded card on screen already
     // Do NOT force the first file active again here: the user may have opened another file while these loads ran.
-    if (wantFile && cur === views.get(first.filename)) scrollToCard(first.filename);
+    if (wantFile && cur === views.get(first.filename) && !state.linked) scrollToCard(first.filename); // (a link to lines goes to the lines, not to the top of their file)
+    showLinked(); // again now that every file above it has its height, unless the reader has moved on
     if (wantSlug && !(await goToSlug(wantSlug, wantFile))) { state.slug = ''; syncUrl(cur?.file.filename || '', false); } // not in any file: the link names nothing
     renderFiles();
     renderSpecBar();
@@ -685,13 +713,16 @@ function makeView(f) {
   copy.innerHTML = icon('copy');
   copy.addEventListener('click', () => { navigator.clipboard?.writeText(f.filename).catch(() => {}); });
   const stat = el('span', 'diffstat');
-  if (f.ref) stat.innerHTML = `<span class="badge ref" title="This file is not part of the PR. It is here to read beside the changes; comments on it go on the pull request.">Unchanged · for reference</span>`;
+  if (f.ref) stat.innerHTML = `<span class="badge ref" title="${isCommit() ? 'This commit does not change this file. It is here as it was at this commit, for the lines the link points at.' : 'This file is not part of the PR. It is here to read beside the changes; comments on it go on the pull request.'}">${isCommit() ? 'Unchanged in this commit' : 'Unchanged · for reference'}</span>`;
   else stat.innerHTML = `<span class="add">+${f.additions}</span><span class="del">−${f.deletions}</span><span class="sqs">${[...statBlocks(f.additions, f.deletions)].map((c) => `<i class="sq ${c === 'n' ? '' : c}"></i>`).join('')}</span>`;
   const seg = el('div', 'seg');
   seg.setAttribute('role', 'group');
   seg.setAttribute('aria-label', 'Display');
   const mk = (label, mode, pressed) => { const b = el('button', null, label); b.type = 'button'; b.dataset.mode = mode; b.setAttribute('aria-pressed', String(pressed)); return b; };
-  seg.append(mk('Rendered', 'rendered', true), ...(f.ref ? [] : [mk('Source diff', 'source', false)]));
+  // "Clean" is the rendered file with no change marks in it, for reading and commenting; a file with nothing to mark has no use for it
+  const clean = mk('Clean', 'clean', false);
+  clean.title = 'The file as it reads now, without the change marks. Select text to comment, as in Rendered.';
+  seg.append(mk('Rendered', 'rendered', true), ...(f.ref || f.status === 'added' || f.status === 'removed' ? [] : [clean]), ...(f.ref ? [] : [mk('Source diff', 'source', false)]));
   const viewed = el('label', 'viewed');
   const vcb = el('input');
   vcb.type = 'checkbox';
@@ -737,8 +768,28 @@ function makeView(f) {
   vcb.addEventListener('change', () => setViewed(f.filename, vcb.checked));
   fc.addEventListener('click', () => startFileComment(v));
   seg.addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(v, b.dataset.mode); });
+  nearCards?.observe(card);
   return v;
 }
+
+// Only the first few files are fetched up front. The rest used to wait for a "Load file" click each; now a file loads when
+// the reader scrolls near it. One at a time: a loaded card grows and pushes the ones below it away again.
+const NEAR = 600;
+const isNear = (card) => { const r = card.getBoundingClientRect(); return r.height > 0 && r.bottom > -NEAR && r.top < innerHeight + NEAR; };
+let nearBusy = false;
+async function loadNear() {
+  if (nearBusy) return;
+  nearBusy = true;
+  try {
+    for (;;) {
+      if ([...views.values()].some((x) => x.loading)) break; // the first files are still coming in, and every card is still short: wait for the page to take shape
+      const v = [...views.values()].find((x) => !x.loaded && !x.loading && !x.nearFailed && !x.card.classList.contains('collapsed') && isNear(x.card));
+      if (!v) break;
+      try { await loadView(v); } catch (e) { v.nearFailed = true; status(e.message, true); } // the "Load file" button stays, to try again
+    }
+  } finally { nearBusy = false; }
+}
+const nearCards = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) loadNear(); }, { rootMargin: `${NEAR}px 0px` }) : null;
 
 // Point the shared selection / anchoring code at one file. `#doc` / `#margin` mark the active ones.
 function use(v) {
@@ -759,6 +810,8 @@ function withView(v, fn) {
   use(v);
   try { return fn(); } finally { if (prev) use(prev); }
 }
+// Is this element drawn? A size does not say: see foldOf.
+const isShown = (e) => (e.checkVisibility ? e.checkVisibility() : true);
 const viewOfNode = (n) => {
   const e = n && (n.nodeType === 1 ? n : n.parentElement);
   const c = e && e.closest && e.closest('.file-card');
@@ -767,6 +820,20 @@ const viewOfNode = (n) => {
 const afterChange = () => { renderPanel(); renderFiles(); };
 const refreshView = (v) => { if (v.mode === 'source') renderSource(v); else withView(v, renderMargin); afterChange(); };
 const refreshAll = () => { for (const v of views.values()) if (v.loaded) { if (v.mode === 'source') renderSource(v); else withView(v, paintBlocks); } afterChange(); };
+// The lines a link points at (?lines=): their blocks carry a mark for as long as the link is the page's address.
+// Shown as soon as their file is drawn, and once more when the rest of the page has loaded, unless the reader has taken over
+// by then (scrolled, typed, pressed): from then on the mark stays, but the page is theirs. (Comparing scroll positions cannot
+// tell: files loading above move the page too.)
+function showLinked() {
+  const l = state.linked;
+  const v = l && views.get(l.path);
+  if (!v?.loaded || v.mode !== 'rendered' || v.card.classList.contains('collapsed')) return;
+  if (l.moved) return;
+  const first = v.doc.querySelector('[data-l].linked');
+  if (first) first.scrollIntoView({ block: 'center' });
+  else revealLines(l.path, l.from, l.to);
+}
+for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) window.addEventListener(type, () => { if (state.linked) state.linked.moved = true; }, { capture: true, passive: true });
 const scrollToCard = (path) => views.get(path)?.card.scrollIntoView({ block: 'start' });
 
 async function loadView(v) {
@@ -790,8 +857,9 @@ async function loadView(v) {
       v.loaded = true;
       withView(v, () => renderDoc(text));
       afterViewLoad(v);
-      new ResizeObserver(() => { cancelAnimationFrame(v.raf); v.raf = requestAnimationFrame(() => withView(v, layoutMargin)); }).observe(v.doc);
-    })().finally(() => { v.loading = null; });
+      // (a file that grows or shrinks moves everything below it, and a hidden one hides its links: the link box follows, or goes)
+      new ResizeObserver(() => { cancelAnimationFrame(v.raf); v.raf = requestAnimationFrame(() => { withView(v, layoutMargin); placeLinkPop(); }); }).observe(v.doc);
+    })().finally(() => { v.loading = null; setTimeout(loadNear); }); // cards that came near while this one loaded have waited for it
   }
   await v.loading;
 }
@@ -819,13 +887,84 @@ async function openFile(filename) {
   renderFlowPanel();
 }
 
+// ----- keeping the reader's place when a card is drawn another way -----
+// The rendered document is the whole file and the source diff only its hunks, so the same line sits thousands of pixels apart
+// in the two. The first line showing under the card's sticky header is found before the switch and scrolled back to where
+// it was afterwards. -> {y, side, line} | null (the card is not on screen)
+function readingAnchor(v, newOnly = false) {
+  if (!v.loaded) return null;
+  const card = v.card.getBoundingClientRect();
+  const top = Math.max(0, v.card.querySelector('.file-header').getBoundingClientRect().bottom);
+  if (!card.height || card.bottom <= top || card.top >= innerHeight) return null;
+  // The first one that starts under the header: it is whole on screen in both views, so it comes back to the pixel. One cut
+  // by the header (or a blank source line, which belongs to no block) is used only when nothing else is showing.
+  const pick = (els, of, weak = () => false) => {
+    let part = null;
+    for (const e of els) {
+      const r = e.getBoundingClientRect();
+      if (!r.height || r.bottom <= top + 1 || !isShown(e)) continue;
+      if (r.top >= innerHeight) break;
+      if (r.top >= top - 1 && !weak(e)) return of(e, r);
+      part = part || of(e, r);
+    }
+    return part;
+  };
+  if (v.mode === 'source') {
+    const side = (tr) => (tr.dataset.new ? 'RIGHT' : 'LEFT');
+    const line = (tr) => Number(tr.dataset.new || tr.dataset.old);
+    const blank = (tr) => !String((side(tr) === 'RIGHT' ? v.lines : v.oldLines)?.[line(tr) - 1] ?? 'x').trim();
+    return pick(v.srcRows || [], (tr, r) => ({ y: r.top, side: side(tr), line: line(tr) }), blank);
+  }
+  // (newOnly: the view being switched to draws no removed blocks, so one of those cannot be the line to come back to)
+  return withView(v, () => pick(leafBlocks(v.doc).filter((e) => !newOnly || !isRemoved(e)), (e, r) => ({ y: r.top, side: isRemoved(e) ? 'LEFT' : 'RIGHT', line: blockLines(e).s })));
+}
+function restoreAnchor(v, a) {
+  if (!a) return;
+  let target;
+  if (v.mode === 'source') {
+    const rows = v.srcRows || [];
+    target = rows.find((tr) => Number(a.side === 'LEFT' ? tr.dataset.old : tr.dataset.new) >= a.line) || rows[rows.length - 1]; // a line outside every hunk: the next one that is in the diff
+  } else {
+    let { side, line } = a;
+    if (side === 'LEFT' && v.clean) { // a removed line, coming from the source view: the clean view has the line that follows it
+      const i = v.rows.findIndex((r) => r.old >= line);
+      const next = i < 0 ? null : v.rows.slice(i).find((r) => r.new);
+      if (next) { side = 'RIGHT'; line = next.new; }
+    }
+    target = withView(v, () => {
+      const leaves = leafBlocks(v.doc).filter((e) => isRemoved(e) === (side === 'LEFT'));
+      return leaves.find((e) => blockLines(e).e >= line) || leaves[leaves.length - 1];
+    });
+  }
+  if (target) window.scrollBy(0, target.getBoundingClientRect().top - a.y);
+}
+const topCardView = () => { // the first card on screen, in page order
+  for (const c of document.querySelectorAll('#cards .file-card')) { const v = views.get(c.dataset.path); if (v && readingAnchor(v)) return v; }
+  return null;
+};
+
+// The three displays of a file: 'rendered' (with the change marks), 'clean' (rendered, with none: v.clean) and 'source'.
+// Clean is the rendered view in everything but what renderRemoved draws, so v.mode stays 'rendered' for it.
+const modeOf = (v) => (v.mode === 'source' ? 'source' : v.clean ? 'clean' : 'rendered');
 function setMode(v, mode) {
   hideComposer();
-  v.mode = mode;
+  if (linkPop && v.card.contains(linkPop.a)) closeLinkPop(); // the document it points into is redrawn or hidden
+  const from = modeOf(v);
+  const here = from !== mode ? readingAnchor(v, mode === 'clean') : null;
+  // Straight back without scrolling: the very line that was there before the first switch, even one the diff does not show
+  // (the source view could only keep the next changed line in its place).
+  const at = here && v.cameFrom && v.cameFrom.mode === mode && Math.abs(scrollY - v.cameFrom.y) < 2 ? v.cameFrom.at : here;
+  v.mode = mode === 'source' ? 'source' : 'rendered';
   v.card.classList.toggle('src', mode === 'source');
   for (const b of v.card.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   if (mode === 'source') renderSource(v);
-  else withView(v, layoutMargin);
+  else if (!!v.clean !== (mode === 'clean')) { // with or without the marks: the document is drawn again (the source view leaves it as it was)
+    v.clean = mode === 'clean';
+    v.card.classList.toggle('clean', v.clean);
+    if (v.loaded) { v.doc.textContent = ''; withView(v, () => renderDoc(v.text)); }
+  } else withView(v, layoutMargin);
+  restoreAnchor(v, at);
+  v.cameFrom = here ? { mode: from, at: here, y: scrollY } : null;
 }
 // ----- source diff view -----
 const mdLine = (text) => {
@@ -918,7 +1057,7 @@ function renderSource(v) {
 }
 
 // Click a line's "+" (or its number) to comment on it; shift-click another line on the same side
-// to extend to a range. A multi-line comment must stay inside one hunk, so the range stops there.
+// to extend to a range, in the same hunk or a later one (GitHub takes both, as long as each end is a line of the diff).
 function onLineClick(v, cell, shift) {
   if (state.pending && $('#c-body').value.trim()) return;
   const side = cell.dataset.side;
@@ -926,22 +1065,25 @@ function onLineClick(v, cell, shift) {
   if (!line) return;
   let start = line;
   let end = line;
-  const hunk = (v.srcHunks || []).map((h) => (side === 'LEFT' ? h.left : h.right)).find((r) => r && line >= r.start && line <= r.end);
-  if (shift && v.srcAnchor && v.srcAnchor.side === side && hunk && v.srcAnchor.line >= hunk.start && v.srcAnchor.line <= hunk.end) {
+  if (shift && v.srcAnchor && v.srcAnchor.side === side) {
     start = Math.min(v.srcAnchor.line, line);
     end = Math.max(v.srcAnchor.line, line);
   } else v.srcAnchor = { side, line };
   const numOf = (tr) => Number(side === 'LEFT' ? tr.dataset.old : tr.dataset.new); // '' (no number on this side) becomes 0
   const rows = v.srcRows.filter((tr) => numOf(tr) >= start && numOf(tr) <= end);
-  const text = rows.map((tr) => tr.querySelector('.d-code').textContent).join('\n');
-  const segments = [{ kind: 'code', lang: '', text }];
+  // one piece of the quote per hunk: the lines between two hunks are not on this page, so nothing is made up for them
+  const hunkOf = (tr) => (v.srcHunks || []).findIndex((h) => { const r = side === 'LEFT' ? h.left : h.right; return r && numOf(tr) >= r.start && numOf(tr) <= r.end; });
+  const parts = new Map();
+  for (const tr of rows) { const k = hunkOf(tr); parts.set(k, [...(parts.get(k) || []), tr.querySelector('.d-code').textContent]); }
+  const segments = [...parts.values()].map((ls) => ({ kind: 'code', lang: '', text: ls.join('\n') }));
+  const text = plainQuote(segments);
   const range = document.createRange();
   range.selectNodeContents(rows[rows.length - 1]);
   const rect = rows[0].getBoundingClientRect();
   const last = rows[rows.length - 1].getBoundingClientRect();
   showComposer({
-    start, end, side, quote: text, segments, quoteMd: formatQuote(segments), anchor: { start, end, exact: true },
-    includeDefault: false, // GitHub already shows these lines
+    start, end, side, quote: text, segments, quoteMd: formatQuote(segments), anchor: { start, end, exact: true, hunks: parts.size },
+    includeDefault: parts.size > 1, // GitHub already shows these lines, but of a range across hunks only those of its last hunk
     range, rows, view: v, about: '',
     rect: { left: rect.left, right: last.right, top: rect.top, bottom: last.bottom, width: last.right - rect.left, height: last.bottom - rect.top },
   });
@@ -959,13 +1101,24 @@ const blockLines = (el) => {
 };
 const overlaps = (b, s, e) => b.s <= e && b.e >= s;
 const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) => !e.querySelector('[data-l]'));
+// What a comment can be about, in page order: the leaves, and for a folded section its summary. The section's own lines
+// (<details>, <summary>) are no leaf, since what is folded away has blocks of its own, but they are drawn: as the summary.
+const textBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : null)).filter(Boolean);
+const linesEl = (e) => (e.dataset.l ? e : e.parentElement); // a summary's lines are written on its <details>
 
-// Put the blocks that were removed back where they were, in red, like GitHub's rich diff.
+// Put the blocks that were removed back where they were, in red, like GitHub's rich diff; then mark the lines code blocks gained.
 function renderRemoved(v) {
+  v.goneAt = null; // (it names blocks of the document that was just replaced)
+  const paired = new Set(); // new blocks compared with the block they replaced
+  drawRemoved(v, paired);
+  // (apart from the removals: a file that only adds lines has no old text to draw, and its code blocks gain lines all the same)
+  if (mergeWordsOn && !v.clean && v.file.status !== 'added') markAddedCode(v, paired);
+}
+function drawRemoved(v, paired) {
   if (!v.oldText) return;
   if (!v.rows.some((r) => r.type === 'del' || r.type === 'add')) return; // additions alone can move a block (new <details> around it)
   const old = el('div');
-  old.innerHTML = safeHtml(md.render(v.oldText));
+  old.innerHTML = withRawRef(state.pr.baseSha, v.file.previous || v.file.filename, () => safeHtml(md.render(v.oldText)));
   const oldLeaves = leafBlocks(old).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(v.oldLines, a, z) }; });
   const newLeaves = leafBlocks(v.doc).map((e) => ({ e, b: blockLines(e) }));
   // which blocks went and where they are shown follows GitHub's rich diff, not the line diff's order (see removalPlan)
@@ -975,6 +1128,14 @@ function renderRemoved(v) {
   const similar = v.rows.some((r) => r.type === 'del') ? pairBlocks(oldLeaves.map((l) => l.e.textContent), newLeaves.map((l) => l.e.textContent), 0.5).map(([i, j]) => [i, j]) : [];
   const plan = removalPlan(v.rows, oldLeaves.map((l) => desc(l, old)), newLeaves.map((l) => desc(l, v.doc)), similar);
   for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1'; // unchanged lines in a new place: they count as changed
+  if (v.clean) { // no marks: nothing of the old file is drawn. What is kept is where each removed block went, for the threads on it
+    v.goneAt = plan.groups.flatMap((g) => g.old.map((j) => ({
+      b: oldLeaves[j].b,
+      e: (g.before >= 0 ? newLeaves[g.before] : g.prev >= 0 ? newLeaves[g.prev] : null)?.e || null, // the block it was above (or, at the end, below)
+      pair: g.pair !== undefined && g.before >= 0, // that block is what replaced it
+    })));
+    return;
+  }
   for (const g of plan.groups) {
     const target = g.before >= 0 ? newLeaves[g.before] : null;
     const prev = g.prev >= 0 ? { e: newLeaves[g.prev].e, b: { e: newLeaves[g.prev].b.e } } : null; // (an item or a row goes back after the one it followed, and only that one)
@@ -990,10 +1151,15 @@ function renderRemoved(v) {
       } else c = placeRemoved(v, old, L, target, prev, g.afterNew);
       last = c ? [L, c] : null;
       if (prev && c && c.previousSibling === prev.e) { prev.e = c; prev.b.e = g.afterNew; } // the next one follows it, so they keep their order
-      // word-level marks, between a removed block and the one that took its place
-      if (c && g.pair !== undefined && !(mergeWordsOn && mergeWords(c, target.e))) markWords(c, target.e);
+      // word-level marks, between a removed block and the one that took its place (and its links that now go elsewhere)
+      if (c && g.pair !== undefined && target) {
+        const links = markLinks(c, target.e, 'lold');
+        paired.add(target.e);
+        if (!(mergeWordsOn && (mergeWords(c, target.e, links) || mergeCode(v, c, target.e)))) markWords(c, target.e);
+      }
     }
   }
+  if (v.rows.some((r) => (r.type === 'del' || r.type === 'add') && REF_DEF.test(r.text))) markRefLinks(oldLeaves.map((l) => l.e), newLeaves.map((l) => l.e), 'lold', paired);
 }
 
 // GitHub-style merged paragraph: the new block keeps its place, and the words that were removed are shown inline (struck
@@ -1001,22 +1167,24 @@ function renderRemoved(v) {
 // (.away), as the anchor for comments on old lines. Selection code reads three kinds of text inside such a block:
 // unchanged and inserted words are the new file (RIGHT), words inside .wdel are the old file (LEFT).
 let mergeWordsOn = (() => { try { return localStorage.getItem('rico:merge') !== 'off'; } catch { return true; } })();
-function mergeWords(oldEl, newEl) {
+function mergeWords(oldEl, newEl, links = 0) {
   const tag = oldEl.tagName;
   if (tag !== newEl.tagName || !/^(P|H[1-6]|LI)$/.test(tag) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.querySelector('.wdel')) return false;
   const oldText = oldEl.textContent;
   const newText = newEl.textContent;
   const { groups, same } = diffGroups(oldText, newText, 3);
-  if (!same || !groups.length) return false; // nothing in common: it is a rewrite, keep the two whole blocks
+  if (!same || (!groups.length && !links)) return false; // nothing in common: it is a rewrite, keep the two whole blocks
   wrapRanges(newEl, groups.filter((g) => g.ins).map((g) => g.ins), 'wa');
-  for (const g of groups.filter((x) => x.del).reverse()) insertDeleted(newEl, g.at, oldText.slice(g.del[0], g.del[1]).replace(/\s+/g, ' '), newText);
+  for (const g of groups.filter((x) => x.del).reverse()) insertDeleted(newEl, g.at, oldText.slice(g.del[0], g.del[1]).replace(/\s+/g, ' '), newText, { before: g.del[0] === 0 || /\s/.test(oldText[g.del[0] - 1]), after: g.del[1] >= oldText.length || /\s/.test(oldText[g.del[1]]) });
   newEl.classList.add('wmerge');
   newEl.dataset.lo = oldEl.dataset.l;
   oldEl.closest('.rm').classList.add('away');
   return true;
 }
 
-function insertDeleted(root, at, text, newText) {
+// `gap` says whether the old text had a space before / after the removed words: part of a word or a path that went
+// (`/old/catalog` -> `/catalog`) is struck through in place, with no space the file never had.
+function insertDeleted(root, at, text, newText, gap = { before: true, after: true }) {
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('.wdel') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
   let ref = null;
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) {
@@ -1029,11 +1197,248 @@ function insertDeleted(root, at, text, newText) {
   const insHere = !!(anchor && anchor.classList && anchor.classList.contains('wa'));
   const d = el('del', 'wdel', text);
   const frag = document.createDocumentFragment();
-  if (at > 0 && !/\s/.test(newText[at - 1])) frag.append(' ');
+  // the space that parted the struck words from their neighbour is the old file's too (.wpad): the new file reads without it
+  if (at > 0 && !/\s/.test(newText[at - 1]) && gap.before) frag.append(el('span', 'wpad', ' '));
   frag.append(d);
-  if (at < newText.length && !/\s/.test(newText[at]) && !insHere) frag.append(' ');
+  if (at < newText.length && !/\s/.test(newText[at]) && !insHere && gap.after) frag.append(el('span', 'wpad', ' '));
   (anchor ? anchor.parentNode : root).insertBefore(frag, anchor || null);
 }
+
+// ---------- a code block edited in place ----------
+// One block, where there used to be a red copy of the whole block above a green one. It is drawn one of two ways:
+//   lines (what GitHub's rich diff shows): a line diff. The old line (.cdel: the old file, LEFT) sits above the new one (.cadd),
+//     the words that differ marked;
+//   words (the smaller diff): like a merged paragraph. A line that was edited is one line (.cmix), its removed words struck
+//     through (.wdel: the old file, LEFT) next to the ones that replaced them (.wa).
+// Which one is a setting ("Code diff", lines unless chosen otherwise); the button on a block shows that one block the other way.
+// A line that went with nothing in its place, or came new, is a row of its own (.cdel / .cadd) either way. Everything else in the
+// block is the new file. As with a merged paragraph, the old block stays in the document, collapsed (.away), as the anchor for
+// threads on old lines.
+const codeOf = (e) => (e.tagName === 'CODE' ? e : e.tagName === 'PRE' ? e.querySelector(':scope > code') : null);
+/** The lines of a code element: [{text, frag}], each fragment ending in its line break, inside copies of the highlight spans
+ * that were open around it (a comment or a string can run over several lines). */
+function codeLineNodes(code) {
+  const lines = [];
+  let line = null; // the one being filled
+  const w = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const parts = n.data.split('\n');
+    parts.forEach((p, k) => {
+      const last = k === parts.length - 1;
+      const text = last ? p : p + '\n';
+      if (text) {
+        if (!line) lines.push(line = { text: '', frag: document.createDocumentFragment() });
+        let node = document.createTextNode(text);
+        for (let a = n.parentElement; a && a !== code; a = a.parentElement) { const c = a.cloneNode(false); c.append(node); node = c; }
+        line.frag.append(node);
+        line.text += p;
+      }
+      if (!last) line = null;
+    });
+  }
+  if (line) line.frag.append('\n'); // the last line had no line break of its own: something may be put after it
+  return lines;
+}
+const codeDiffs = new WeakMap(); // merged block -> {v, nc, ops, a, b}: what it takes to draw it the other way
+let codeWordsOn = (() => { try { return localStorage.getItem('rico:code') === 'words'; } catch { return false; } })();
+const codeKey = (e) => e.dataset.l;
+function mergeCode(v, oldEl, newEl) {
+  const oc = codeOf(oldEl);
+  const nc = codeOf(newEl);
+  if (!oc || !nc || oldEl.tagName !== newEl.tagName || newEl.classList.contains('cmerge')) return false;
+  const a = codeLineNodes(oc);
+  const b = codeLineNodes(nc);
+  const ops = codeDiff(a.map((l) => l.text), b.map((l) => l.text));
+  if (!ops) return false; // the same code, or a rewrite: keep the two whole blocks
+  codeDiffs.set(newEl, { v, nc, ops, a, b });
+  drawCodeDiff(newEl);
+  newEl.dataset.lo = oldEl.dataset.l;
+  oldEl.closest('.rm').classList.add('away');
+  return true;
+}
+function drawCodeDiff(newEl) {
+  const { v, nc, ops, a, b } = codeDiffs.get(newEl);
+  const lines = codeWordsOn === !!v.codeFlip?.has(codeKey(newEl)); // the setting, unless this block was switched
+  const out = document.createDocumentFragment();
+  for (const op of ops) {
+    if (op.type === 'ctx') { out.append(b[op.new].frag.cloneNode(true)); continue; }
+    const del = op.type === 'del';
+    if (del && !lines && op.by != null) continue; // drawn inside the line that replaced it
+    const mix = !del && !lines && op.of != null;
+    const line = el('span', del ? 'cdel' : mix ? 'cmix' : 'cadd');
+    line.append((del ? a[op.old] : b[op.new]).frag.cloneNode(true));
+    if (op.marks) wrapRanges(line, op.marks, del ? 'wd' : 'wa');
+    if (mix) for (const g of [...op.gone].reverse()) insertDeleted(line, g.at, g.text, b[op.new].text, { before: false, after: false }); // code: no space it never had
+    out.append(line);
+  }
+  nc.replaceChildren(out);
+  newEl.classList.add('cmerge');
+  newEl.classList.toggle('clines', lines);
+  codeModeButton(newEl, lines, ops.some((o) => o.of != null));
+}
+// The switch sits on the block's top right corner, from just outside it: inside, it would scroll away with a long line (and,
+// for indented code, be part of the block's text). No words in it for the same reason: what it does is its tip and its label.
+function codeModeButton(newEl, lines, any) {
+  const st = codeDiffs.get(newEl);
+  let at = st.at?.isConnected ? st.at : null;
+  if (!any) { at?.remove(); return; } // no edited line: both ways read the same
+  const pre = newEl.closest('pre');
+  if (at && at.nextElementSibling !== pre) pre.before(at); // something was put between them: it belongs on the block
+  if (!at) {
+    at = st.at = el('div', 'cmode-at');
+    const b = el('button', 'cmode');
+    b.type = 'button';
+    b.innerHTML = icon('diff', { size: 14 });
+    b.addEventListener('click', () => {
+      const { v } = codeDiffs.get(newEl);
+      const set = v.codeFlip ||= new Set();
+      if (!set.delete(codeKey(newEl))) set.add(codeKey(newEl));
+      drawCodeDiff(newEl);
+      withView(v, renderMargin); // the block changed height, and what the threads point at was redrawn
+    });
+    at.append(b);
+    pre.before(at);
+  }
+  const b = at.firstChild;
+  const tip = lines ? 'Show only the changed words' : 'Show as a line diff';
+  b.setAttribute('aria-pressed', String(!lines)); // a toggle: its name stays, its state changes
+  b.setAttribute('aria-label', 'Changed words only');
+  const shown = $('#tip');
+  if (shown && !shown.hidden && shown.textContent === b.dataset.tip) shown.textContent = tip; // the pointer is still on it
+  b.dataset.tip = tip;
+}
+// Code blocks of the new file with added lines that no removed block was merged into (or set beside, `paired`).
+function markAddedCode(v, paired) {
+  const added = new Set(v.rows.filter((r) => r.type === 'add').map((r) => r.new));
+  if (!added.size) return;
+  for (const e of leafBlocks(v.doc)) {
+    if (paired.has(e) || isRemoved(e) || !codeOf(e)) continue;
+    const b = blockLines(e);
+    let any = false;
+    for (let n = b.s; n <= b.e && !any; n++) any = added.has(n);
+    if (any) markAddedLines(v, e, b, added);
+  }
+}
+// A code block that only gained lines has no removed block to merge with: its new lines are marked the same way, by the diff's
+// own line numbers. One that is new from top to bottom stays as it is (a whole changed block).
+function markAddedLines(v, newEl, b, added) {
+  const nc = codeOf(newEl);
+  if (!nc || newEl.classList.contains('cmerge')) return;
+  const fence = newEl.dataset.k === 'fence'; // its first line is the opening fence, wherever it is written (in a quote, in a list)
+  const first = fence ? b.s + 1 : b.s;
+  const lines = codeLineNodes(nc);
+  const n = b.e - first + 1; // with a closing fence, one fewer
+  if (lines.length !== n && !(fence && lines.length === n - 1)) return; // the text drawn is not the source lines, one for one: no telling which is which
+  const ops = lines.map((l, k) => ({ type: added.has(first + k) ? 'add' : 'ctx', new: k }));
+  if (!ops.some((o) => o.type === 'add') || !ops.some((o) => o.type === 'ctx' && lines[o.new].text.trim())) return;
+  codeDiffs.set(newEl, { v, nc, ops, a: [], b: lines });
+  drawCodeDiff(newEl);
+}
+
+// ---------- links whose target changed ----------
+// The same words linking somewhere else is a change the word diff cannot see (it reads the text). Such a link is marked like a
+// changed word (.lchg: in this PR, the old target in data-lold; .lsince: since your review, in data-lsold; '' = there was no
+// link). A click on it opens a small box with what the URL was and is (openLinkPop).
+const REF_DEF = /^ {0,3}\[[^\]]+\]:\s*\S/; // a reference definition: [label]: url
+const linkList = (root) => [...root.querySelectorAll('a[href]')].filter((a) => !a.classList.contains('anchor')).map((a) => ({ a, text: a.textContent, href: a.getAttribute('href') }));
+function markLinks(oldEl, newEl, attr) {
+  if (!oldEl || !newEl) return 0;
+  const n = linkList(newEl);
+  if (!n.length) return 0;
+  const ch = linkChanges(linkList(oldEl), n, oldEl.textContent);
+  for (const { i, old } of ch) {
+    n[i].a.classList.add(attr === 'lold' ? 'lchg' : 'lsince');
+    n[i].a.dataset[attr] = old ?? '';
+  }
+  return ch.length;
+}
+// A reference definition that changed moves the links that use it, in blocks whose own lines did not change: mark those, by
+// finding each such block's old self (the same text, once on each side). Only called when a changed line is a definition.
+function markRefLinks(oldEls, newEls, attr, done) {
+  const key = (e) => e.tagName + '\u0000' + e.textContent.replace(/\s+/g, ' ').trim();
+  const count = (els) => { const m = new Map(); for (const e of els) if (e.querySelector('a[href]')) { const k = key(e); m.set(k, m.has(k) ? null : e); } return m; };
+  const olds = count(oldEls);
+  const news = count(newEls);
+  for (const [k, e] of news) if (e && !done.has(e) && olds.get(k)) markLinks(olds.get(k), e, attr);
+}
+
+let linkPop = null; // {box, a}
+function closeLinkPop(refocus = false) {
+  if (!linkPop) return;
+  const { box, a } = linkPop;
+  linkPop = null;
+  box.remove();
+  if (refocus && a.isConnected) a.focus();
+}
+const showUrl = (u) => u.replace(/^https?:\/\//, '');
+function openLinkPop(a, focus) {
+  closeLinkPop();
+  const now = a.getAttribute('href');
+  const box = el('div', 'lpop');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'Where this link goes');
+  const diff = (old) => {
+    const d = el('div', 'lp-d');
+    const parts = urlDiff(old, now);
+    if (parts[0]?.k === '=' && /^https?:\/\//.test(parts[0].t)) parts[0] = { k: '=', t: showUrl(parts[0].t) }; // the scheme says nothing when both have it
+    for (const p of parts) d.append(p.k === '=' ? p.t : el(p.k === '-' ? 'del' : 'ins', null, p.t));
+    box.append(d);
+  };
+  const row = (label, url, cls) => {
+    const r = el('div', 'lp-row ' + cls);
+    r.append(el('b', null, label));
+    if (url.startsWith('#') && headingFor(viewOfNode(a), url)) { // a heading of this file: followed in the page, as the link itself would be
+      const l = el('a', null, url);
+      l.href = url;
+      l.title = url;
+      l.addEventListener('click', (e) => { e.preventDefault(); const v = viewOfNode(a); closeLinkPop(); if (v) goToFragment(v, url); });
+      r.append(l, el('span', 'lp-go', '↓'));
+    } else if (/^(https?:|mailto:)/i.test(url)) { // anything else (a relative path) means nothing from here: shown, not followed
+      const l = el('a', null, showUrl(url));
+      l.href = url;
+      l.target = '_blank';
+      l.rel = 'noopener noreferrer';
+      l.title = url;
+      r.append(l, el('span', 'lp-go', '↗'));
+    } else { const t = el('span', 'lp-u', url); t.title = url; r.append(t); }
+    box.append(r);
+  };
+  const pr = a.classList.contains('lchg') ? a.dataset.lold : undefined;
+  const since = a.classList.contains('lsince') ? a.dataset.lsold : undefined;
+  const sinceWhen = state.since?.kind === 'review' ? 'your review' : 'then';
+  if (pr !== undefined) { box.append(el('div', 'lp-h', `Link ${pr ? 'changed' : 'added'} in this ${isCommit() ? 'commit' : 'PR'}`)); if (pr) diff(pr); }
+  if (since !== undefined && since !== pr) { box.append(el('div', 'lp-h', `Link ${since ? 'changed' : 'added'} since ${sinceWhen}`)); if (since) diff(since); }
+  if (pr) row('Was', pr, 'was');
+  if (since && since !== pr) row(state.since?.kind === 'review' ? 'Review' : 'Then', since, 'then');
+  row('Now', now, 'now');
+  document.body.append(box);
+  linkPop = { box, a };
+  placeLinkPop();
+  if (focus) box.querySelector('a')?.focus();
+}
+// Under the last line the link is on (a link can wrap), inside the text column; above it only when there is no room below.
+function placeLinkPop() {
+  if (!linkPop) return;
+  const { box, a } = linkPop;
+  const rects = a.getClientRects();
+  if (!a.isConnected || !rects.length) { closeLinkPop(); return; } // redrawn, or hidden (a closed <details>, a collapsed file)
+  const first = rects[0];
+  const last = rects[rects.length - 1];
+  const col = (a.closest('.markdown-body') || document.body).getBoundingClientRect();
+  const lo = Math.max(col.left, 8);
+  const hi = Math.min(col.right, innerWidth - 8);
+  const w = box.offsetWidth;
+  const h = box.offsetHeight;
+  const left = Math.max(8, Math.min(Math.max(lo, last.left), hi - w)); // wider than the column (a phone): past its edge, never past the screen's
+  let top = last.bottom + 6;
+  if (top + h > innerHeight - 8 && first.top - 6 - h > 8 + (innerHeight - last.bottom)) top = first.top - 6 - h;
+  box.style.left = `${left + scrollX}px`;
+  box.style.top = `${top + scrollY}px`;
+}
+document.addEventListener('pointerdown', (e) => { if (linkPop && !linkPop.box.contains(e.target) && e.target.closest?.('a') !== linkPop.a) closeLinkPop(); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && linkPop) closeLinkPop(linkPop.box.contains(document.activeElement)); });
+addEventListener('resize', placeLinkPop);
+document.addEventListener('toggle', placeLinkPop, true); // a <details> closed over it
 
 // Wrap the words that differ between a removed block and its new counterpart (text nodes only: the text and data-l stay the same).
 function markWords(oldEl, newEl) {
@@ -1095,6 +1500,7 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
 }
 
 function renderDoc(text) {
+  closeLinkPop();
   doc.innerHTML = safeHtml(md.render(text));
   renderRemoved(cur);
   decorateSpec(cur);
@@ -1103,27 +1509,40 @@ function renderDoc(text) {
   renderDiagrams(cur); // async; diagrams fill in when their renderer is ready
 }
 
+/** What the diff makes of lines b.s..b.e of the new file: 'chg' (changed in it), 'ctx' (unchanged, inside it) or 'out'. A new file is all context. */
+function diffKind(b, moved = false) {
+  let changed = moved;
+  for (let l = b.s; l <= b.e && !changed; l++) changed = state.diff.added.has(l);
+  return changed && state.file.status !== 'added' ? 'chg' : state.diff.hunks.some((h) => overlaps(b, h.start, h.end)) ? 'ctx' : 'out';
+}
+
+// The blocks a link to lines (?lines=) is about: the innermost ones on those lines. Usually leaves; a list item that holds a
+// list when the lines are only its own text, which is no block of its own.
+function linkedBlocks() {
+  const l = state.linked;
+  if (!l || l.path !== state.file.filename) return new Set();
+  const on = new Set([...doc.querySelectorAll('[data-l]')].filter((e) => !isRemoved(e) && overlaps(blockLines(e), l.from, l.to)));
+  for (const e of [...on]) for (let p = e.parentElement?.closest('[data-l]'); p; p = p.parentElement?.closest('[data-l]')) on.delete(p);
+  return on;
+}
+
 function paintBlocks() {
-  const wholeFileAdded = state.file.status === 'added';
+  const linked = linkedBlocks();
   for (const el of doc.querySelectorAll('[data-l]')) {
     el.classList.remove('chg', 'ctx', 'out', 'gone', 'has-c', 'has-t', 'hl', 'pending');
+    el.classList.toggle('linked', linked.has(el));
     if (el.querySelector('[data-l]')) continue; // only leaf blocks get markers
     const b = blockLines(el);
     if (isRemoved(el)) { // old-numbered: only left-side comments and threads concern it
       el.classList.add('gone');
-      if (state.leftThreads.some((t) => t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
+      if ([...state.leftThreads, ...state.threads.filter((t) => t.mixed)].some((t) => t.path === state.file.filename && threadCovers(t, b, true))) el.classList.add('has-t');
       continue;
     }
-    let changed = !!el.dataset.mv; // unchanged lines that now sit elsewhere (inside a new <details>, say)
-    for (let l = b.s; l <= b.e && !changed; l++) changed = state.diff.added.has(l);
-    if (changed && !wholeFileAdded) el.classList.add('chg');
-    else if (state.diff.hunks.some((h) => overlaps(b, h.start, h.end))) el.classList.add('ctx');
-    else el.classList.add('out');
+    el.classList.add(diffKind(b, !!el.dataset.mv)); // moved: unchanged lines that now sit elsewhere (inside a new <details>, say)
     // a file-level thread has no lines (GitHub says line 1): it marks no block; its quote, if any, is highlighted by itself
     if (state.threads.some((t) => t.pending && !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-c');
-    if (state.threads.some((t) => !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
+    if ([...state.threads, ...state.leftThreads.filter((t) => t.mixed)].some((t) => !t.fileLevel && t.path === state.file.filename && threadCovers(t, b, false))) el.classList.add('has-t');
   }
-  for (const d of doc.querySelectorAll('details')) d.classList.toggle('has-change', !d.open && !!d.querySelector('.chg')); // a change inside a closed <details> marks its summary
   renderMargin();
 }
 
@@ -1143,12 +1562,40 @@ function groupThreads(list) {
   for (const { root, msgs } of groups.values()) {
     msgs.sort((a, b) => (a.id === root.id ? -1 : b.id === root.id ? 1 : Date.parse(a.createdAt) - Date.parse(b.createdAt)));
     const end = root.line ?? root.originalLine ?? 1;
-    const start = Math.min(end, root.startLine ?? root.originalStartLine ?? end);
-    const th = { id: root.id, kind: 'review', path: root.path, start, end, msgs, side: root.side === 'LEFT' ? 'LEFT' : 'RIGHT', outdated: root.line == null && !root.fileLevel, fileLevel: !!root.fileLevel, info: root.thread || null, pending: !!root.pending };
-    if (th.side === 'LEFT') { removed.push(root.path); left.push(th); continue; } // base-file line numbers: shown in the source diff
+    const side = root.side === 'LEFT' ? 'LEFT' : 'RIGHT';
+    const from = root.startLine ?? root.originalStartLine ?? null;
+    // Made on github.com, a range can start on the other side of the diff: its first line is then numbered in the other file, and
+    // says nothing about this one. The thread stays on its last line (where GitHub shows it); what it covers is read from the diff (threadSpan).
+    const mixed = from != null && root.startSide && root.startSide !== side ? { side: root.startSide, line: from } : null;
+    const start = mixed ? end : Math.min(end, from ?? end);
+    const th = { id: root.id, kind: 'review', path: root.path, start, end, msgs, side, outdated: root.line == null && !root.fileLevel, fileLevel: !!root.fileLevel, info: root.thread || null, pending: !!root.pending, ...(mixed ? { mixed } : {}) };
+    if (th.side === 'LEFT' || mixed) removed.push(root.path); // it needs the old file
+    if (th.side === 'LEFT') { left.push(th); continue; } // base-file line numbers: shown in the source diff
     threads.push(th);
   }
   return { threads, removed, left };
+}
+
+/**
+ * The lines a thread covers when it starts on one side of the diff and ends on the other: {old: Set, new: Set}, read from the
+ * file's diff (so only once the file has loaded). null for every other thread, and for one whose lines the diff no longer has.
+ */
+function threadSpan(th) {
+  if (!th.mixed || th.outdated) return null;
+  const rows = views.get(th.path)?.rows;
+  if (!rows?.length) return null;
+  if (th.spanOf !== rows) {
+    const sp = mixedSpan(rows, th.mixed, { side: th.side, line: th.end });
+    th.spanOf = rows;
+    th.span = sp && { old: new Set(sp.old), new: new Set(sp.new) };
+  }
+  return th.span;
+}
+/** Is this block (its lines b; removed text is numbered in the old file) among the lines the thread is on? */
+function threadCovers(th, b, removed) {
+  const sp = threadSpan(th);
+  if (sp) { const set = removed ? sp.old : sp.new; for (let n = b.s; n <= b.e; n++) if (set.has(n)) return true; return false; }
+  return (th.side === 'LEFT') === removed && overlaps(b, th.start, th.end);
 }
 
 const issueThread = (c) => ({ id: 'i' + c.id, kind: 'issue', msgs: [c], side: 'RIGHT' });
@@ -1251,7 +1698,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const
 function showSuggestions(text, th, c) {
   for (const code of text.querySelectorAll('pre > code.language-suggestion')) {
     const next = code.textContent.replace(/\n$/, '');
-    const old = th.kind === 'review' && th.side !== 'LEFT' && !th.outdated && !th.fileLevel ? views.get(th.path)?.lines?.slice(th.start - 1, th.end) : null;
+    const old = th.kind === 'review' && th.side !== 'LEFT' && !th.outdated && !th.fileLevel && !th.mixed ? views.get(th.path)?.lines?.slice(th.start - 1, th.end) : null;
     const box = el('div', 'sugg');
     box.append(el('div', 'sugg-head', 'Suggested change'));
     for (const r of old ? lineDiff(old, next === '' ? [] : next.split('\n')) : (next === '' ? [] : next.split('\n')).map((t) => ({ type: 'add', text: t }))) {
@@ -1378,7 +1825,7 @@ function threadCard(th, rerender) {
     const m = el('div', 'rmark');
     const show = btn('Show', 'linkish');
     show.addEventListener('click', () => { th.open = true; rerender(); });
-    m.append(el('span', 'tick', '✓'), el('span', null, ' Resolved · '), el('b', null, first.user), el('span', 'rtext', ' ' + first.body.replace(/\s+/g, ' ').slice(0, 70)), show);
+    m.append(el('span', 'tick', '✓'), el('span', null, ' Resolved · '), el('b', null, first.user), el('span', 'rtext', ' ' + foldedText(first.body)), show);
     card.append(m);
     return card;
   }
@@ -1400,7 +1847,9 @@ function threadCard(th, rerender) {
           : (parseQuote(th.msgs[0].body).lines ? ['Outside the diff', 'On text the diff does not include. GitHub shows it as a comment on the file'] : ['On the file', 'A comment on the file, not on any of its lines'])
         : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? ['Outdated · probably here', 'The text changed after this was written. This is the closest match'] : ['Outdated · moved', 'The lines changed after this was written. The same text was found here'])
           : state.reanchored.get(rkey(th)) === null ? ['Outdated · text not found', 'The text this was written on is no longer in the file'] : ['Outdated', 'The lines this was written on have changed since'];
-      d.querySelector('.who').append(tipped(el('span', 'badge', label), tip));
+      d.querySelector('.who').append(tipped(el('span', 'badge' + (th.outdated && !th.fileLevel ? ' is-outdated' : ''), label), tip));
+      const at = writtenAt(th);
+      if (at) d.querySelector('.who').append(at);
     }
     if (m.bot) d.querySelector('.who')?.append(tipped(el('span', 'badge bot', 'Agent'), 'Written by a bot or an AI agent'));
     if (i === 0 && th.kind === 'issue') d.querySelector('.who').append(tipped(el('span', 'badge where', `On the ${where()}`), `A comment on the ${where()} as a whole. It is shown here because it quotes this text`));
@@ -1577,6 +2026,29 @@ function renderGeneral() {
   box.append(el('h3', null, `On the ${where()} · ${items.length} comment${items.length > 1 ? 's' : ''}`));
   for (const t of items) { const c = threadCard(t, renderGeneral); c.querySelector('.badge.where')?.remove(); box.append(c); } // the heading says where
 }
+// An outdated thread's lines are gone from the pull request as it is now, but not from the commit it was written on: a badge
+// names that commit and opens it here, at the file, with those lines marked. (New-file lines only: a commit page draws its own
+// parent as the old side, not the pull request's base.)
+function writtenAt(th) {
+  const sha = th.msgs[0].originalCommit;
+  if (!th.outdated || th.fileLevel || th.kind !== 'review' || th.side !== 'RIGHT' || !sha || isCommit() || !state.pr) return null;
+  const to = th.reanchor ? th.reanchor.origEnd : th.end; // (a thread found again sits on today's lines: these are the ones it was made on)
+  const from = th.mixed ? to : th.reanchor ? th.reanchor.origStart : th.start; // one that starts on the old side: its start is no line of this file
+  const a = el('a', 'badge commit', `commit ${sha.slice(0, 7)}`);
+  a.href = commitPath({ owner: state.pr.owner, repo: state.pr.repo, sha }) + '?' + new URLSearchParams({ file: th.path, lines: from === to ? String(from) : `${from}-${to}` });
+  a.title = `See what this was written on: opens commit ${sha.slice(0, 7)} at ${from === to ? `line ${from}` : `lines ${from} to ${to}`} of this file`;
+  return a;
+}
+// The clean view's placeholder for a thread on removed text: who, the first words, and the way to the thread and its text.
+function goneMark(v, th) {
+  const first = th.msgs[0];
+  const m = el('div', 'gmark');
+  m.title = 'A thread on text this change removed. Clean does not draw that text';
+  const show = btn('Show in Rendered', 'linkish');
+  show.addEventListener('click', async () => { setMode(v, 'rendered'); await focusThread(th); });
+  m.append(el('span', 'gone-what', 'On removed text · '), el('b', null, first.user), el('span', 'rtext', ' ' + foldedText(first.body)), show);
+  return m;
+}
 function renderMargin() {
   if (!cur || !margin) return;
   cur.track.textContent = '';
@@ -1584,7 +2056,7 @@ function renderMargin() {
   marginItems = cur.marginItems = [];
   if (!state.file) return;
   const path = state.file.filename;
-  const all = leafBlocks(doc).map((e) => ({ e, b: blockLines(e), rm: isRemoved(e) }));
+  const all = textBlocks(doc).map((e) => ({ e, b: blockLines(linesEl(e)), rm: isRemoved(e) }));
   const newLeaves = all.filter((l) => !l.rm);
   const oldLeaves = all.filter((l) => l.rm);
   const oldToNew = oldToNewMap(cur.rows);
@@ -1608,11 +2080,25 @@ function renderMargin() {
   }
   if ([...state.placed].filter(([, p]) => p === path).map(([id]) => id).join() !== placedBefore) renderFiles(); // the tree counts them
   let unplaced = 0;
+  // The clean view draws no removed blocks: a thread on one goes where that text was (see renderRemoved). `on`: is this old block its text?
+  const goneBlocks = (it, on) => {
+    const at = (cur.goneAt || []).filter((g) => g.e && on(g.b));
+    it.gone = at.length > 0;
+    if (it.gone && !at.every((g) => g.pair)) it.whole = true; // beside a block that is not what became of it: parked there, not about it
+    return [...new Set(at.map((g) => g.e))];
+  };
   for (const it of raw) {
     let blocks;
     if (it.fixed) blocks = it.blocks;
-    else if (it.side === 'LEFT') {
+    else if (threadSpan(it.th)) { // from one side of the diff to the other: all the text between, removed and current, in page order
+      blocks = all.filter((l) => threadCovers(it.th, l.b, l.rm)).map((l) => l.e);
+      if (!blocks.length) blocks = goneBlocks(it, (b) => threadCovers(it.th, b, true));
+      if (!blocks.length) { unplaced++; continue; }
+    } else if (it.side === 'LEFT') {
       blocks = oldLeaves.filter((l) => overlaps(l.b, it.start, it.end)).map((l) => l.e); // beside the removed block it is about
+      // an old block that was merged into its new self is collapsed, wherever it happens to sit: the thread is beside the merged block
+      blocks = blocks.map((e) => (e.closest('.away') && doc.querySelector(`[data-lo="${e.dataset.l}"]`)) || e);
+      if (!blocks.length) blocks = goneBlocks(it, (b) => overlaps(b, it.start, it.end));
       if (!blocks.length) { // a comment on an unchanged old line: its new-file counterpart
         const n = oldToNew.get(it.end);
         if (n) blocks = newLeaves.filter((l) => overlaps(l.b, n, n)).map((l) => l.e);
@@ -1629,6 +2115,11 @@ function renderMargin() {
     it.blocks = blocks;
     it.th.sinceChanged = !!(state.since && !it.whole && blocks.some((b) => b.classList.contains('since')));
     if (it.th.sinceChanged) it.card.querySelector('.who')?.append(tipped(el('span', 'badge changed', 'Text changed'), 'The text this thread is on changed since the point you are comparing with'));
+    if (it.gone) { // the clean view does not draw its text: beside the page the thread is one line that leads to it (see .gone-stub)
+      it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. Rendered and Source diff show it'));
+      it.card.classList.add('gone-stub');
+      it.card.prepend(goneMark(cur, it.th));
+    }
     const q = parseQuote(it.th.msgs[0].body).quote; // outdated lines found no block of their own, so there is nothing exact to show
     it.ranges = q && it.exact !== false ? quoteRanges(blocks, q) : [];
     it.card.addEventListener('mouseenter', () => { if (it.ranges.length) hoverRanges(it.ranges); else if (!it.whole) it.blocks.forEach((b) => b.classList.add('hl')); });
@@ -1664,8 +2155,9 @@ function layoutBars(root) {
   const base = root.getBoundingClientRect().top;
   // two columns: the PR's own diff at the document's edge, and, beside the text, what changed since the baseline (amber; dashed
   // red where text was removed), so "changed in this PR" and "changed since I looked" can be told apart down the whole page
-  const kindOf = (e) => (e.classList.contains('since-gone') ? undefined : e.classList.contains('rm') ? 'del' : e.classList.contains('chg') ? 'chg' : e.classList.contains('ctx') ? 'ctx' : e.classList.contains('out') ? 'out' : null);
-  const sinceKind = (e) => (e.classList.contains('since-gone') ? 'sgone' : e.classList.contains('since') ? 'since' : null);
+  // a <summary> is the line of its <details> that always shows: it goes by the lines the <details> tag itself is written on
+  const kindOf = (e) => (e.tagName === 'SUMMARY' ? diffKind(blockLines(e.parentElement)) : e.classList.contains('since-gone') ? undefined : e.classList.contains('rm') ? 'del' : e.classList.contains('chg') ? 'chg' : e.classList.contains('ctx') ? 'ctx' : e.classList.contains('out') ? 'out' : null);
+  const sinceKind = (e) => (e.tagName === 'SUMMARY' ? undefined : e.classList.contains('since-gone') ? 'sgone' : e.classList.contains('since') ? 'since' : null);
   const what = state.since ? ({ review: 'your review', visit: 'your last visit' }[state.since.kind] || state.since.sha.slice(0, 7)) : '';
   const bars = [
     ...barRuns(root, kindOf),
@@ -1675,20 +2167,22 @@ function layoutBars(root) {
     bar.className = x.kind;
     bar.style.top = (x.top - base + 2) + 'px';
     bar.style.height = Math.max(4, x.bottom - x.top - 4) + 'px';
-    bar.dataset.tip = x.kind === 'since' ? `Changed since ${what}` : x.kind === 'sgone' ? `Text removed since ${what}` : BAR_TIPS[x.kind]();
+    bar.dataset.tip = (x.kind === 'since' ? `Changed since ${what}` : x.kind === 'sgone' ? `Text removed since ${what}` : BAR_TIPS[x.kind]()) + (x.fold && !OUTLINE.has(x.kind) ? ', inside a closed section' : '');
     return bar;
   });
   layer.replaceChildren(...bars);
 }
 
 /** Group the document's blocks into bars, in reading order, so a bar is one change to one section:
- * - a block of another kind in between ends the bar (even where it draws nothing, like a closed <details>), however close;
+ * - a block of another kind in between ends the bar (even where it draws nothing), however close;
+ * - a closed <details> is one block, beside its summary, for everything folded away in it: the bar says a change is in there;
  * - a heading ends the bar unless it is a subsection of the heading a change opened with: an added "## A" takes in its text,
  *   diagrams and "### A.1", and stops at the next "##"; a bar opened by plain text stops at any heading;
  * - unchanged and context bars have no extent to show, so they follow the page's outline: every heading starts one (a new file is
  *   all context, so it reads as its sections, not one long bar).
  * Spacing does not matter: a diagram or a paragraph break inside one changed section does not split its bar.
- * `kindOf(e)` names a block's bar, null for a block that has none (it ends the run), or undefined for one this column ignores. -> [{kind, top, bottom}] (viewport px) */
+ * `kindOf(e)` names a block's bar, null for a block that has none (it ends the run), or undefined for one this column ignores.
+ * -> [{kind, top, bottom, fold}] (viewport px; fold: all of it is closed <details>) */
 const OUTLINE = new Set(['out', 'ctx']);
 // what each gutter bar means, shown when the pointer is on it (this replaced a legend above the document)
 const BAR_TIPS = {
@@ -1698,25 +2192,46 @@ const BAR_TIPS = {
   out: () => `Unchanged and outside the diff: GitHub takes no line comments here, so a comment is posted on the ${isCommit() ? 'commit' : 'file'} and quotes the text`,
 };
 function barRuns(root, kindOf) {
-  const runs = [];
-  let open = null; // the run the next block may join
-  for (const e of root.querySelectorAll('[data-l], .rm, .since-gone')) {
+  // In reading order; a closed <details> stands in, once, for the blocks it hides, as the strongest kind among them.
+  const items = [];
+  const folds = new Map();
+  for (const e of root.querySelectorAll('[data-l], .rm, .since-gone, details[data-l] > summary')) {
     const del = e.classList.contains('rm');
     if (del ? e.parentElement.closest('.rm') : e.closest('.rm')) continue; // only the outermost removed element is a block here
-    if (!del && e.matches('[data-l]') && e.querySelector('[data-l]')) continue; // containers: their leaf blocks speak for them
+    if (!del && e.matches('[data-l]') && e.querySelector('[data-l]')) continue; // containers: their leaf blocks speak for them (and, for a <details>, its summary)
     const kind = kindOf(e);
     if (kind === undefined) continue;
+    const fold = foldOf(e, root) || (e.tagName === 'SUMMARY' && !e.parentElement.open ? e.parentElement : null);
+    if (!fold) { items.push({ e, kind, del }); continue; }
+    if (e.classList.contains('hidden-block')) continue;
+    const it = folds.get(fold);
+    if (!it) { const f = { e: fold, kind, fold: true }; folds.set(fold, f); items.push(f); }
+    else if (kind && (!it.kind || FOLD_RANK.indexOf(kind) < FOLD_RANK.indexOf(it.kind))) it.kind = kind;
+  }
+  const runs = [];
+  let open = null; // the run the next block may join
+  for (const { e, kind, del, fold = false } of items) {
     if (!kind) { open = null; continue; }
     if (open && open.kind !== kind) open = null; // another kind in between ends the run, even where it draws nothing
-    const r = e.getBoundingClientRect();
-    if (!r.height || e.classList.contains('hidden-block')) continue; // collapsed (a closed <details>), hidden, or the dashed marker (it is its own bar)
+    const r = e.getBoundingClientRect(); // of a closed <details>: its summary line
+    if (!r.height || e.classList.contains('hidden-block')) continue; // hidden, or the dashed marker (it is its own bar)
     const cs = getComputedStyle(e);
     const bottom = r.bottom - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
     const level = !del && /^H[1-6]$/.test(e.tagName) ? +e.tagName[1] : 0; // 0: not a heading
-    if (open && (!level || (level > open.level && !OUTLINE.has(kind)))) open.bottom = Math.max(open.bottom, bottom);
-    else runs.push(open = { kind, level: level || 7, top: r.top, bottom }); // 7: opened by text, so any heading ends it
+    if (open && (!level || (level > open.level && !OUTLINE.has(kind)))) { open.bottom = Math.max(open.bottom, bottom); open.fold = open.fold && fold; }
+    else runs.push(open = { kind, level: level || 7, top: r.top, bottom, fold }); // 7: opened by text, so any heading ends it
   }
   return runs;
+}
+const FOLD_RANK = ['chg', 'since', 'del', 'sgone', 'ctx', 'out']; // a closed <details> holding several kinds shows the first of these
+/** The closed <details> that hides `e` (the outermost, when they nest), or null. A size does not say: where the browser hides the
+ * content with content-visibility (Chrome 131+) it is still laid out, and measures as if open, on top of whatever comes next. */
+function foldOf(e, root) {
+  let fold = null;
+  for (let d = e.parentElement?.closest('details'); d && root.contains(d); d = d.parentElement?.closest('details')) {
+    if (!d.open && !d.querySelector(':scope > summary')?.contains(e)) fold = d;
+  }
+  return fold;
 }
 
 // ---------- margin layout: aligned beside the text, or synced (sticky, non-linear scroll) when comments outgrow the doc ----------
@@ -1727,6 +2242,7 @@ function barRuns(root, kindOf) {
 // Ribbons (SVG) tie every card to its words either way.
 let marginMode = (() => { try { const m = localStorage.getItem('rico:margin'); return ['auto', 'aligned', 'sync'].includes(m) ? m : 'auto'; } catch { return 'auto'; } })();
 const FOCUS = 0.35; // where in the window the "current" text is
+const MAX_SLOPE = 4; // synced margin: the cards never move more than this many times faster than the text
 const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
@@ -1775,13 +2291,14 @@ function layoutMargin() {
   // synced: stack with no gaps, remember (text position -> card position) pairs
   margin.style.height = '';
   body.classList.add('sync');
-  const pts = [];
+  let pts = [];
   let m = 0;
   for (const { it, want } of placed) {
     it.card.style.top = m + 'px';
     pts.push({ d: want, m });
     m += it.card.offsetHeight + 8;
   }
+  pts = spreadPositions(pts, MAX_SLOPE, 0, docH); // threads piled on one block pass one after the other, not in one jump
   if (note) { note.style.top = m + 'px'; m += note.offsetHeight + 8; }
   const viewH = innerHeight - toolbarH() - 24;
   pts.push({ d: Math.max(docH, pts[pts.length - 1].d + 1), m: Math.max(pts[pts.length - 1].m, m - viewH * (1 - FOCUS)) }); // the last cards stay reachable at the end of the file
@@ -1963,6 +2480,18 @@ async function goToSlug(slug, prefer) {
   }
   return false;
 }
+/** The heading of this file a link (#slug) points at, or null (none by that name, or a malformed escape). */
+function headingFor(v, href) {
+  if (!v) return null;
+  let slug = '';
+  try { slug = decodeURIComponent(href.slice(1)); } catch { return null; }
+  return v.doc.querySelector(`[data-slug="${CSS.escape(slug)}"]`);
+}
+/** Follow a link to a heading of this file (#slug) inside the page: the URL hash is ours (it holds the PR). */
+function goToFragment(v, href) {
+  const h = headingFor(v, href);
+  if (h) { scrollToHeading(h); flash(h); setHeadingLink(v.file.filename, h.dataset.slug); } // and the address bar becomes a link to it
+}
 const slugInHash = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
 window.addEventListener('hashchange', () => { const s = slugInHash(); if (s && state.pr && !s.includes('=')) goToSlug(s, state.file?.filename); }); // a heading link pasted into the address bar
 
@@ -1970,13 +2499,17 @@ $('#cards').addEventListener('click', (e) => {
   const v = viewOfNode(e.target);
   const cell = e.target.closest && e.target.closest('.d-num');
   if (cell && v && v.mode === 'source') { use(v); onLineClick(v, cell, e.shiftKey); return; }
+  const moved = e.target.closest && e.target.closest('a.lchg, a.lsince');
+  if (moved && v && v.mode === 'rendered' && !v.clean && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    e.preventDefault(); // the box holds the link: the click shows where it went first
+    if (e.detail && !window.getSelection().isCollapsed) return; // the end of a selection, not a click on the link
+    if (linkPop?.a === moved) closeLinkPop(); else openLinkPop(moved, e.detail === 0);
+    return;
+  }
   const link = e.target.closest && e.target.closest('a[href^="#"]');
   if (link && v) { // our own URL hash holds the PR, so keep fragment links in the page
     e.preventDefault();
-    let slug = '';
-    try { slug = decodeURIComponent(link.getAttribute('href').slice(1)); } catch { return; } // a malformed escape goes nowhere
-    const h = v.doc.querySelector(`[data-slug="${CSS.escape(slug)}"]`);
-    if (h) { scrollToHeading(h); flash(h); setHeadingLink(v.file.filename, slug); } // and the address bar becomes a link to it
+    goToFragment(v, link.getAttribute('href'));
     return;
   }
   if (!v || v.mode !== 'rendered') return;
@@ -2148,7 +2681,9 @@ function textSpan(range) {
   return all.length ? { first: all[0], last: all[all.length - 1] } : null;
 }
 
-const inDel = (n) => !!(n.parentElement && n.parentElement.closest('.wdel'));
+const inDel = (n) => !!(n.parentElement && n.parentElement.closest('.wdel, .cdel'));
+const NOT_NEW = '.wdel, .wpad'; // in a merged paragraph: what the new file does not have (struck words and the space drawn beside them)
+const NOT_OLD = '.wa'; // and what the old file does not have
 // The words of a merged paragraph as one file reads them (skip = what the other file adds), up to a text position.
 function kindText(block, stop, stopOffset, skip) {
   const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
@@ -2168,15 +2703,30 @@ function lineAt(node, offset, which) {
     const old = inDel(node);
     const [a, z] = (old ? block.dataset.lo : block.dataset.l).split('-').map(Number);
     const lines = old ? (cur.oldLines || []) : state.lines;
-    const skip = old ? '.wa' : '.wdel';
+    const skip = old ? NOT_OLD : NOT_NEW;
     const before = kindText(block, node, offset, skip);
     return locateLine(lines, trimBlock(lines, a, z), {
       which, fence: false, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
       midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''), newlinesBefore: 0,
     });
   }
-  const bounds = blockLines(block);
+  if (block.classList.contains('cmerge')) { // a merged code block: its removed lines count in the old file, the rest in the new one
+    const old = inDel(node);
+    const [a, z] = (old ? block.dataset.lo : block.dataset.l).split('-').map(Number);
+    const lines = old ? (cur.oldLines || []) : state.lines;
+    const skip = old ? '.cadd, .wa' : '.cdel, .wdel'; // (an edited line drawn as one: its new words, or its old ones)
+    const before = kindText(block, node, offset, skip);
+    return locateLine(lines, trimBlock(lines, a, z), {
+      which, fence: block.dataset.k === 'fence', renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
+      midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''),
+      newlinesBefore: (which === 'end' ? before.replace(/\n$/, '') : before).split('\n').length - 1,
+    });
+  }
+  let bounds = blockLines(block);
   const lines = linesOf(block); // removed blocks are numbered in the old file
+  if (block.tagName === 'DETAILS' && node.parentElement.closest('summary')) { // a summary's words are on the <summary> line, not the <details> line above it
+    for (let n = bounds.s; n <= bounds.e; n++) if (/<summary[\s>]/i.test(lines[n - 1] || '')) { bounds = { ...bounds, s: n }; break; }
+  }
   if (block.dataset.k === 'diagram' && !node.parentElement.closest('.dia-src pre code')) return which === 'start' ? bounds.s : bounds.e;
   const codeEl = block.dataset.k === 'diagram' ? block.querySelector('.dia-src pre code') : block;
   const r = document.createRange();
@@ -2204,8 +2754,10 @@ function fenceInfo(b, lines = state.lines) {
 // The relevant parts of a selection, one segment per block it touches, in order.
 // Prose is the selected text; code (fences, indented code, D2) is the source lines themselves.
 function segmentsFor(range, opts = {}) {
-  const leaves = [...doc.querySelectorAll('[data-l]')].filter((e) => !e.querySelector('[data-l]') && !e.closest('.away') && range.intersectsNode(e));
+  const leaves = textBlocks(doc).filter((e) => !e.closest('.away') && range.intersectsNode(e));
   const segs = [];
+  const old = opts.side === 'LEFT'; // the comment is on the old file's lines
+  const removedOld = new Set(opts.mixed ? (cur.rows || []).filter((x) => x.type === 'del').map((x) => x.old) : []); // a red block can also hold lines that only moved
   for (const el of leaves) {
     const r = document.createRange();
     r.selectNodeContents(el);
@@ -2213,18 +2765,44 @@ function segmentsFor(range, opts = {}) {
     if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
     const k = el.dataset.k;
     const lines = linesOf(el);
-    if (el.classList.contains('wmerge')) { // merged paragraph: the words kept or inserted are the quote; removed words are quoted as a diff when mixed
+    if (el.classList.contains('wmerge')) { // merged paragraph: the words as the comment's file reads them are the quote; the other file's words are quoted as a diff when mixed
       const sp = spanNodes(r);
       const join = (xs) => xs.map((x) => x.node.data.slice(x.s, x.e)).join(' ').replace(/\s+/g, ' ').trim();
-      const delText = join(sp.filter((x) => inDel(x.node)));
-      const newText = join(sp.filter((x) => !inDel(x.node)));
-      if (newText) segs.push({ kind: 'text', text: newText });
-      if (delText) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: `- ${delText}` } : { kind: 'text', text: delText });
+      const theirs = (x) => !!x.node.parentElement.closest(old ? '.wa' : '.wdel'); // inserted words are not in the old file, struck ones not in the new
+      const own = sp.filter((x) => !theirs(x));
+      const skip = old ? NOT_OLD : NOT_NEW;
+      const upTo = (x, at) => kindText(el, x.node, at, skip);
+      // its own words as that file reads them from the first to the last one selected: pieces joined by spaces would say "platform :"
+      const ownText = own.length ? upTo(own[own.length - 1], own[own.length - 1].e).slice(upTo(own[0], own[0].s).length).replace(/\s+/g, ' ').trim() : '';
+      const otherText = join(sp.filter(theirs));
+      if (ownText) segs.push({ kind: 'text', text: ownText });
+      if (otherText) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: `${old ? '+' : '-'} ${otherText}` } : { kind: 'text', text: otherText });
       continue;
     }
-    if (opts.mixed && isRemoved(el)) { // the selection spans removed and kept text: show what was removed as a diff
-      const b = blockLines(el);
-      segs.push({ kind: 'code', lang: 'diff', text: lines.slice(b.s - 1, b.e).map((l) => `- ${l}`).join('\n') });
+    if (el.classList.contains('cmerge')) { // merged code: the lines as the comment's file has them, then the other file's (as a diff when mixed)
+      const sp = spanNodes(r);
+      const part = (gone) => {
+        const xs = sp.filter((x) => inDel(x.node) === gone);
+        if (!xs.length) return null;
+        const src = gone ? (cur.oldLines || []) : lines;
+        const [s0, e0] = (gone ? el.dataset.lo : el.dataset.l).split('-').map(Number);
+        const fi = fenceInfo(trimBlock(src, s0, e0), src);
+        const la = lineAt(xs[0].node, xs[0].s, 'start');
+        const lz = lineAt(xs[xs.length - 1].node, xs[xs.length - 1].e, 'end');
+        if (la == null || lz == null) return null;
+        const a = Math.max(fi.a, Math.min(la, lz));
+        const z = Math.min(fi.b, Math.max(la, lz));
+        return z < a ? null : { lang: fi.lang, rows: src.slice(a - 1, z), src, a, z };
+      };
+      const [own, other] = old ? [part(true), part(false)] : [part(false), part(true)]; // the lines of the comment's file, then the other file's
+      if (own) segs.push({ kind: 'code', lang: own.lang, text: own.rows.join('\n') });
+      // (as everywhere: only the lines the diff adds or removes get the sign; the block's unchanged lines are context)
+      if (other) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: old ? diffLines(other.src, other.a, other.z, '+', (n) => state.diff.added.has(n)) : diffLines(other.src, other.a, other.z, '-', (n) => removedOld.has(n)) } : { kind: 'code', lang: other.lang, text: other.rows.join('\n') });
+      continue;
+    }
+    if (opts.mixed && isRemoved(el) !== old) { // text of the other file: shown as a diff, marking only the lines the diff really removes or adds
+      const b = blockLines(linesEl(el));
+      segs.push({ kind: 'code', lang: 'diff', text: isRemoved(el) ? diffLines(lines, b.s, b.e, '-', (n) => removedOld.has(n)) : diffLines(lines, b.s, b.e, '+', (n) => state.diff.added.has(n)) });
       continue;
     }
     if (k === 'fence' || k === 'diagram' || el.tagName === 'PRE') {
@@ -2264,24 +2842,39 @@ function finishSelection(start, end, segments, range, opts = {}) {
   const touchesRemoved = !!opts.touchesRemoved;
   return {
     start, end, side, quote, segments, quoteMd: formatQuote(segments), anchor, range: range.cloneRange(), touchesRemoved,
-    includeDefault: !anchor || !anchor.exact || !whole || touchesRemoved, // a quote only helps when it adds information
+    // a quote only helps when it adds information; across hunks it does: github.com shows such a thread with only the lines of its last hunk
+    includeDefault: !anchor || !anchor.exact || anchor.hunks > 1 || !whole || touchesRemoved,
   };
 }
 
-// A selection is anchored to ONE side of the diff. Inside removed text it is a LEFT (old-file) comment; anything that
-// includes kept or added text anchors to the new-file lines it covers, and removed text in between is quoted as a diff.
+// A selection is anchored to ONE side of the diff: old-file lines (LEFT) or new-file lines (RIGHT). GitHub can take a range that
+// runs from one side to the other, but only as two ends and everything between them in the diff, and the page is not in diff order
+// (removed text sits together above what replaced it), so such a range rarely covers what was selected.
+// - Only removed text (red blocks, struck words): LEFT. Only kept or added text: RIGHT.
+// - Both: where the selection starts decides. Starting in a removed block it is about what was removed (LEFT); otherwise it is about
+//   the text as it is now (RIGHT). The other file's part is quoted as a diff, and `other` is the same selection anchored the other
+//   way, for the switch in the comment box. Struck words inside a merged paragraph do not decide: they sit before their replacement.
 function describeSelection(range) {
-  const sideOf = (n) => { const b = n.parentElement && n.parentElement.closest('[data-l]'); return b && doc.contains(b) ? (isRemoved(b) || inDel(n) ? 'LEFT' : 'RIGHT') : null; };
+  const blockOf = (n) => { const b = n.parentElement && n.parentElement.closest('[data-l]'); return b && doc.contains(b) ? b : null; };
+  const sideOf = (n) => { const b = blockOf(n); return b ? (isRemoved(b) || inDel(n) ? 'LEFT' : 'RIGHT') : null; };
   const mapped = spanNodes(range).filter((x) => sideOf(x.node));
   if (!mapped.length) return null;
-  const right = mapped.filter((x) => sideOf(x.node) === 'RIGHT');
-  const use = right.length ? right : mapped;
-  const a = lineAt(use[0].node, use[0].s, 'start');
-  const z = lineAt(use[use.length - 1].node, use[use.length - 1].e, 'end');
-  if (a == null || z == null) return null;
-  const mixed = right.length > 0 && mapped.length > right.length;
-  const side = right.length ? 'RIGHT' : 'LEFT';
-  return finishSelection(Math.min(a, z), Math.max(a, z), segmentsFor(range, { mixed }), range, { side, touchesRemoved: mixed });
+  const by = { LEFT: mapped.filter((x) => sideOf(x.node) === 'LEFT'), RIGHT: mapped.filter((x) => sideOf(x.node) === 'RIGHT') };
+  const mixed = by.LEFT.length > 0 && by.RIGHT.length > 0;
+  const describe = (side) => {
+    const use = by[side];
+    const a = lineAt(use[0].node, use[0].s, 'start');
+    const z = lineAt(use[use.length - 1].node, use[use.length - 1].e, 'end');
+    if (a == null || z == null) return null;
+    return finishSelection(Math.min(a, z), Math.max(a, z), segmentsFor(range, { mixed, side }), range, { side, touchesRemoved: mixed });
+  };
+  if (!mixed) return describe(by.RIGHT.length ? 'RIGHT' : 'LEFT');
+  const first = isRemoved(blockOf(mapped[0].node)) ? 'LEFT' : 'RIGHT';
+  let sel = describe(first);
+  let other = describe(first === 'LEFT' ? 'RIGHT' : 'LEFT');
+  if (other && (!sel || (!sel.anchor && other.anchor))) [sel, other] = [other, sel]; // GitHub can pin only the other side's lines
+  if (sel && other && other.anchor) { sel.other = other; other.other = sel; }
+  return sel;
 }
 
 function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false) {
@@ -2290,7 +2883,7 @@ function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false) {
   if (!anchor && fileLevel) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on this file, with this quote.`, warn: true };
   if (!anchor) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on the ${where()}, with this quote.`, warn: true };
   if (anchor.exact) return { text: `Comments on ${span(anchor.start, anchor.end)}`, warn: false };
-  return { text: `You selected ${span(start, end)}; GitHub can anchor ${span(anchor.start, anchor.end)} (${isCommit() ? 'a commit comment is on one line' : 'one hunk'}). The full quote is included.`, warn: true };
+  return { text: `You selected ${span(start, end)}; GitHub can anchor ${span(anchor.start, anchor.end)} (${isCommit() ? 'a commit comment is on one line' : 'the rest is outside the diff'}). The full quote is included.`, warn: true };
 }
 
 // ---------- selection icons + composer (both sit in the right margin, like Google Docs) ----------
@@ -2519,8 +3112,17 @@ function showComposer(sel, suggest = sel.suggest) {
   rv.hidden = isCommit(); // commits have no reviews
   rv.title = sel.anchor || fileLevel ? 'Keep this comment pending on GitHub until you finish the review' : `Text outside the diff can only be posted as a single comment on the ${where()}`;
   const rEl = $('#c-range');
-  rEl.textContent = rt.text + (sel.touchesRemoved ? ' — includes removed text (quoted)' : '') + (state.stale ? ' — this PR has new commits since you loaded it; line numbers may have moved.' : '');
+  rEl.textContent = rt.text + (sel.touchesRemoved ? (sel.side === 'LEFT' ? ' — includes text from the new file (quoted)' : ' — includes removed text (quoted)') : '') + (state.stale ? ' — this PR has new commits since you loaded it; line numbers may have moved.' : '');
   rEl.classList.toggle('warn', rt.warn);
+  const flip = $('#c-flip'); // a selection of removed and current text is on one file's lines: offer the other file's
+  flip.hidden = !sel.other || sel.suggest;
+  if (sel.other) {
+    const o = sel.other.anchor;
+    flip.textContent = `Use ${sel.other.side === 'LEFT' ? 'removed ' : ''}${o.start === o.end ? 'line ' + o.start : `lines ${o.start}–${o.end}`} instead`;
+    flip.title = sel.side === 'LEFT'
+      ? 'The selection starts in removed text, so the comment goes on the old file’s lines. Switch to put it on the new file’s lines, with the removed text quoted.'
+      : 'The selection starts in text that is still there, so the comment goes on the new file’s lines. Switch to put it on the removed lines, with the new text quoted.';
+  }
   const inc = $('#c-qinc');
   inc.checked = sel.includeDefault;
   inc.disabled = !sel.anchor; // unanchored comments live in the summary, where the quote is the only context
@@ -2705,6 +3307,14 @@ $('#c-qedit').addEventListener('click', () => {
   $('#c-qedit').setAttribute('aria-expanded', String(!t.hidden));
   if (!t.hidden) t.focus(); else $('#c-body').focus();
   if (state.pending) placeComposer(state.pending.range);
+});
+$('#c-flip').addEventListener('click', () => { // the same selection, on the other file's lines; what was typed stays
+  const p = state.pending;
+  if (!p?.other) return;
+  const o = p.other;
+  Object.assign(o, { view: p.view, pt: p.pt, rect: p.rect, body: $('#c-body').value });
+  showComposer(o, false);
+  persistComposer();
 });
 $('#c-add').addEventListener('click', () => submitComposer('single'));
 $('#c-review').addEventListener('click', () => submitComposer('review'));
@@ -3062,7 +3672,18 @@ function addRefs(found) {
 /** Put the cards in the order of the steps (or the PR's own order when no flow is on). */
 function reorderCards() {
   const host = $('#cards');
-  for (const f of orderedFiles()) { const v = views.get(f.filename); if (v) host.append(v.card); } // re-append in order: moves the cards
+  const want = orderedFiles().map((f) => views.get(f.filename)?.card).filter(Boolean);
+  const have = [...host.children].filter((c) => want.includes(c));
+  // Taking a card out of the page, even to put it straight back, empties every Range inside it: the marked words of its
+  // comments, a selection being commented on. So nothing moves when the order already holds (nearly always).
+  if (want.length === have.length && want.every((c, i) => c === have[i])) return;
+  for (const c of want) host.append(c); // re-append in order: moves the cards
+  for (const v of views.values()) for (const it of v.marginItems || []) { // the marks are found again from the quotes
+    if (!it.ranges?.length) continue;
+    const q = parseQuote(it.th.msgs[0].body).quote;
+    it.ranges = q ? quoteRanges(it.blocks, q) : [];
+  }
+  paintQuoteHighlights();
 }
 
 // ----- composing the flow -----
@@ -3489,6 +4110,7 @@ function decorateSpec(v) {
 
 /** The id table follows reading order and grows as files load; documents already drawn are decorated again when it does. */
 function afterViewLoad(v) {
+  if (state.linked?.path === v.file.filename) showLinked();
   const s = state.spec;
   if (s?.on) {
     const count = () => [...s.idsByUnit.values()].reduce((a, m) => a + m.size, 0);
@@ -3620,6 +4242,8 @@ function clearSince(v) {
   for (const e of v.doc.querySelectorAll('.since')) e.classList.remove('since');
   for (const e of v.doc.querySelectorAll('.sdel, .since-gone')) e.remove();
   for (const e of v.doc.querySelectorAll('.sa')) e.replaceWith(...e.childNodes);
+  for (const a of v.doc.querySelectorAll('a.lsince')) { a.classList.remove('lsince'); delete a.dataset.lsold; }
+  if (linkPop && v.doc.contains(linkPop.a)) closeLinkPop();
   v.doc.normalize();
   v.sinceCount = 0;
 }
@@ -3650,7 +4274,8 @@ function paintSinceWith(v, old) {
       for (const [i, j] of pairs) {
         const o = olds[i].l.e;
         const w = news[j].e;
-        if (o.tagName === w.tagName && o.textContent.replace(/\s+/g, ' ').trim() === w.textContent.replace(/\s+/g, ' ').trim()) { // only re-wrapped: the words are the same, so nothing changed
+        const links = markLinks(o, w, 'lsold');
+        if (!links && o.tagName === w.tagName && o.textContent.replace(/\s+/g, ' ').trim() === w.textContent.replace(/\s+/g, ' ').trim()) { // only re-wrapped: the words are the same, so nothing changed
           w.classList.remove('since');
           v.sinceCount--;
           continue;
@@ -3659,6 +4284,8 @@ function paintSinceWith(v, old) {
       }
       const paired = new Set(pairs.map(([i]) => i));
       olds.forEach((x, i) => { if (!paired.has(i)) ghostGone(v, x.l.e.textContent, leaves, x.afterNew); }); // removed, with nothing that replaced it
+      // a reference definition that changed: the links that use it, in blocks that did not change themselves
+      if ([...added].some((n) => REF_DEF.test(v.lines[n - 1] || '')) || runs.some((r) => r.oldLines.some((l) => REF_DEF.test(l)))) markRefLinks(oldLeaves.map((l) => l.e), leaves.map((l) => l.e), 'lsold', new Set(pairs.map(([, j]) => news[j].e)));
     }
   }
   withView(v, renderMargin); // the cards say "text changed" for the blocks that did
@@ -3951,10 +4578,32 @@ const setMergeWords = (on) => {
   try { localStorage.setItem('rico:merge', on ? 'on' : 'off'); } catch { /* ignore */ }
   labelMerge();
   hideComposer();
+  const here = topCardView(); // every rendered card is redrawn, and all of them change height: keep the line being read where it is
+  const at = here && readingAnchor(here);
   for (const v of views.values()) if (v.loaded && v.mode !== 'source') { v.doc.textContent = ''; withView(v, () => renderDoc(v.text)); }
   afterChange();
+  if (here) restoreAnchor(here, at);
 };
 $('#merge-toggle')?.addEventListener('click', () => setMergeWords(!mergeWordsOn));
+// Edited code blocks: a line diff, or only the changed words. Every block follows the setting again, whatever its own button said.
+const setCodeWords = (on) => {
+  codeWordsOn = on;
+  try { localStorage.setItem('rico:code', on ? 'words' : 'lines'); } catch { /* ignore */ }
+  labelCode();
+  hideComposer();
+  const here = topCardView(); // the blocks change height: keep the line being read where it is
+  const at = here && readingAnchor(here);
+  for (const v of views.values()) {
+    v.codeFlip?.clear();
+    if (!v.loaded || v.mode === 'source') continue;
+    for (const e of v.doc.querySelectorAll('.cmerge')) if (codeDiffs.has(e)) drawCodeDiff(e);
+    withView(v, renderMargin);
+  }
+  if (here) restoreAnchor(here, at);
+};
+$('#code-toggle')?.addEventListener('click', () => setCodeWords(!codeWordsOn));
+const labelCode = () => { const b = $('#code-toggle'); if (b) { b.setAttribute('aria-pressed', String(codeWordsOn)); b.textContent = `Code diff: ${codeWordsOn ? 'changed words' : 'lines'}`; } };
+labelCode();
 const labelMerge = () => { const b = $('#merge-toggle'); if (b) { b.setAttribute('aria-pressed', String(mergeWordsOn)); b.textContent = `Word diff: ${mergeWordsOn ? 'inline' : 'separate blocks'}`; } };
 labelMerge();
 
@@ -3980,4 +4629,4 @@ labelMerge();
   document.addEventListener('scroll', hide, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
 }
-window.__rico = { setSince, goStep, gotoId, focusThread, updateQueue, queueItems, setViewed, nextQuestion, setMergeWords, setMarginMode: (m) => { marginMode = m; try { localStorage.setItem('rico:margin', m); } catch { /* ignore */ } layoutAll(); labelMargin(); }, setPollMs: (n) => { pollMs = n; schedulePoll(); }, state, views, use, openFile, describeSelection, groupThreads, applyComments, refreshComments, postThread };
+window.__rico = { setSince, goStep, gotoId, focusThread, updateQueue, queueItems, setViewed, nextQuestion, setMergeWords, setCodeWords, setMarginMode: (m) => { marginMode = m; try { localStorage.setItem('rico:margin', m); } catch { /* ignore */ } layoutAll(); labelMargin(); }, setPollMs: (n) => { pollMs = n; schedulePoll(); }, state, views, use, openFile, describeSelection, groupThreads, applyComments, refreshComments, postThread };

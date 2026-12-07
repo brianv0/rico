@@ -114,7 +114,6 @@ try {
   await page.goBack();
   await page.waitForFunction(() => window.__rico?.state.pr?.kind === 'commit', null, { timeout: 8000 });
   await page.evaluate(() => scrollTo(0, 0));
-  await page.screenshot({ path: path.join('/tmp/claude-0/-home-user-rico/fe79f8af-5a9f-5061-b889-1cf9fd7e3416/scratchpad', 'commit.png') });
   await step('a branch link opens its tip commit, names the branch, and pins the commit in the address bar', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/tree/feature/plan-v2`);
     await page.waitForFunction(() => window.__rico?.state.pr?.branch === 'feature/plan-v2', null, { timeout: 8000 });
@@ -139,6 +138,101 @@ try {
     await page.click('#stale-reload'); // opens the branch again: its tip (back at SHA in the fake)
     await page.waitForFunction(() => window.__rico?.state.pr?.branch === 'feature/plan-v2' && !window.__rico.state.stale, null, { timeout: 8000 });
   });
+  await step('an outdated thread names the commit it was written on; the badge opens that commit at the file, with its lines marked', async () => {
+    // two threads GitHub calls outdated, both made when the pull request was at SHA: one on a file that commit changed, by me
+    // (so the card has Edit and Delete, which show on hover over the end of the header), and one on a file it did not touch
+    const mine = fake.addComment({ user: { login: 'me' }, path: 'docs/plan.md', line: null, original_line: 9, original_commit_id: SHA, body: 'Outdated: what was this list about?' });
+    const other = fake.addComment({ user: { login: 'olga' }, path: 'docs/complex.md', line: null, original_line: 12, start_line: null, original_start_line: 10, original_commit_id: SHA, body: 'Outdated: on a file the commit left alone' });
+    const p2 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    p2.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await p2.addInitScript(() => { try { localStorage.setItem('rico:margin', 'aligned'); } catch { /* ignore */ } });
+      if (process.env.THROTTLE) { const cdp = await p2.context().newCDPSession(p2); await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.THROTTLE) }); } // a slow machine, to order
+      await p2.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/pull/7/changes?file=docs/plan.md`);
+      const card = p2.locator('.file-card[data-path="docs/plan.md"] .rico-margin .thread', { hasText: 'what was this list about' });
+      await card.waitFor({ timeout: 10000 });
+      const badge = card.locator('a.badge.commit');
+      assert.equal(await badge.innerText(), `commit ${SHA.slice(0, 7)}`);
+      assert.equal(await badge.getAttribute('href'), `/github.com/acme/docs/commit/${SHA}?file=docs%2Fplan.md&lines=9`);
+      // "Outdated" in GitHub's own colour for it (its warning label), not the grey of the other badges
+      const colours = await card.evaluate((c) => { const o = c.querySelector('.badge.is-outdated'); const plain = [...c.querySelectorAll('.badge')].find((b) => !b.classList.contains('is-outdated') && !b.classList.contains('commit')); const want = getComputedStyle(document.documentElement).getPropertyValue('--attention').trim(); const probe = document.createElement('i'); probe.style.color = want; document.body.append(probe); const rgb = getComputedStyle(probe).color; probe.remove(); return { text: o.textContent, colour: getComputedStyle(o).color, border: getComputedStyle(o).borderTopColor, want: rgb, plain: plain && getComputedStyle(plain).color }; });
+      assert.match(colours.text, /^Outdated/);
+      assert.deepEqual([colours.colour, colours.border], [colours.want, colours.want]);
+      assert.notEqual(colours.plain, colours.want);
+      // with the pointer on the card its actions are showing: none of them lies over the badge, and the badge takes the click
+      // The page scrolls to the file once everything has loaded, which on a slow machine is after this point: a pointer put on
+      // the card before that is left behind. So wait until the card has stayed where it is, then hover, then wait for the fade.
+      const find = `[...document.querySelectorAll('.file-card[data-path="docs/plan.md"] .rico-margin .thread')].find((t) => t.textContent.includes('what was this list about'))`;
+      await p2.evaluate(async (find) => {
+        const top = () => { const r = eval(find)?.getBoundingClientRect(); return r ? `${Math.round(r.top)}/${Math.round(scrollY)}/${document.documentElement.scrollHeight}` : ''; };
+        let last = top(), since = performance.now();
+        for (const t0 = since; performance.now() - since < 700 && performance.now() - t0 < 15000;) { await new Promise((r) => setTimeout(r, 50)); const t = top(); if (t !== last) { last = t; since = performance.now(); } }
+      }, find);
+      await card.scrollIntoViewIfNeeded();
+      await card.hover();
+      await p2.evaluate(async (find) => { for (let i = 0; i < 100 && getComputedStyle(eval(find).querySelector('.macts')).opacity !== '1'; i++) await new Promise((r) => setTimeout(r, 50)); }, find);
+      const g = await card.evaluate((c) => { const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; }; const acts = c.querySelector('.macts'); return { badge: r(c.querySelector('a.badge.commit')), acts: r(acts), shown: getComputedStyle(acts).opacity, n: acts.children.length }; });
+      assert.ok(g.shown === '1' && g.n >= 2, 'Edit and Delete are showing: ' + JSON.stringify(g));
+      assert.ok(g.acts.l >= g.badge.r || g.acts.r <= g.badge.l || g.acts.t >= g.badge.b || g.acts.b <= g.badge.t, 'the actions are beside or below the badge, not on it: ' + JSON.stringify(g));
+      await card.screenshot({ path: path.join(root, 'e2e', 'outdated-commit-badge.png') });
+      await p2.mouse.click((g.badge.l + g.badge.r) / 2, (g.badge.t + g.badge.b) / 2);
+      await p2.waitForFunction(() => window.__rico?.state.pr?.kind === 'commit' && document.querySelector('.rico-doc [data-l].linked'), null, { timeout: 10000 });
+      // (it is brought to the middle of the window as soon as its file is drawn, without waiting for the other files)
+      await p2.waitForFunction(() => { const r = document.querySelector('.rico-doc [data-l].linked').getBoundingClientRect(); return r.top > 60 && r.bottom < innerHeight; }, null, { timeout: 500 });
+      const at = await p2.evaluate(() => { const e = [...document.querySelectorAll('.rico-doc [data-l].linked')]; const r = e[0].getBoundingClientRect(); return { path: e[0].closest('.file-card').dataset.path, lines: e.map((x) => x.dataset.l), top: r.top, bottom: r.bottom, vh: innerHeight, tinted: getComputedStyle(e[0]).backgroundColor !== 'rgba(0, 0, 0, 0)', url: location.pathname + location.search }; });
+      assert.equal(at.path, 'docs/plan.md');
+      assert.ok(at.lines.length >= 1 && at.lines.every((l) => { const [a, z] = l.split('-').map(Number); return a + 1 <= 9 && z + 1 >= 9; }), 'the block that holds line 9: ' + JSON.stringify(at.lines));
+      assert.ok(at.top > 60 && at.bottom < at.vh, `on screen: ${at.top}..${at.bottom}`);
+      assert.equal(at.tinted, true);
+      assert.equal(at.url, `/github.com/acme/docs/commit/${SHA}?file=docs%2Fplan.md&lines=9`, 'the address still names the lines, so it can be reloaded or shared');
+      await p2.screenshot({ path: path.join(root, 'e2e', 'outdated-at-commit.png') });
+      // back in the pull request, the other thread: its commit did not change that file, which is shown anyway, as it was then
+      await p2.goBack();
+      const far = p2.locator('.rico-margin .thread a.badge.commit[href*="complex.md"]');
+      await far.waitFor({ timeout: 10000 });
+      assert.equal(await far.getAttribute('href'), `/github.com/acme/docs/commit/${SHA}?file=docs%2Fcomplex.md&lines=10-12`);
+      await p2.goto(`http://127.0.0.1:${PORT}` + await far.getAttribute('href'));
+      await p2.waitForFunction(() => document.querySelector('.file-card[data-path="docs/complex.md"] .rico-doc [data-l].linked'), null, { timeout: 10000 });
+      const un = await p2.evaluate(() => { const c = document.querySelector('.file-card[data-path="docs/complex.md"]'); return { collapsed: c.classList.contains('collapsed'), stat: c.querySelector('.diffstat').innerText.trim(), linked: [...c.querySelectorAll('[data-l].linked')].map((e) => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 30)), inTree: !!document.querySelector('#files button[data-path="docs/complex.md"]'), others: [...document.querySelectorAll('.file-card')].map((x) => x.dataset.path) }; });
+      assert.equal(un.collapsed, false);
+      assert.equal(un.stat, 'Unchanged in this commit');
+      assert.ok(un.linked.length >= 1 && un.linked.some((t) => t.startsWith('Top level item') || t.startsWith('Nested item one')), JSON.stringify(un.linked));
+      assert.ok(un.others.includes('docs/plan.md'), 'the commit\'s own files are still there');
+      // the lines stay on screen once the files above them have loaded and pushed the page down
+      const settled = () => p2.evaluate(async () => {
+        const top = () => Math.round(document.querySelector('.rico-doc [data-l].linked')?.getBoundingClientRect().top ?? -1);
+        let last = top(), since = performance.now();
+        while (performance.now() - since < 600) { await new Promise((r) => setTimeout(r, 50)); const t = top(); if (t !== last) { last = t; since = performance.now(); } }
+        const r = document.querySelector('.rico-doc [data-l].linked').getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight, text: document.querySelector('.rico-doc [data-l].linked').textContent.trim().replace(/\s+/g, ' ').slice(0, 40) };
+      });
+      const seen = await settled();
+      assert.ok(seen.top > 60 && seen.bottom < seen.vh, `the linked lines are on screen: ${JSON.stringify(seen)}`);
+      await p2.screenshot({ path: path.join(root, 'e2e', 'outdated-at-commit-unchanged.png') });
+      // lines that are only a list item's own text (it holds a list, so it is no leaf block): the item is marked, and on screen;
+      // the file above arrives late here, after the lines were first shown, as it does on a first visit
+      await p2.route(/\/api\/file\?.*plan\.md/, async (r) => { await new Promise((ok) => setTimeout(ok, 500)); await r.continue(); });
+      await p2.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/commit/${SHA}?file=docs%2Fcomplex.md&lines=10-11`);
+      await p2.waitForFunction(() => document.querySelector('.file-card[data-path="docs/complex.md"] .rico-doc [data-l].linked'), null, { timeout: 10000 });
+      const own = await settled();
+      assert.ok(own.text.startsWith('Top level item'), JSON.stringify(own));
+      assert.equal(await p2.locator('.rico-doc [data-l].linked').count(), 1);
+      assert.ok(own.top > 60 && own.top < own.vh - 60, `the item is on screen: ${JSON.stringify(own)}`);
+      await p2.screenshot({ path: path.join(root, 'e2e', 'outdated-at-commit-item.png') });
+      await p2.unroute(/\/api\/file\?.*plan\.md/);
+      // a link to lines works on a pull request too, and without one nothing is marked
+      await p2.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/pull/7/changes?file=docs/plan.md&lines=1`);
+      await p2.waitForFunction(() => document.querySelector('.file-card[data-path="docs/plan.md"] .rico-doc [data-l].linked'), null, { timeout: 10000 });
+      assert.equal(await p2.evaluate(() => document.querySelector('.rico-doc [data-l].linked').tagName), 'H1');
+      await p2.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/pull/7/changes?file=docs/plan.md`);
+      await p2.waitForSelector('.file-card[data-path="docs/plan.md"] .rico-doc h1');
+      assert.equal(await p2.locator('.rico-doc [data-l].linked').count(), 0);
+    } finally {
+      fake.state.comments = fake.state.comments.filter((c) => c.id !== mine && c.id !== other);
+      await p2.close();
+    }
+  });
+
   await step('no page errors', async () => assert.deepEqual(errors, []));
 } finally {
   await browser.close(); srv.kill(); await fake.close();
