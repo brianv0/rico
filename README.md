@@ -62,8 +62,11 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   Comments work across the diff:
   - select inside removed text: a **left-side** comment on the *old* file's lines;
   - select kept or added text: a normal new-side comment;
-  - select across both: anchored to the new lines you covered (GitHub allows one side per comment), with the removed
-    text quoted as a fenced `diff` block so nothing is lost;
+  - select across both: one side per comment, and where the selection starts picks it. Starting in a removed block it is
+    about the removal (the old lines, with the new text quoted); otherwise it is about the text as it is now (the new lines,
+    with the removed text quoted). The other file's part is quoted as a fenced `diff` block so nothing is lost, lines that
+    only moved are not marked as removed or added, and a link in the comment box puts the same selection on the other side;
+  - the summary of a folded section (`<details>`) is commented on, quoted and marked like any other line;
   - existing left-side threads and your drafts sit beside the removed block they are about.
 - **Links that now go somewhere else.** The same words linking to a new URL (or a link put around words that were already
   there, or a `[label]: url` definition that changed far from the paragraph using it) are marked like a changed word. Click,

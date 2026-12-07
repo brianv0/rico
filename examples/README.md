@@ -17,6 +17,7 @@ examples/<name>/
 | `hidden-content/` | Layer *Not shown on the page*: a comment to an AI reviewer, an invisible character, a mismatched link |
 | `agent-instructions/` | Layer *Agent instructions*: a Cursor rule, a skill with `allowed-tools`, a `REVIEW.md` |
 | `multi-round/` | Layer *Since your review*: a review comment (`comments.json`), then a second commit (`head2/`) that also edits something unasked |
+| `interleaved/` | A diff that alternates removed and added lines while the rendered page does not (prose turned into `<details>` sections): for trying which lines and which side a comment lands on. The README is copied from conda-forge/ndarray-feedstock#32 (BSD-3-Clause) |
 | `out-of-diff/` | Comments on text **outside the diff**: one sentence changed per file; `docs/runbook.md` was seeded by hand with two file-level comments and one PR comment (see `pr.md`) |
 
 `repo-README.md` is the README of the examples repository itself.

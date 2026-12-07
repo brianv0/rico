@@ -281,6 +281,12 @@ function clipLines(text, maxLines) {
   return [...ls.slice(0, h), '…', ...ls.slice(ls.length - (maxLines - h))].join('\n');
 }
 
+/** Source lines s..e (1-based) as the body of a ```diff block: `sign` ('+' or '-') before the lines `changed(n)` says the diff
+ * really adds or removes, two spaces before the ones it only carries along (unchanged text that moved, or sits inside a change). */
+export function diffLines(lines, s, e, sign, changed) {
+  return lines.slice(s - 1, e).map((l, i) => `${changed(s + i) ? sign : ' '} ${l}`).join('\n');
+}
+
 /**
  * Format the relevant parts of a selection as markdown.
  *  segments: [{kind: 'text', text} | {kind: 'code', lang, text}] in document order.

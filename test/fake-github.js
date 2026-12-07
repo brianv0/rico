@@ -26,9 +26,12 @@ export const PLAN_OLD = fx('plan.old.md');
 // Changes that sit inside closed <details>: two folded blocks added under a heading that stays.
 const fold = (name) => ['<details>', `<summary>With ${name}</summary>`, '', '```', `${name} install ndarray`, '```', '', '</details>', ''];
 const FOLDED_ADDED = [...fold('conda'), ...fold('mamba')];
-export const FOLDED_OLD = ['# Install', '', 'Intro paragraph that stays.', '', '## How to use', '', '## About', '', 'Closing paragraph that stays.', ''].join('\n');
-export const FOLDED = ['# Install', '', 'Intro paragraph that stays.', '', '## How to use', '', ...FOLDED_ADDED, '## About', '', 'Closing paragraph that stays.', ''].join('\n');
-export const FOLDED_PATCH = [`@@ -4,6 +4,${6 + FOLDED_ADDED.length} @@`, ' ', ' ## How to use', ' ', ...FOLDED_ADDED.map((l) => '+' + l), ' ## About', ' ', ' Closing paragraph that stays.'].join('\n');
+// ...and after them one paragraph that lost two words in front of its colon.
+const FOLDED_WAS = 'List the versions on your platform with conda:';
+const FOLDED_NOW = 'List the versions on your platform:';
+export const FOLDED_OLD = ['# Install', '', 'Intro paragraph that stays.', '', '## How to use', '', '## About', '', 'Closing paragraph that stays.', '', FOLDED_WAS, ''].join('\n');
+export const FOLDED = ['# Install', '', 'Intro paragraph that stays.', '', '## How to use', '', ...FOLDED_ADDED, '## About', '', 'Closing paragraph that stays.', '', FOLDED_NOW, ''].join('\n');
+export const FOLDED_PATCH = [`@@ -4,8 +4,${8 + FOLDED_ADDED.length} @@`, ' ', ' ## How to use', ' ', ...FOLDED_ADDED.map((l) => '+' + l), ' ## About', ' ', ' Closing paragraph that stays.', ' ', '-' + FOLDED_WAS, '+' + FOLDED_NOW].join('\n');
 export const FILE = [
   '# Plan', '', 'First paragraph here.', '', 'Second paragraph is hard wrapped', 'across two lines for testing.', '',
   '- item one', '- item two', '', '```js', 'const a = 1;', 'const b = 2;', '```', '', 'Far away paragraph outside the diff.', '',
@@ -442,7 +445,8 @@ export async function startFake() {
           return json(withReactions(c), 201);
         }
         if (!body.commit_id || !body.path || !body.body || !(body.line >= 1)) return json({ message: 'Validation Failed', errors: [{ resource: 'PullRequestReviewComment', code: 'missing_field' }] }, 422);
-        if (body.line > 14 || (body.start_line && body.start_line < 1)) return json({ message: 'Unprocessable Entity', errors: [{ resource: 'PullRequestReviewComment', code: 'invalid', field: 'pull_request_review_thread.line', message: 'pull_request_review_thread.line must be part of the diff' }] }, 422);
+        // new-file lines up to 14 are in a diff here (29 in folded.md, whose one hunk is long); old-file lines up to 20 (removed.md's old version is the longest)
+        if (body.line > (body.side === 'LEFT' ? 20 : body.path === 'docs/folded.md' ? 29 : 14) || (body.start_line && body.start_line < 1)) return json({ message: 'Unprocessable Entity', errors: [{ resource: 'PullRequestReviewComment', code: 'invalid', field: 'pull_request_review_thread.line', message: 'pull_request_review_thread.line must be part of the diff' }] }, 422);
         const c = C({ id: ++nextId, path: body.path, line: body.line, side: body.side || 'RIGHT', body: body.body, user: { login: 'me', avatar_url: AVATAR }, original_line: body.line, created_at: new Date().toISOString() });
         if (body.start_line) { c.start_line = body.start_line; c.start_side = body.start_side; }
         state.comments.push(c);
@@ -512,7 +516,7 @@ export async function startFake() {
           { filename: 'docs/diagrams.md', status: 'added', additions: DIAGRAM_LINES.length, deletions: 0, patch: DIAGRAM_PATCH },
           { filename: 'docs/github.md', status: 'added', additions: GH_LINES.length, deletions: 0, patch: GH_PATCH },
           { filename: 'docs/removed.md', status: 'modified', additions: 4, deletions: 6, patch: REMOVED_PATCH },
-          ...(state.folded ? [{ filename: 'docs/folded.md', status: 'modified', additions: FOLDED_ADDED.length, deletions: 0, patch: FOLDED_PATCH }] : []), // only for the test that asks: the others count this list
+          ...(state.folded ? [{ filename: 'docs/folded.md', status: 'modified', additions: FOLDED_ADDED.length + 1, deletions: 1, patch: FOLDED_PATCH }] : []), // only for the test that asks: the others count this list
           { filename: 'src/x.js', status: 'modified', additions: 1, deletions: 0 },
           { filename: 'docs/old.md', status: 'removed', additions: 0, deletions: 9 },
         ]);

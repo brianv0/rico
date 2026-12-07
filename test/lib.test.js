@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { diffLines,
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
   parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
@@ -916,4 +916,10 @@ test('codeDiff: an edited code block as one line diff, with the words that chang
   assert.equal(g.length, 5001);
   assert.deepEqual(g.filter((o) => o.type !== 'ctx').map((o) => [o.type, o.old, o.new]), [['del', 2500, null], ['add', null, 2500]]);
   assert.equal(codeDiff(big.map((l) => 'a' + l), big.map((l) => 'b' + l)), null);
+});
+test('diffLines: only lines the diff really changes get the sign; text that moved or sits inside the change is context', () => {
+  const lines = ['or with `mamba`:', '', '```', 'mamba install ndarray', '```'];
+  assert.equal(diffLines(lines, 1, 5, '-', (n) => n === 1), '- or with `mamba`:\n  \n  ```\n  mamba install ndarray\n  ```');
+  assert.equal(diffLines(lines, 4, 4, '+', () => true), '+ mamba install ndarray');
+  assert.equal(diffLines(lines, 3, 5, '-', () => false), '  ```\n  mamba install ndarray\n  ```');
 });

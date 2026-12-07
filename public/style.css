@@ -198,7 +198,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 .markdown-body [data-l].chg { background: var(--diff-add-bg); }
 .markdown-body [data-l].has-c { background: var(--mark); box-shadow: 0 0 0 3px var(--mark); border-radius: 2px; }
 .markdown-body [data-l].has-t { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
-.markdown-body [data-l].hl { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.markdown-body [data-l].hl, .markdown-body details[data-l] > summary.hl { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 ::highlight(rico-sel) { background-color: var(--sel); }
 ::highlight(rico-thread) { background-color: color-mix(in srgb, var(--attention) 22%, transparent); }
 ::highlight(rico-hl) { background-color: color-mix(in srgb, var(--accent) 38%, transparent); }
@@ -284,6 +284,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 #composer .q-gap { margin: 2px 0; font-style: italic; text-align: center; color: var(--fg-muted); user-select: none; }
 #c-range { margin-bottom: 6px; font-size: 12px; color: var(--fg-muted); }
 #c-range.warn { color: var(--attention); }
+#c-flip { display: block; margin: -2px 0 6px; text-align: left; } #c-flip[hidden] { display: none; }
 .qrow { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 12px; }
 .qrow label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
 .qrow input { width: auto; margin: 0; }

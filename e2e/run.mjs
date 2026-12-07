@@ -785,13 +785,41 @@ await step('word marks: selecting across inserted words still anchors to the new
   assert.deepEqual(await pend(), { side: 'RIGHT', start: 14, end: 14, mixed: false });
   await page.keyboard.press('Escape');
 });
-await step('word marks: a selection from the struck words into the inserted ones follows the mixed rule', async () => {
+await step('mixed selection: starting in a removed block it is about the removal (old lines), and the new text is quoted as a diff', async () => {
   await drag('Old wording', 'New wording');
+  assert.deepEqual(await pend(), { side: 'LEFT', start: 16, end: 16, mixed: true });
+  assert.equal(await rangeNow(), 'Comments on removed line 16 — includes text from the new file (quoted)');
+  assert.equal(await page.locator('#c-qtext').inputValue(), '> Old wording of the closing paragraph.\n\n```diff\n+ New wording of the closing paragraph.\n```');
+  assert.equal(await page.locator('#c-flip').innerText(), 'Use line 14 instead');
+});
+await step('mixed selection: the switch puts the same selection on the new lines, keeps what was typed, and switches back', async () => {
+  await page.fill('#c-body', 'Why the rewording?');
+  await page.click('#c-flip');
   assert.deepEqual(await pend(), { side: 'RIGHT', start: 14, end: 14, mixed: true });
-  const q = await page.locator('#c-qtext').inputValue();
-  assert.match(q, /```diff\n- Old wording of the closing paragraph\.\n```/);
-  assert.match(q, /> New wording/);
+  assert.equal(await rangeNow(), 'Comments on line 14 — includes removed text (quoted)');
+  assert.equal(await page.locator('#c-qtext').inputValue(), '```diff\n- Old wording of the closing paragraph.\n```\n\n> New wording');
+  assert.equal(await page.locator('#c-body').inputValue(), 'Why the rewording?');
+  assert.equal(await page.locator('#c-flip').innerText(), 'Use removed line 16 instead');
+  await page.click('#c-flip');
+  assert.deepEqual(await pend(), { side: 'LEFT', start: 16, end: 16, mixed: true });
+  assert.equal(await page.locator('#c-body').inputValue(), 'Why the rewording?');
+  const op = await sendAndWait();
+  assert.deepEqual({ side: op.side, line: op.line, start_line: op.start_line }, { side: 'LEFT', line: 16, start_line: undefined });
+  assert.match(op.body, /^> Old wording of the closing paragraph\.\n\n```diff\n\+ New wording of the closing paragraph\.\n```\n\nWhy the rewording\?$/);
+  await page.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((t) => /Why the rewording/.test(t.innerText) && !t.classList.contains('local')));
+  const near = await page.evaluate(() => { const c = [...document.querySelectorAll('#margin .thread')].find((t) => /Why the rewording/.test(t.innerText)); const b = [...document.querySelectorAll('#doc .rm [data-l]')].find((e) => /Old wording/.test(e.textContent)); return Math.abs(c.getBoundingClientRect().top - b.getBoundingClientRect().top); });
+  assert.ok(near < 260, `the thread sits beside the removed paragraph it is on: ${near}px`);
+  await deleteMine(page.locator('#margin .thread', { hasText: 'Why the rewording' }));
+});
+await step('mixed selection: no switch when the selection is on one side only, and it is gone with the comment box', async () => {
+  await drag('New wording', 'New wording');
+  assert.deepEqual(await pend(), { side: 'RIGHT', start: 14, end: 14, mixed: false });
+  assert.equal(await page.locator('#c-flip').isHidden(), true);
   await page.keyboard.press('Escape');
+  await drag('Old wording', 'New wording');
+  assert.equal(await page.locator('#c-flip').isVisible(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#composer').isHidden(), true);
 });
 // ---- merged view: one paragraph, removed words struck through inline, inserted words underlined (like GitHub's rich diff) ----
 await step('merged view: a changed paragraph is one block with the removed and inserted words inline; the old block collapses', async () => {
@@ -971,7 +999,7 @@ await step('change bars: a closed <details> has one bar beside its summary for t
       const doc = document.getElementById('doc').getBoundingClientRect();
       const box = (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left - doc.left), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
       const ds = [...document.querySelectorAll('#doc details')];
-      const chg = [...document.querySelectorAll('#doc .rico-bars i.chg')];
+      const chg = [...document.querySelectorAll('#doc .rico-bars i.chg')].slice(0, -1); // the last one is beside the paragraph at the end of the file
       return {
         chg: chg.map(box), tips: chg.map((b) => b.dataset.tip),
         marks: ds.map((d) => getComputedStyle(d.querySelector('summary')).boxShadow !== 'none'),
@@ -1002,6 +1030,69 @@ await step('change bars: a closed <details> has one bar beside its summary for t
     const again = await look();
     assert.ok(again.chg.length === 1 && Math.abs(again.chg[0].top - (again.folds[0].top + 2)) <= 1 && Math.abs(again.chg[0].bottom - (again.folds[1].bottom - 2)) <= 1, 'closed again: as before: ' + JSON.stringify(again));
   } finally { fake.state.folded = false; await p7.close(); }
+});
+await step('a comment on the summary of a folded section sits beside that summary, with its words marked and quoted', async () => {
+  fake.state.folded = true;
+  fake.addComment({ user: { login: 'olga' }, path: 'docs/folded.md', line: 8, original_line: 8, body: 'Is conda still the default?' }); // line 8: <summary>With conda</summary>
+  fake.addComment({ user: { login: 'olga' }, path: 'docs/folded.md', line: 17, original_line: 17, body: '> mamba\n\nLower-case on purpose?' });
+  const p8 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  try {
+    await p8.goto(`http://localhost:${PORT}/#pr=acme%2Fdocs%237&f=docs%2Ffolded.md`);
+    await p8.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/folded.md' && document.querySelector('#margin .thread'), null, { timeout: 15000 });
+    const beside = (text) => p8.evaluate((text) => {
+      const it = window.__rico.views.get('docs/folded.md').marginItems.find((m) => m.card.innerText.includes(text));
+      return it && { blocks: it.blocks.map((b) => `${b.tagName}:${b.textContent.trim()}`), exact: it.exact !== false, marked: it.ranges.map((r) => r.toString()) };
+    }, text);
+    assert.deepEqual((await beside('still the default')).blocks, ['SUMMARY:With conda'], 'someone else\'s comment on the summary line: ' + JSON.stringify(await beside('still the default')));
+    assert.equal((await beside('still the default')).exact, true);
+    await p8.locator('#margin .thread', { hasText: 'still the default' }).hover();
+    assert.deepEqual(await p8.evaluate(() => [...document.querySelectorAll('#doc .hl')].map((e) => e.tagName)), ['SUMMARY'], 'hovering it lights the summary');
+    await p8.mouse.move(5, 5);
+    // select the words of the second summary
+    const box = await p8.evaluate(() => { const s = document.querySelectorAll('#doc details > summary')[1]; const r = document.createRange(); r.selectNodeContents(s); const b = r.getBoundingClientRect(); return { l: b.left, r: b.right, y: b.top + b.height / 2 }; });
+    await p8.mouse.move(box.l + 1, box.y); await p8.mouse.down(); await p8.mouse.move((box.l + box.r) / 2, box.y, { steps: 4 }); await p8.mouse.move(box.r - 0.5, box.y, { steps: 4 }); await p8.mouse.up();
+    await p8.waitForSelector('#selbar:not([hidden])');
+    const sel = await p8.evaluate(() => { const s = window.__rico.state.sel; return { side: s.side, start: s.start, end: s.end, quote: s.quote }; });
+    assert.deepEqual(sel, { side: 'RIGHT', start: 17, end: 17, quote: 'With mamba' }, JSON.stringify(sel)); // line 17: <summary>With mamba</summary>
+    await p8.click('#sb-comment');
+    await p8.waitForSelector('#composer:not([hidden])');
+    await p8.fill('#c-body', 'Why mamba second?');
+    const n = fake.ops.length;
+    await p8.keyboard.press('Control+Enter');
+    const op = await waitOp(n);
+    assert.equal(op.line, 17);
+    assert.equal(op.body, 'Why mamba second?'); // the whole line was selected: a quote would add nothing
+    await p8.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((x) => /Why mamba second/.test(x.innerText) && !x.classList.contains('local')));
+    const mine = await beside('Why mamba second');
+    assert.deepEqual(mine, { blocks: ['SUMMARY:With mamba'], exact: true, marked: [] }, JSON.stringify(mine));
+    assert.deepEqual((await beside('Lower-case on purpose')).marked, ['mamba'], 'a quote of some of its words is marked in the summary');
+    // a selection that runs from a summary into the code under it quotes both
+    await p8.evaluate(() => { for (const d of document.querySelectorAll('#doc details')) d.open = true; getSelection().removeAllRanges(); });
+    const span = await p8.evaluate(() => { const d = document.querySelectorAll('#doc details')[0]; const a = document.createRange(); a.selectNodeContents(d.querySelector('summary')); const z = document.createRange(); z.selectNodeContents(d.querySelector('code')); const A = a.getBoundingClientRect(), Z = z.getBoundingClientRect(); return { x1: A.left + 1, y1: A.top + A.height / 2, x2: Z.right - 0.5, y2: Z.bottom - 4 }; });
+    await p8.mouse.move(span.x1, span.y1); await p8.mouse.down(); await p8.mouse.move(span.x2, span.y2, { steps: 6 }); await p8.mouse.up();
+    await p8.waitForFunction(() => window.__rico.state.sel?.end === 11);
+    const both = await p8.evaluate(() => { const s = window.__rico.state.sel; return { start: s.start, end: s.end, quoteMd: s.quoteMd }; });
+    assert.deepEqual(both, { start: 8, end: 11, quoteMd: '> With conda\n\n```\nconda install ndarray\n```' }, JSON.stringify(both));
+    await p8.screenshot({ path: path.join(root, 'e2e', 'summary-comment.png') });
+  } finally { fake.state.folded = false; fake.state.comments = fake.state.comments.filter((c) => c.path !== 'docs/folded.md'); await p8.close(); }
+});
+await step('merged view: the quote reads as the file does where words were struck in front of punctuation', async () => {
+  fake.state.folded = true;
+  const p9 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  try {
+    await p9.goto(`http://localhost:${PORT}/#pr=acme%2Fdocs%237&f=docs%2Ffolded.md`);
+    await p9.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/folded.md' && document.querySelector('#doc p.wmerge'), null, { timeout: 15000 });
+    const r = await p9.evaluate(() => {
+      const p = document.querySelector('#doc p.wmerge');
+      const range = document.createRange(); range.selectNodeContents(p);
+      const s = window.__rico.describeSelection(range);
+      return { shown: p.textContent, side: s.side, line: s.end, quoteMd: s.quoteMd, other: { side: s.other.side, line: s.other.end, quoteMd: s.other.quoteMd } };
+    });
+    assert.equal(r.shown, 'List the versions on your platform with conda:', 'drawn with a space before the struck words');
+    // that space is the old file's: the new file says "platform:", and a quote of the new file must too
+    assert.deepEqual({ side: r.side, line: r.line, quoteMd: r.quoteMd }, { side: 'RIGHT', line: 29, quoteMd: '> List the versions on your platform:\n\n```diff\n- with conda\n```' });
+    assert.deepEqual(r.other, { side: 'LEFT', line: 11, quoteMd: '> List the versions on your platform with conda:' });
+  } finally { fake.state.folded = false; await p9.close(); }
 });
 await step('removed text: red tint, text in the same column as kept text, and its red bar in the same gutter', async () => {
   const p6 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
@@ -1330,6 +1421,26 @@ await step('exact words: a partial-line comment highlights just those words (Goo
   assert.equal((await ranges()).hover.length, 0);
   assert.equal((await ranges()).blocks > 0, true);
   await page.mouse.move(5, 5);
+  // and on a fresh load, once the page has settled: working out the review flow puts the file cards in order again,
+  // and taking a card out of the page, even to put it straight back, empties every Range inside it
+  const p2 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await p2.goto(page.url());
+  await p2.waitForFunction(() => [...document.querySelectorAll('#margin .thread')].some((x) => /exact words matter/.test(x.innerText)));
+  await p2.waitForTimeout(600);
+  const fresh = await p2.evaluate(() => [...CSS.highlights.get('rico-thread') || []].map((r) => r.toString()));
+  // when the order really changes the cards do move: the marks are then found again from the quotes
+  const moved = await p2.evaluate(() => {
+    const host = document.getElementById('cards');
+    host.append(host.querySelector('.file-card[data-path="docs/plan.md"]')); // out of place, as a change of steps leaves it
+    const lost = [...CSS.highlights.get('rico-thread') || []].map((r) => r.toString());
+    document.querySelector('#spec-menu .overlay-opt[data-overlay="hidden"]').click(); // any change to the flow puts the cards in order
+    return { lost, first: host.querySelector('.file-card').dataset.path, marked: [...CSS.highlights.get('rico-thread') || []].map((r) => r.toString()) };
+  });
+  assert.ok(!moved.lost.includes('paragraph is hard'), 'moving a card does empty its ranges (what this guards against)');
+  assert.equal(moved.first, 'docs/plan.md');
+  assert.ok(moved.marked.includes('paragraph is hard'), 'marked again after the cards moved: ' + JSON.stringify(moved));
+  await p2.close();
+  assert.ok(fresh.includes('paragraph is hard'), 'still marked after the flow was worked out: ' + JSON.stringify(fresh));
   await deleteMine(card);
 });
 await step('outdated threads render faded with their quote struck through', async () => {

@@ -1,6 +1,6 @@
 import {
   parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, positionSlope,
-  formatQuote, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
+  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
 } from './lib.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
@@ -1053,6 +1053,10 @@ const blockLines = (el) => {
 };
 const overlaps = (b, s, e) => b.s <= e && b.e >= s;
 const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) => !e.querySelector('[data-l]'));
+// What a comment can be about, in page order: the leaves, and for a folded section its summary. The section's own lines
+// (<details>, <summary>) are no leaf, since what is folded away has blocks of its own, but they are drawn: as the summary.
+const textBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : null)).filter(Boolean);
+const linesEl = (e) => (e.dataset.l ? e : e.parentElement); // a summary's lines are written on its <details>
 
 // Put the blocks that were removed back where they were, in red, like GitHub's rich diff.
 function renderRemoved(v) {
@@ -1140,9 +1144,10 @@ function insertDeleted(root, at, text, newText, gap = { before: true, after: tru
   const insHere = !!(anchor && anchor.classList && anchor.classList.contains('wa'));
   const d = el('del', 'wdel', text);
   const frag = document.createDocumentFragment();
-  if (at > 0 && !/\s/.test(newText[at - 1]) && gap.before) frag.append(' ');
+  // the space that parted the struck words from their neighbour is the old file's too (.wpad): the new file reads without it
+  if (at > 0 && !/\s/.test(newText[at - 1]) && gap.before) frag.append(el('span', 'wpad', ' '));
   frag.append(d);
-  if (at < newText.length && !/\s/.test(newText[at]) && !insHere && gap.after) frag.append(' ');
+  if (at < newText.length && !/\s/.test(newText[at]) && !insHere && gap.after) frag.append(el('span', 'wpad', ' '));
   (anchor ? anchor.parentNode : root).insertBefore(frag, anchor || null);
 }
 
@@ -1915,7 +1920,7 @@ function renderMargin() {
   marginItems = cur.marginItems = [];
   if (!state.file) return;
   const path = state.file.filename;
-  const all = leafBlocks(doc).map((e) => ({ e, b: blockLines(e), rm: isRemoved(e) }));
+  const all = textBlocks(doc).map((e) => ({ e, b: blockLines(linesEl(e)), rm: isRemoved(e) }));
   const newLeaves = all.filter((l) => !l.rm);
   const oldLeaves = all.filter((l) => l.rm);
   const oldToNew = oldToNewMap(cur.rows);
@@ -2513,6 +2518,8 @@ function textSpan(range) {
 }
 
 const inDel = (n) => !!(n.parentElement && n.parentElement.closest('.wdel, .cdel'));
+const NOT_NEW = '.wdel, .wpad'; // in a merged paragraph: what the new file does not have (struck words and the space drawn beside them)
+const NOT_OLD = '.wa'; // and what the old file does not have
 // The words of a merged paragraph as one file reads them (skip = what the other file adds), up to a text position.
 function kindText(block, stop, stopOffset, skip) {
   const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
@@ -2532,7 +2539,7 @@ function lineAt(node, offset, which) {
     const old = inDel(node);
     const [a, z] = (old ? block.dataset.lo : block.dataset.l).split('-').map(Number);
     const lines = old ? (cur.oldLines || []) : state.lines;
-    const skip = old ? '.wa' : '.wdel';
+    const skip = old ? NOT_OLD : NOT_NEW;
     const before = kindText(block, node, offset, skip);
     return locateLine(lines, trimBlock(lines, a, z), {
       which, fence: false, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
@@ -2551,8 +2558,11 @@ function lineAt(node, offset, which) {
       newlinesBefore: (which === 'end' ? before.replace(/\n$/, '') : before).split('\n').length - 1,
     });
   }
-  const bounds = blockLines(block);
+  let bounds = blockLines(block);
   const lines = linesOf(block); // removed blocks are numbered in the old file
+  if (block.tagName === 'DETAILS' && node.parentElement.closest('summary')) { // a summary's words are on the <summary> line, not the <details> line above it
+    for (let n = bounds.s; n <= bounds.e; n++) if (/<summary[\s>]/i.test(lines[n - 1] || '')) { bounds = { ...bounds, s: n }; break; }
+  }
   if (block.dataset.k === 'diagram' && !node.parentElement.closest('.dia-src pre code')) return which === 'start' ? bounds.s : bounds.e;
   const codeEl = block.dataset.k === 'diagram' ? block.querySelector('.dia-src pre code') : block;
   const r = document.createRange();
@@ -2580,8 +2590,10 @@ function fenceInfo(b, lines = state.lines) {
 // The relevant parts of a selection, one segment per block it touches, in order.
 // Prose is the selected text; code (fences, indented code, D2) is the source lines themselves.
 function segmentsFor(range, opts = {}) {
-  const leaves = [...doc.querySelectorAll('[data-l]')].filter((e) => !e.querySelector('[data-l]') && !e.closest('.away') && range.intersectsNode(e));
+  const leaves = textBlocks(doc).filter((e) => !e.closest('.away') && range.intersectsNode(e));
   const segs = [];
+  const old = opts.side === 'LEFT'; // the comment is on the old file's lines
+  const removedOld = new Set(opts.mixed ? (cur.rows || []).filter((x) => x.type === 'del').map((x) => x.old) : []); // a red block can also hold lines that only moved
   for (const el of leaves) {
     const r = document.createRange();
     r.selectNodeContents(el);
@@ -2589,22 +2601,27 @@ function segmentsFor(range, opts = {}) {
     if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
     const k = el.dataset.k;
     const lines = linesOf(el);
-    if (el.classList.contains('wmerge')) { // merged paragraph: the words kept or inserted are the quote; removed words are quoted as a diff when mixed
+    if (el.classList.contains('wmerge')) { // merged paragraph: the words as the comment's file reads them are the quote; the other file's words are quoted as a diff when mixed
       const sp = spanNodes(r);
       const join = (xs) => xs.map((x) => x.node.data.slice(x.s, x.e)).join(' ').replace(/\s+/g, ' ').trim();
-      const delText = join(sp.filter((x) => inDel(x.node)));
-      const newText = join(sp.filter((x) => !inDel(x.node)));
-      if (newText) segs.push({ kind: 'text', text: newText });
-      if (delText) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: `- ${delText}` } : { kind: 'text', text: delText });
+      const theirs = (x) => !!x.node.parentElement.closest(old ? '.wa' : '.wdel'); // inserted words are not in the old file, struck ones not in the new
+      const own = sp.filter((x) => !theirs(x));
+      const skip = old ? NOT_OLD : NOT_NEW;
+      const upTo = (x, at) => kindText(el, x.node, at, skip);
+      // its own words as that file reads them from the first to the last one selected: pieces joined by spaces would say "platform :"
+      const ownText = own.length ? upTo(own[own.length - 1], own[own.length - 1].e).slice(upTo(own[0], own[0].s).length).replace(/\s+/g, ' ').trim() : '';
+      const otherText = join(sp.filter(theirs));
+      if (ownText) segs.push({ kind: 'text', text: ownText });
+      if (otherText) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: `${old ? '+' : '-'} ${otherText}` } : { kind: 'text', text: otherText });
       continue;
     }
-    if (el.classList.contains('cmerge')) { // merged code: the lines kept or added, then the removed ones (as a diff when mixed)
+    if (el.classList.contains('cmerge')) { // merged code: the lines as the comment's file has them, then the other file's (as a diff when mixed)
       const sp = spanNodes(r);
-      const part = (old) => {
-        const xs = sp.filter((x) => inDel(x.node) === old);
+      const part = (gone) => {
+        const xs = sp.filter((x) => inDel(x.node) === gone);
         if (!xs.length) return null;
-        const src = old ? (cur.oldLines || []) : lines;
-        const [s0, e0] = (old ? el.dataset.lo : el.dataset.l).split('-').map(Number);
+        const src = gone ? (cur.oldLines || []) : lines;
+        const [s0, e0] = (gone ? el.dataset.lo : el.dataset.l).split('-').map(Number);
         const fi = fenceInfo(trimBlock(src, s0, e0), src);
         const la = lineAt(xs[0].node, xs[0].s, 'start');
         const lz = lineAt(xs[xs.length - 1].node, xs[xs.length - 1].e, 'end');
@@ -2613,15 +2630,14 @@ function segmentsFor(range, opts = {}) {
         const z = Math.min(fi.b, Math.max(la, lz));
         return z < a ? null : { lang: fi.lang, rows: src.slice(a - 1, z) };
       };
-      const kept = part(false);
-      const gone = part(true);
-      if (kept) segs.push({ kind: 'code', lang: kept.lang, text: kept.rows.join('\n') });
-      if (gone) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: gone.rows.map((l) => `- ${l}`).join('\n') } : { kind: 'code', lang: gone.lang, text: gone.rows.join('\n') });
+      const [own, other] = old ? [part(true), part(false)] : [part(false), part(true)]; // the lines of the comment's file, then the other file's
+      if (own) segs.push({ kind: 'code', lang: own.lang, text: own.rows.join('\n') });
+      if (other) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: other.rows.map((l) => `${old ? '+' : '-'} ${l}`).join('\n') } : { kind: 'code', lang: other.lang, text: other.rows.join('\n') });
       continue;
     }
-    if (opts.mixed && isRemoved(el)) { // the selection spans removed and kept text: show what was removed as a diff
-      const b = blockLines(el);
-      segs.push({ kind: 'code', lang: 'diff', text: lines.slice(b.s - 1, b.e).map((l) => `- ${l}`).join('\n') });
+    if (opts.mixed && isRemoved(el) !== old) { // text of the other file: shown as a diff, marking only the lines the diff really removes or adds
+      const b = blockLines(linesEl(el));
+      segs.push({ kind: 'code', lang: 'diff', text: isRemoved(el) ? diffLines(lines, b.s, b.e, '-', (n) => removedOld.has(n)) : diffLines(lines, b.s, b.e, '+', (n) => state.diff.added.has(n)) });
       continue;
     }
     if (k === 'fence' || k === 'diagram' || el.tagName === 'PRE') {
@@ -2665,20 +2681,34 @@ function finishSelection(start, end, segments, range, opts = {}) {
   };
 }
 
-// A selection is anchored to ONE side of the diff. Inside removed text it is a LEFT (old-file) comment; anything that
-// includes kept or added text anchors to the new-file lines it covers, and removed text in between is quoted as a diff.
+// A selection is anchored to ONE side of the diff: old-file lines (LEFT) or new-file lines (RIGHT). GitHub can take a range that
+// runs from one side to the other, but only as two ends and everything between them in the diff, and the page is not in diff order
+// (removed text sits together above what replaced it), so such a range rarely covers what was selected.
+// - Only removed text (red blocks, struck words): LEFT. Only kept or added text: RIGHT.
+// - Both: where the selection starts decides. Starting in a removed block it is about what was removed (LEFT); otherwise it is about
+//   the text as it is now (RIGHT). The other file's part is quoted as a diff, and `other` is the same selection anchored the other
+//   way, for the switch in the comment box. Struck words inside a merged paragraph do not decide: they sit before their replacement.
 function describeSelection(range) {
-  const sideOf = (n) => { const b = n.parentElement && n.parentElement.closest('[data-l]'); return b && doc.contains(b) ? (isRemoved(b) || inDel(n) ? 'LEFT' : 'RIGHT') : null; };
+  const blockOf = (n) => { const b = n.parentElement && n.parentElement.closest('[data-l]'); return b && doc.contains(b) ? b : null; };
+  const sideOf = (n) => { const b = blockOf(n); return b ? (isRemoved(b) || inDel(n) ? 'LEFT' : 'RIGHT') : null; };
   const mapped = spanNodes(range).filter((x) => sideOf(x.node));
   if (!mapped.length) return null;
-  const right = mapped.filter((x) => sideOf(x.node) === 'RIGHT');
-  const use = right.length ? right : mapped;
-  const a = lineAt(use[0].node, use[0].s, 'start');
-  const z = lineAt(use[use.length - 1].node, use[use.length - 1].e, 'end');
-  if (a == null || z == null) return null;
-  const mixed = right.length > 0 && mapped.length > right.length;
-  const side = right.length ? 'RIGHT' : 'LEFT';
-  return finishSelection(Math.min(a, z), Math.max(a, z), segmentsFor(range, { mixed }), range, { side, touchesRemoved: mixed });
+  const by = { LEFT: mapped.filter((x) => sideOf(x.node) === 'LEFT'), RIGHT: mapped.filter((x) => sideOf(x.node) === 'RIGHT') };
+  const mixed = by.LEFT.length > 0 && by.RIGHT.length > 0;
+  const describe = (side) => {
+    const use = by[side];
+    const a = lineAt(use[0].node, use[0].s, 'start');
+    const z = lineAt(use[use.length - 1].node, use[use.length - 1].e, 'end');
+    if (a == null || z == null) return null;
+    return finishSelection(Math.min(a, z), Math.max(a, z), segmentsFor(range, { mixed, side }), range, { side, touchesRemoved: mixed });
+  };
+  if (!mixed) return describe(by.RIGHT.length ? 'RIGHT' : 'LEFT');
+  const first = isRemoved(blockOf(mapped[0].node)) ? 'LEFT' : 'RIGHT';
+  let sel = describe(first);
+  let other = describe(first === 'LEFT' ? 'RIGHT' : 'LEFT');
+  if (other && (!sel || (!sel.anchor && other.anchor))) [sel, other] = [other, sel]; // GitHub can pin only the other side's lines
+  if (sel && other && other.anchor) { sel.other = other; other.other = sel; }
+  return sel;
 }
 
 function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false) {
@@ -2916,8 +2946,17 @@ function showComposer(sel, suggest = sel.suggest) {
   rv.hidden = isCommit(); // commits have no reviews
   rv.title = sel.anchor || fileLevel ? 'Keep this comment pending on GitHub until you finish the review' : `Text outside the diff can only be posted as a single comment on the ${where()}`;
   const rEl = $('#c-range');
-  rEl.textContent = rt.text + (sel.touchesRemoved ? ' — includes removed text (quoted)' : '') + (state.stale ? ' — this PR has new commits since you loaded it; line numbers may have moved.' : '');
+  rEl.textContent = rt.text + (sel.touchesRemoved ? (sel.side === 'LEFT' ? ' — includes text from the new file (quoted)' : ' — includes removed text (quoted)') : '') + (state.stale ? ' — this PR has new commits since you loaded it; line numbers may have moved.' : '');
   rEl.classList.toggle('warn', rt.warn);
+  const flip = $('#c-flip'); // a selection of removed and current text is on one file's lines: offer the other file's
+  flip.hidden = !sel.other || sel.suggest;
+  if (sel.other) {
+    const o = sel.other.anchor;
+    flip.textContent = `Use ${sel.other.side === 'LEFT' ? 'removed ' : ''}${o.start === o.end ? 'line ' + o.start : `lines ${o.start}–${o.end}`} instead`;
+    flip.title = sel.side === 'LEFT'
+      ? 'The selection starts in removed text, so the comment goes on the old file’s lines. Switch to put it on the new file’s lines, with the removed text quoted.'
+      : 'The selection starts in text that is still there, so the comment goes on the new file’s lines. Switch to put it on the removed lines, with the new text quoted.';
+  }
   const inc = $('#c-qinc');
   inc.checked = sel.includeDefault;
   inc.disabled = !sel.anchor; // unanchored comments live in the summary, where the quote is the only context
@@ -3102,6 +3141,14 @@ $('#c-qedit').addEventListener('click', () => {
   $('#c-qedit').setAttribute('aria-expanded', String(!t.hidden));
   if (!t.hidden) t.focus(); else $('#c-body').focus();
   if (state.pending) placeComposer(state.pending.range);
+});
+$('#c-flip').addEventListener('click', () => { // the same selection, on the other file's lines; what was typed stays
+  const p = state.pending;
+  if (!p?.other) return;
+  const o = p.other;
+  Object.assign(o, { view: p.view, pt: p.pt, rect: p.rect, body: $('#c-body').value });
+  showComposer(o, false);
+  persistComposer();
 });
 $('#c-add').addEventListener('click', () => submitComposer('single'));
 $('#c-review').addEventListener('click', () => submitComposer('review'));
@@ -3459,7 +3506,18 @@ function addRefs(found) {
 /** Put the cards in the order of the steps (or the PR's own order when no flow is on). */
 function reorderCards() {
   const host = $('#cards');
-  for (const f of orderedFiles()) { const v = views.get(f.filename); if (v) host.append(v.card); } // re-append in order: moves the cards
+  const want = orderedFiles().map((f) => views.get(f.filename)?.card).filter(Boolean);
+  const have = [...host.children].filter((c) => want.includes(c));
+  // Taking a card out of the page, even to put it straight back, empties every Range inside it: the marked words of its
+  // comments, a selection being commented on. So nothing moves when the order already holds (nearly always).
+  if (want.length === have.length && want.every((c, i) => c === have[i])) return;
+  for (const c of want) host.append(c); // re-append in order: moves the cards
+  for (const v of views.values()) for (const it of v.marginItems || []) { // the marks are found again from the quotes
+    if (!it.ranges?.length) continue;
+    const q = parseQuote(it.th.msgs[0].body).quote;
+    it.ranges = q ? quoteRanges(it.blocks, q) : [];
+  }
+  paintQuoteHighlights();
 }
 
 // ----- composing the flow -----
