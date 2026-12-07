@@ -23,12 +23,23 @@ let margin = null;
 const docwrap = $('#main');
 const composer = $('#composer');
 
+// One line of a comment for a folded thread: a suggestion reads as its text, not as the ```suggestion fence around it.
+const foldedText = (body) => String(body || '').replace(/```suggestion[^\n]*\n([\s\S]*?)(?:```|$)/g, (_m, code) => `Suggests: ${code.trim() || '(delete these lines)'} `).replace(/\s+/g, ' ').trim().slice(0, 70);
+
 // GitHub-style code colours (highlight.js, loaded before this module); falls back to plain text.
 const highlight = (str, lang) => {
   try { if (window.hljs && lang && window.hljs.getLanguage(lang)) return window.hljs.highlight(str, { language: lang, ignoreIllegals: true }).value; } catch { /* plain */ }
   return '';
 };
 const md = window.markdownit({ html: !!window.DOMPurify, linkify: true, highlight });
+// GitHub auto-links only what starts with a scheme or "www." (and e-mail addresses). markdown-it would also link any
+// bare word that ends in a top-level domain, so `admin.py`, `settings.py` or `Railway.com` in prose became links to nowhere.
+const gfmAutolinks = (m) => {
+  const match = m.linkify.match.bind(m.linkify);
+  m.linkify.match = (text) => { const all = match(text); return all && all.filter((l) => l.schema || /^www\./i.test(l.raw)); };
+  return m;
+};
+gfmAutolinks(md);
 // Stamp every block with its source line range (markdown-it's token.map): data-l="start0-end0".
 md.core.ruler.push('rico_lines', (state) => {
   for (const t of state.tokens) {
@@ -152,6 +163,10 @@ function repoUrl(kind, path, frag = '') {
   return `${origin}/${p.owner}/${p.repo}/${kind}/${p.headSha}/${path.split('/').map(encodeURIComponent).join('/')}${frag}`;
 }
 const fileDir = () => (state.file ? state.file.filename.split('/').slice(0, -1).join('/') : '');
+// Removed blocks are rendered from the old file: an image they show may be gone at the head commit (deleted in this very PR),
+// so while old text is being rendered, images are read from the commit that text came from.
+let rawRef = null;
+const withRawRef = (ref, fn) => { const prev = rawRef; rawRef = ref || null; try { return fn(); } finally { rawRef = prev; } };
 if (window.DOMPurify) {
   window.DOMPurify.addHook('uponSanitizeElement', (node, data) => {
     if (data.tagName === 'input') data.allowedTags.input = node.getAttribute('type') === 'checkbox' && node.hasAttribute('disabled'); // only task-list boxes
@@ -168,7 +183,7 @@ if (window.DOMPurify) {
     }
     if (node.tagName === 'IMG' && node.hasAttribute('src')) {
       const path = state.pr ? resolveRepoPath(fileDir(), node.getAttribute('src')) : null;
-      if (path && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)) node.setAttribute('src', '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: state.pr.headSha, path }));
+      if (path && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)) node.setAttribute('src', '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: rawRef || state.pr.headSha, path }));
       else if (path) node.removeAttribute('src'); // not an image we can serve: do not request it
       node.setAttribute('loading', 'lazy');
       node.setAttribute('referrerpolicy', 'no-referrer');
@@ -193,7 +208,7 @@ md.renderer.rules.fence = (tokens, i, o, e, self) => {
 };
 
 // Separate renderer for comment bodies (no line stamping; raw HTML stays off).
-const mdc = window.markdownit({ html: !!window.DOMPurify, linkify: true, breaks: true });
+const mdc = gfmAutolinks(window.markdownit({ html: !!window.DOMPurify, linkify: true, breaks: true }));
 mdc.renderer.rules.link_open = md.renderer.rules.link_open;
 
 const state = {
@@ -419,6 +434,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     use(views.get(first.filename)); // active before anything renders
     const eager = [first, ...order.filter((f) => f !== first)].slice(0, flowOn() ? 16 : EAGER);
     await Promise.all(eager.map((f) => loadView(views.get(f.filename)).catch((e) => status(e.message, true))));
+    loadNear(); // short files can leave an unloaded card on screen already
     // Do NOT force the first file active again here: the user may have opened another file while these loads ran.
     if (wantFile && cur === views.get(first.filename)) scrollToCard(first.filename);
     if (wantSlug && !(await goToSlug(wantSlug, wantFile))) { state.slug = ''; syncUrl(cur?.file.filename || '', false); } // not in any file: the link names nothing
@@ -737,8 +753,28 @@ function makeView(f) {
   vcb.addEventListener('change', () => setViewed(f.filename, vcb.checked));
   fc.addEventListener('click', () => startFileComment(v));
   seg.addEventListener('click', (e) => { const b = e.target.closest('button[data-mode]'); if (b) setMode(v, b.dataset.mode); });
+  nearCards?.observe(card);
   return v;
 }
+
+// Only the first few files are fetched up front. The rest used to wait for a "Load file" click each; now a file loads when
+// the reader scrolls near it. One at a time: a loaded card grows and pushes the ones below it away again.
+const NEAR = 600;
+const isNear = (card) => { const r = card.getBoundingClientRect(); return r.height > 0 && r.bottom > -NEAR && r.top < innerHeight + NEAR; };
+let nearBusy = false;
+async function loadNear() {
+  if (nearBusy) return;
+  nearBusy = true;
+  try {
+    for (;;) {
+      if ([...views.values()].some((x) => x.loading)) break; // the first files are still coming in, and every card is still short: wait for the page to take shape
+      const v = [...views.values()].find((x) => !x.loaded && !x.loading && !x.nearFailed && !x.card.classList.contains('collapsed') && isNear(x.card));
+      if (!v) break;
+      try { await loadView(v); } catch (e) { v.nearFailed = true; status(e.message, true); } // the "Load file" button stays, to try again
+    }
+  } finally { nearBusy = false; }
+}
+const nearCards = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) loadNear(); }, { rootMargin: `${NEAR}px 0px` }) : null;
 
 // Point the shared selection / anchoring code at one file. `#doc` / `#margin` mark the active ones.
 function use(v) {
@@ -819,13 +855,69 @@ async function openFile(filename) {
   renderFlowPanel();
 }
 
+// ----- keeping the reader's place when a card is drawn another way -----
+// The rendered document is the whole file and the source diff only its hunks, so the same line sits thousands of pixels apart
+// in the two. The first line showing under the card's sticky header is found before the switch and scrolled back to where
+// it was afterwards. -> {y, side, line} | null (the card is not on screen)
+function readingAnchor(v) {
+  if (!v.loaded) return null;
+  const card = v.card.getBoundingClientRect();
+  const top = Math.max(0, v.card.querySelector('.file-header').getBoundingClientRect().bottom);
+  if (!card.height || card.bottom <= top || card.top >= innerHeight) return null;
+  // The first one that starts under the header: it is whole on screen in both views, so it comes back to the pixel. One cut
+  // by the header (or a blank source line, which belongs to no block) is used only when nothing else is showing.
+  const pick = (els, of, weak = () => false) => {
+    let part = null;
+    for (const e of els) {
+      const r = e.getBoundingClientRect();
+      if (!r.height || r.bottom <= top + 1) continue;
+      if (r.top >= innerHeight) break;
+      if (r.top >= top - 1 && !weak(e)) return of(e, r);
+      part = part || of(e, r);
+    }
+    return part;
+  };
+  if (v.mode === 'source') {
+    const side = (tr) => (tr.dataset.new ? 'RIGHT' : 'LEFT');
+    const line = (tr) => Number(tr.dataset.new || tr.dataset.old);
+    const blank = (tr) => !String((side(tr) === 'RIGHT' ? v.lines : v.oldLines)?.[line(tr) - 1] ?? 'x').trim();
+    return pick(v.srcRows || [], (tr, r) => ({ y: r.top, side: side(tr), line: line(tr) }), blank);
+  }
+  return withView(v, () => pick(leafBlocks(v.doc), (e, r) => ({ y: r.top, side: isRemoved(e) ? 'LEFT' : 'RIGHT', line: blockLines(e).s })));
+}
+function restoreAnchor(v, a) {
+  if (!a) return;
+  let target;
+  if (v.mode === 'source') {
+    const rows = v.srcRows || [];
+    target = rows.find((tr) => Number(a.side === 'LEFT' ? tr.dataset.old : tr.dataset.new) >= a.line) || rows[rows.length - 1]; // a line outside every hunk: the next one that is in the diff
+  } else {
+    target = withView(v, () => {
+      const leaves = leafBlocks(v.doc).filter((e) => isRemoved(e) === (a.side === 'LEFT'));
+      return leaves.find((e) => blockLines(e).e >= a.line) || leaves[leaves.length - 1];
+    });
+  }
+  if (target) window.scrollBy(0, target.getBoundingClientRect().top - a.y);
+}
+const topCardView = () => { // the first card on screen, in page order
+  for (const c of document.querySelectorAll('#cards .file-card')) { const v = views.get(c.dataset.path); if (v && readingAnchor(v)) return v; }
+  return null;
+};
+
 function setMode(v, mode) {
   hideComposer();
+  const from = v.mode;
+  const here = from !== mode ? readingAnchor(v) : null;
+  // Straight back without scrolling: the very line that was there before the first switch, even one the diff does not show
+  // (the source view could only keep the next changed line in its place).
+  const at = here && v.cameFrom && v.cameFrom.mode === mode && Math.abs(scrollY - v.cameFrom.y) < 2 ? v.cameFrom.at : here;
   v.mode = mode;
   v.card.classList.toggle('src', mode === 'source');
   for (const b of v.card.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   if (mode === 'source') renderSource(v);
   else withView(v, layoutMargin);
+  restoreAnchor(v, at);
+  v.cameFrom = here ? { mode: from, at: here, y: scrollY } : null;
 }
 // ----- source diff view -----
 const mdLine = (text) => {
@@ -965,7 +1057,7 @@ function renderRemoved(v) {
   if (!v.oldText) return;
   if (!v.rows.some((r) => r.type === 'del' || r.type === 'add')) return; // additions alone can move a block (new <details> around it)
   const old = el('div');
-  old.innerHTML = safeHtml(md.render(v.oldText));
+  old.innerHTML = withRawRef(state.pr.baseSha, () => safeHtml(md.render(v.oldText)));
   const oldLeaves = leafBlocks(old).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(v.oldLines, a, z) }; });
   const newLeaves = leafBlocks(v.doc).map((e) => ({ e, b: blockLines(e) }));
   // which blocks went and where they are shown follows GitHub's rich diff, not the line diff's order (see removalPlan)
@@ -1009,14 +1101,16 @@ function mergeWords(oldEl, newEl) {
   const { groups, same } = diffGroups(oldText, newText, 3);
   if (!same || !groups.length) return false; // nothing in common: it is a rewrite, keep the two whole blocks
   wrapRanges(newEl, groups.filter((g) => g.ins).map((g) => g.ins), 'wa');
-  for (const g of groups.filter((x) => x.del).reverse()) insertDeleted(newEl, g.at, oldText.slice(g.del[0], g.del[1]).replace(/\s+/g, ' '), newText);
+  for (const g of groups.filter((x) => x.del).reverse()) insertDeleted(newEl, g.at, oldText.slice(g.del[0], g.del[1]).replace(/\s+/g, ' '), newText, { before: g.del[0] === 0 || /\s/.test(oldText[g.del[0] - 1]), after: g.del[1] >= oldText.length || /\s/.test(oldText[g.del[1]]) });
   newEl.classList.add('wmerge');
   newEl.dataset.lo = oldEl.dataset.l;
   oldEl.closest('.rm').classList.add('away');
   return true;
 }
 
-function insertDeleted(root, at, text, newText) {
+// `gap` says whether the old text had a space before / after the removed words: part of a word or a path that went
+// (`/old/catalog` -> `/catalog`) is struck through in place, with no space the file never had.
+function insertDeleted(root, at, text, newText, gap = { before: true, after: true }) {
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('.wdel') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
   let ref = null;
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) {
@@ -1029,9 +1123,9 @@ function insertDeleted(root, at, text, newText) {
   const insHere = !!(anchor && anchor.classList && anchor.classList.contains('wa'));
   const d = el('del', 'wdel', text);
   const frag = document.createDocumentFragment();
-  if (at > 0 && !/\s/.test(newText[at - 1])) frag.append(' ');
+  if (at > 0 && !/\s/.test(newText[at - 1]) && gap.before) frag.append(' ');
   frag.append(d);
-  if (at < newText.length && !/\s/.test(newText[at]) && !insHere) frag.append(' ');
+  if (at < newText.length && !/\s/.test(newText[at]) && !insHere && gap.after) frag.append(' ');
   (anchor ? anchor.parentNode : root).insertBefore(frag, anchor || null);
 }
 
@@ -1378,7 +1472,7 @@ function threadCard(th, rerender) {
     const m = el('div', 'rmark');
     const show = btn('Show', 'linkish');
     show.addEventListener('click', () => { th.open = true; rerender(); });
-    m.append(el('span', 'tick', '✓'), el('span', null, ' Resolved · '), el('b', null, first.user), el('span', 'rtext', ' ' + first.body.replace(/\s+/g, ' ').slice(0, 70)), show);
+    m.append(el('span', 'tick', '✓'), el('span', null, ' Resolved · '), el('b', null, first.user), el('span', 'rtext', ' ' + foldedText(first.body)), show);
     card.append(m);
     return card;
   }
@@ -3951,8 +4045,11 @@ const setMergeWords = (on) => {
   try { localStorage.setItem('rico:merge', on ? 'on' : 'off'); } catch { /* ignore */ }
   labelMerge();
   hideComposer();
+  const here = topCardView(); // every rendered card is redrawn, and all of them change height: keep the line being read where it is
+  const at = here && readingAnchor(here);
   for (const v of views.values()) if (v.loaded && v.mode !== 'source') { v.doc.textContent = ''; withView(v, () => renderDoc(v.text)); }
   afterChange();
+  if (here) restoreAnchor(here, at);
 };
 $('#merge-toggle')?.addEventListener('click', () => setMergeWords(!mergeWordsOn));
 const labelMerge = () => { const b = $('#merge-toggle'); if (b) { b.setAttribute('aria-pressed', String(mergeWordsOn)); b.textContent = `Word diff: ${mergeWordsOn ? 'inline' : 'separate blocks'}`; } };
