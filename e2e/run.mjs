@@ -1329,6 +1329,7 @@ await step('synced margin: sticky column, non-linear scroll keeps the thread at 
   await page.evaluate(() => window.__rico.refreshComments(true));
   await page.waitForFunction((k) => document.querySelectorAll('#margin .thread').length >= k, anchors.length - 1);
   assert.equal(await page.locator('#cards .file-body.sync').count(), 0, 'aligned mode (forced for the other checks) is not synced');
+  await page.locator('.rico-ribbons path:visible').first().waitFor({ timeout: 5000 }).catch(() => {}); // ribbons are drawn on the next animation frame, after the cards are laid out
   assert.ok(await page.locator('.rico-ribbons path:visible').count() >= 1, 'ribbons tie cards to their text in aligned mode too');
   await page.evaluate(() => window.__rico.setMarginMode('sync'));
   await page.waitForSelector('.file-card:not(.collapsed) .file-body.sync');
@@ -1372,6 +1373,55 @@ await step('synced margin: sticky column, non-linear scroll keeps the thread at 
   await page.evaluate(() => window.__rico.setMarginMode('aligned'));
   assert.equal(await page.locator('.file-body.sync').count(), 0);
   assert.equal(await page.evaluate(() => document.getElementById('mmode').textContent), 'Comments: aligned');
+});
+
+await step('switching Rendered / Source diff, or the inline word diff, keeps the line being read where it is', async () => {
+  await page.evaluate(() => window.__rico.setMarginMode('aligned'));
+  await page.locator('#files button[data-path="docs/complex.md"]').click();
+  await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/complex.md' && document.querySelector('#doc h1'));
+  // bring the n-th leaf block of a file to just under its sticky header -> { line (1-based, first line of the block), y }
+  const pin = (file, n) => page.evaluate(async ([file, n]) => {
+    const v = window.__rico.views.get(file);
+    const leaves = [...v.doc.querySelectorAll('[data-l]')].filter((e) => !e.querySelector('[data-l]') && !e.closest('.rm') && e.getBoundingClientRect().height > 0);
+    const b = leaves[Math.min(n, leaves.length - 1)];
+    for (let i = 0; i < 3; i++) { window.scrollBy(0, b.getBoundingClientRect().top - v.card.querySelector('.file-header').getBoundingClientRect().bottom - 2); await new Promise((r) => requestAnimationFrame(r)); }
+    b.id = 'pinned';
+    return { line: Number(b.dataset.l.split('-')[0]) + 1, y: b.getBoundingClientRect().top };
+  }, [file, n]);
+  const rowTop = (line) => page.evaluate((line) => window.__rico.views.get('docs/complex.md').srcRows.find((tr) => Number(tr.dataset.new) === line).getBoundingClientRect().top, line);
+  const at = await pin('docs/complex.md', 14);
+  assert.ok(await page.evaluate(() => scrollY) > 300, 'well into the file');
+  const card = page.locator('#cards .file-card[data-path="docs/complex.md"]');
+  await card.getByRole('button', { name: 'Source diff' }).click();
+  assert.ok(Math.abs(await rowTop(at.line) - at.y) < 4, `source row of line ${at.line} at ${await rowTop(at.line)}, its block was at ${at.y}`);
+  await card.getByRole('button', { name: 'Rendered' }).click();
+  const back = await page.evaluate(() => document.getElementById('pinned').getBoundingClientRect().top);
+  assert.ok(Math.abs(back - at.y) < 4, `back in Rendered the block is at ${back}, was at ${at.y}`);
+  await page.evaluate(() => document.getElementById('pinned').removeAttribute('id'));
+  await page.evaluate(() => { document.body.style.paddingBottom = '1200px'; }); // room to bring the end of a short file up under its header
+  // a paragraph the diff does not show: Source keeps the nearest changed line there, and coming straight back restores the paragraph itself
+  await page.locator('#files button[data-path="docs/plan.md"]').click();
+  await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/plan.md');
+  const far = await pin('docs/plan.md', 99);
+  assert.match(await page.locator('#pinned').innerText(), /Far away paragraph outside the diff/);
+  assert.ok(far.y < 140, 'the paragraph is the one under the header: ' + far.y);
+  const plan = page.locator('#cards .file-card[data-path="docs/plan.md"]');
+  await plan.getByRole('button', { name: 'Source diff' }).click();
+  await plan.getByRole('button', { name: 'Rendered' }).click();
+  const farBack = await page.evaluate(() => document.getElementById('pinned').getBoundingClientRect().top);
+  assert.ok(Math.abs(farBack - far.y) < 4, `the paragraph outside the diff is at ${farBack}, was at ${far.y}`);
+  await page.evaluate(() => document.getElementById('pinned').removeAttribute('id'));
+  // the word-diff switch redraws every card: a block below the changed paragraphs stays put
+  await page.locator('#files button[data-path="docs/removed.md"]').click();
+  await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/removed.md');
+  const kept = await pin('docs/removed.md', 99);
+  assert.ok(kept.y < 140, 'the last block is the one under the header: ' + kept.y);
+  const again = () => page.evaluate((line) => { const v = window.__rico.views.get('docs/removed.md'); return [...v.doc.querySelectorAll('[data-l]')].find((e) => !e.querySelector('[data-l]') && !e.closest('.rm') && Number(e.dataset.l.split('-')[0]) + 1 === line).getBoundingClientRect().top; }, kept.line);
+  await page.evaluate(() => window.__rico.setMergeWords(true));
+  assert.ok(Math.abs(await again() - kept.y) < 4, `merged: block at ${await again()}, was at ${kept.y}`);
+  await page.evaluate(() => window.__rico.setMergeWords(false));
+  assert.ok(Math.abs(await again() - kept.y) < 4, `separate again: block at ${await again()}, was at ${kept.y}`);
+  await page.evaluate(() => { document.body.style.paddingBottom = ''; });
 });
 
 await step('no page errors', async () => assert.deepEqual(errors, [], JSON.stringify(errors)));

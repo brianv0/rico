@@ -137,6 +137,8 @@ textarea { resize: vertical; padding: 8px 12px; }
 #files { font-size: 14px; }
 .tree-dir { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px calc(8px + var(--depth, 0) * 16px); color: var(--fg-muted); cursor: pointer; border-radius: 6px; user-select: none; }
 .tree-dir:hover { background: var(--bg-hover); }
+.tree-dir .octicon { flex: none; }
+.tree-dir .nm { min-width: 0; overflow-wrap: anywhere; } /* a merged chain of folders is one long path: it wraps instead of widening the tree */
 .tree-dir .octicon.fold { color: var(--accent); }
 .tree-file { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px 4px calc(8px + var(--depth, 0) * 16px); font-size: 14px; text-align: left; color: var(--fg); text-decoration: none; background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .tree-file:hover { background: var(--bg-hover); }
@@ -431,6 +433,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 .markdown-body .wmerge .wdel { text-decoration: line-through; background: color-mix(in srgb, var(--danger) 16%, transparent); color: inherit; border-radius: 2px; }
 .markdown-body .wmerge .wa { background: color-mix(in srgb, var(--chg) 18%, transparent); text-decoration: underline; border-radius: 2px; }
 .markdown-body .away { height: 0 !important; min-height: 0; margin: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; border: 0; list-style: none; }
+.markdown-body li.away { counter-increment: list-item 0; } /* the old item is only an anchor here: it must not take a number from the list (1, 3, …) */
 #merge-toggle { margin-left: auto; font-size: 12px; }
 #merge-toggle[aria-pressed="true"] { font-weight: 600; }
 .markdown-body .wmerge .wdel + .wa { margin-left: .2em; }
