@@ -162,7 +162,9 @@ try {
       // with the pointer on the card its actions are showing: none of them lies over the badge, and the badge takes the click
       await card.scrollIntoViewIfNeeded();
       await card.hover();
-      await p2.waitForTimeout(250);
+      await card.locator('.macts').first().evaluate(async (acts) => { // they fade in: wait for the fade, however slow the machine
+        for (let i = 0; i < 100 && getComputedStyle(acts).opacity !== '1'; i++) await new Promise((r) => setTimeout(r, 50));
+      });
       const g = await card.evaluate((c) => { const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; }; const acts = c.querySelector('.macts'); return { badge: r(c.querySelector('a.badge.commit')), acts: r(acts), shown: getComputedStyle(acts).opacity, n: acts.children.length }; });
       assert.ok(g.shown === '1' && g.n >= 2, 'Edit and Delete are showing: ' + JSON.stringify(g));
       assert.ok(g.acts.l >= g.badge.r || g.acts.r <= g.badge.l || g.acts.t >= g.badge.b || g.acts.b <= g.badge.t, 'the actions are beside or below the badge, not on it: ' + JSON.stringify(g));
