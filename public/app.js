@@ -1233,11 +1233,19 @@ function reactionsRow(c, th, rerender, host) {
       if (old) return old.remove();
       const pick = el('span', 'picker');
       for (const [k, e] of Object.entries(EMOJI)) { const b = btn(e, 'react', k); b.addEventListener('click', () => toggle(k)); pick.append(b); }
-      host.append(pick);
+      (host.querySelector('.who') || host).append(pick); // under the comment's header, however many rows that has
     });
   }
   return { row: row.childNodes.length ? row : null, add };
 }
+
+// The reaction picker goes away on a click anywhere else, or Escape (the ☺ that opened it closes it too).
+document.addEventListener('click', (e) => {
+  if (e.target.closest?.('.picker')) return;
+  const add = e.target.closest?.('.react.add'); // its own picker is its to open and close; another comment's goes
+  for (const p of document.querySelectorAll('.picker')) if (!add || !p.parentElement?.contains(add)) p.remove();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const p of document.querySelectorAll('.picker')) p.remove(); });
 
 /** A ```suggestion block reads as a diff against the lines it replaces, like on GitHub. */
 function showSuggestions(text, th, c) {

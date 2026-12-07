@@ -1146,6 +1146,25 @@ await step('reactions: add from the picker, toggle off by clicking your own', as
   assert.equal((await waitOp(n)).op, 'unreact');
   await page.waitForFunction(() => !document.querySelector('#margin .react.mine'));
 });
+await step('the reaction picker closes on a click elsewhere, on Escape, and when another comment\'s is opened', async () => {
+  const msg = page.locator('#margin .thread[data-id="101"]').locator('.msg').first();
+  const open = () => page.locator('.picker').count();
+  await msg.locator('.react.add').click();
+  assert.equal(await open(), 1);
+  await page.locator('#toolbar').click({ position: { x: 5, y: 5 } });
+  assert.equal(await open(), 0, 'a click outside closes it');
+  await msg.locator('.react.add').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await open(), 0, 'Escape closes it');
+  await msg.locator('.react.add').click();
+  await msg.locator('.react.add').click();
+  assert.equal(await open(), 0, 'its own button still closes it');
+  // another comment's button (it may be off screen: clicked from script)
+  const two = await page.evaluate(() => { const a = [...document.querySelectorAll('.thread .react.add')]; if (a.length < 2) return -1; a[0].click(); a[1].click(); return document.querySelectorAll('.picker').length; });
+  assert.ok(two === 1 || two === -1, `one picker at a time (${two})`);
+  await page.keyboard.press('Escape');
+  assert.equal(await open(), 0);
+});
 await step('delete asks twice, then removes your comment from GitHub', async () => {
   const n = fake.ops.length;
   const card = page.locator('#margin .thread', { hasText: 'Slow single comment, edited' });
