@@ -120,6 +120,15 @@ export function prPath({ owner, repo, number }, sha = '', instance = 'github.com
   return `/${instance}/${owner}/${repo}/pull/${number}/changes${sha ? '?at=' + String(sha).slice(0, 7) : ''}`;
 }
 
+/** A link to lines of a file: ?lines=83 or ?lines=83-85 (beside ?file=). -> {from, to} | null */
+export function parseLinesParam(value) {
+  const m = /^(\d{1,7})(?:-(\d{1,7}))?$/.exec(String(value || ''));
+  if (!m) return null;
+  const from = Number(m[1]);
+  const to = Number(m[2] || m[1]);
+  return from >= 1 && to >= from ? { from, to } : null;
+}
+
 /** The head commit a PR link was made at: ?at=abc1234, or a commit in the path of an older link. -> short sha | '' */
 export function pinnedSha(pathname, search) {
   const q = new URLSearchParams(search || '').get('at') || '';

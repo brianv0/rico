@@ -1,5 +1,5 @@
 import {
-  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
+  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
   formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
 } from './lib.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
@@ -276,6 +276,7 @@ const apiPost = (path, body) => api(path, { method: 'POST', headers: { 'Content-
   return out;
 });
 const isCommit = () => state.pr?.kind === 'commit';
+const MD_FILE = /\.(md|markdown|mdown|mdx|mdc)$/i; // the files a page is about (as MD_RE in src/github.js)
 // GitHub's "Apply suggestion" belongs to pull requests: on a commit a ```suggestion block would be dead text
 const suggestable = (sel) => {
   if (isCommit()) return { ok: false, reason: 'Suggestions need a pull request; this is a single commit.' };
@@ -373,7 +374,7 @@ function syncUrl(filename, push = false) {
   if (!state.pr) return;
   const p = state.pr;
   // a commit opened from a branch keeps the branch in its link, so it can follow the branch later (see refreshComments)
-  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
+  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(filename && state.linked?.path === filename ? { lines: state.linked.from === state.linked.to ? String(state.linked.from) : `${state.linked.from}-${state.linked.to}` } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
   const q = params.size ? '?' + params : '';
   const hash = state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : ''; // a link to a heading belongs to its file
   const url = (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number })) + q + hash;
@@ -398,6 +399,12 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     window.__ricoBooted = true;
     const pr = await api(url, undefined, early?.url === url ? early.res : null).then(JSON.parse);
     if (pr.kind === 'commit' && !pr.branch && isBranchName(wantBranch)) pr.branch = wantBranch; // a pinned commit, still following its branch
+    const wantLines = push || !wantFile ? null : parseLinesParam(new URLSearchParams(location.search).get('lines'));
+    state.linked = wantLines ? { path: wantFile, ...wantLines } : null;
+    // the linked file as it was at this commit, also when the commit did not touch it (a comment is made on the head of the day)
+    if (state.linked && pr.kind === 'commit' && MD_FILE.test(wantFile) && !pr.files.some((f) => f.filename === wantFile)) {
+      pr.files = [...pr.files, { filename: wantFile, status: 'unchanged', additions: 0, deletions: 0, previous: null, patch: null, ref: true }];
+    }
     state.pr = pr;
     if (pr.kind !== 'commit') rememberPr(pr);
     if (wantSha && pr.headSha && !pr.headSha.startsWith(wantSha)) {
@@ -432,11 +439,13 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     const first = order.find((x) => x.filename === wantFile) || order[0];
     syncUrl(wantFile && first.filename === wantFile ? wantFile : '', push);
     use(views.get(first.filename)); // active before anything renders
+    if (state.linked && first.filename === state.linked.path) { const v = views.get(first.filename); v.card.classList.remove('collapsed'); v.chev.setAttribute('aria-expanded', 'true'); } // (a file the commit did not change starts folded)
     const eager = [first, ...order.filter((f) => f !== first)].slice(0, flowOn() ? 16 : EAGER);
     await Promise.all(eager.map((f) => loadView(views.get(f.filename)).catch((e) => status(e.message, true))));
     loadNear(); // short files can leave an unloaded card on screen already
     // Do NOT force the first file active again here: the user may have opened another file while these loads ran.
-    if (wantFile && cur === views.get(first.filename)) scrollToCard(first.filename);
+    if (wantFile && cur === views.get(first.filename) && !state.linked) scrollToCard(first.filename); // (a link to lines goes to the lines, not to the top of their file)
+    showLinked(true); // again now that every file above it has its height, unless the reader has moved on
     if (wantSlug && !(await goToSlug(wantSlug, wantFile))) { state.slug = ''; syncUrl(cur?.file.filename || '', false); } // not in any file: the link names nothing
     renderFiles();
     renderSpecBar();
@@ -701,7 +710,7 @@ function makeView(f) {
   copy.innerHTML = icon('copy');
   copy.addEventListener('click', () => { navigator.clipboard?.writeText(f.filename).catch(() => {}); });
   const stat = el('span', 'diffstat');
-  if (f.ref) stat.innerHTML = `<span class="badge ref" title="This file is not part of the PR. It is here to read beside the changes; comments on it go on the pull request.">Unchanged · for reference</span>`;
+  if (f.ref) stat.innerHTML = `<span class="badge ref" title="${isCommit() ? 'This commit does not change this file. It is here as it was at this commit, for the lines the link points at.' : 'This file is not part of the PR. It is here to read beside the changes; comments on it go on the pull request.'}">${isCommit() ? 'Unchanged in this commit' : 'Unchanged · for reference'}</span>`;
   else stat.innerHTML = `<span class="add">+${f.additions}</span><span class="del">−${f.deletions}</span><span class="sqs">${[...statBlocks(f.additions, f.deletions)].map((c) => `<i class="sq ${c === 'n' ? '' : c}"></i>`).join('')}</span>`;
   const seg = el('div', 'seg');
   seg.setAttribute('role', 'group');
@@ -808,6 +817,19 @@ const viewOfNode = (n) => {
 const afterChange = () => { renderPanel(); renderFiles(); };
 const refreshView = (v) => { if (v.mode === 'source') renderSource(v); else withView(v, renderMargin); afterChange(); };
 const refreshAll = () => { for (const v of views.values()) if (v.loaded) { if (v.mode === 'source') renderSource(v); else withView(v, paintBlocks); } afterChange(); };
+// The lines a link points at (?lines=): their blocks carry a mark for as long as the link is the page's address.
+// Shown as soon as their file is drawn, and once more when the rest of the page has loaded (`again`), unless the reader has
+// taken over by then. (Comparing scroll positions cannot tell: files loading above move the page too.)
+function showLinked(again = false) {
+  const l = state.linked;
+  const v = l && views.get(l.path);
+  if (!v?.loaded || v.mode !== 'rendered' || v.card.classList.contains('collapsed')) return;
+  if (again && l.moved) return;
+  const first = v.doc.querySelector('[data-l].linked');
+  if (first) first.scrollIntoView({ block: 'center' });
+  else revealLines(l.path, l.from, l.to);
+}
+for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) window.addEventListener(type, () => { if (state.linked) state.linked.moved = true; }, { capture: true, passive: true });
 const scrollToCard = (path) => views.get(path)?.card.scrollIntoView({ block: 'start' });
 
 async function loadView(v) {
@@ -1471,9 +1493,21 @@ function diffKind(b, moved = false) {
   return changed && state.file.status !== 'added' ? 'chg' : state.diff.hunks.some((h) => overlaps(b, h.start, h.end)) ? 'ctx' : 'out';
 }
 
+// The blocks a link to lines (?lines=) is about: the innermost ones on those lines. Usually leaves; a list item that holds a
+// list when the lines are only its own text, which is no block of its own.
+function linkedBlocks() {
+  const l = state.linked;
+  if (!l || l.path !== state.file.filename) return new Set();
+  const on = new Set([...doc.querySelectorAll('[data-l]')].filter((e) => !isRemoved(e) && overlaps(blockLines(e), l.from, l.to)));
+  for (const e of [...on]) for (let p = e.parentElement?.closest('[data-l]'); p; p = p.parentElement?.closest('[data-l]')) on.delete(p);
+  return on;
+}
+
 function paintBlocks() {
+  const linked = linkedBlocks();
   for (const el of doc.querySelectorAll('[data-l]')) {
     el.classList.remove('chg', 'ctx', 'out', 'gone', 'has-c', 'has-t', 'hl', 'pending');
+    el.classList.toggle('linked', linked.has(el));
     if (el.querySelector('[data-l]')) continue; // only leaf blocks get markers
     const b = blockLines(el);
     if (isRemoved(el)) { // old-numbered: only left-side comments and threads concern it
@@ -1790,7 +1824,9 @@ function threadCard(th, rerender) {
           : (parseQuote(th.msgs[0].body).lines ? ['Outside the diff', 'On text the diff does not include. GitHub shows it as a comment on the file'] : ['On the file', 'A comment on the file, not on any of its lines'])
         : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? ['Outdated · probably here', 'The text changed after this was written. This is the closest match'] : ['Outdated · moved', 'The lines changed after this was written. The same text was found here'])
           : state.reanchored.get(rkey(th)) === null ? ['Outdated · text not found', 'The text this was written on is no longer in the file'] : ['Outdated', 'The lines this was written on have changed since'];
-      d.querySelector('.who').append(tipped(el('span', 'badge', label), tip));
+      d.querySelector('.who').append(tipped(el('span', 'badge' + (th.outdated && !th.fileLevel ? ' is-outdated' : ''), label), tip));
+      const at = writtenAt(th);
+      if (at) d.querySelector('.who').append(at);
     }
     if (m.bot) d.querySelector('.who')?.append(tipped(el('span', 'badge bot', 'Agent'), 'Written by a bot or an AI agent'));
     if (i === 0 && th.kind === 'issue') d.querySelector('.who').append(tipped(el('span', 'badge where', `On the ${where()}`), `A comment on the ${where()} as a whole. It is shown here because it quotes this text`));
@@ -1966,6 +2002,19 @@ function renderGeneral() {
   if (!items.length) return;
   box.append(el('h3', null, `On the ${where()} · ${items.length} comment${items.length > 1 ? 's' : ''}`));
   for (const t of items) { const c = threadCard(t, renderGeneral); c.querySelector('.badge.where')?.remove(); box.append(c); } // the heading says where
+}
+// An outdated thread's lines are gone from the pull request as it is now, but not from the commit it was written on: a badge
+// names that commit and opens it here, at the file, with those lines marked. (New-file lines only: a commit page draws its own
+// parent as the old side, not the pull request's base.)
+function writtenAt(th) {
+  const sha = th.msgs[0].originalCommit;
+  if (!th.outdated || th.fileLevel || th.kind !== 'review' || th.side !== 'RIGHT' || !sha || isCommit() || !state.pr) return null;
+  const to = th.reanchor ? th.reanchor.origEnd : th.end; // (a thread found again sits on today's lines: these are the ones it was made on)
+  const from = th.mixed ? to : th.reanchor ? th.reanchor.origStart : th.start; // one that starts on the old side: its start is no line of this file
+  const a = el('a', 'badge commit', `commit ${sha.slice(0, 7)}`);
+  a.href = commitPath({ owner: state.pr.owner, repo: state.pr.repo, sha }) + '?' + new URLSearchParams({ file: th.path, lines: from === to ? String(from) : `${from}-${to}` });
+  a.title = `See what this was written on: opens commit ${sha.slice(0, 7)} at ${from === to ? `line ${from}` : `lines ${from} to ${to}`} of this file`;
+  return a;
 }
 // The clean view's placeholder for a thread on removed text: who, the first words, and the way to the thread and its text.
 function goneMark(v, th) {
@@ -4028,6 +4077,7 @@ function decorateSpec(v) {
 
 /** The id table follows reading order and grows as files load; documents already drawn are decorated again when it does. */
 function afterViewLoad(v) {
+  if (state.linked?.path === v.file.filename) showLinked();
   const s = state.spec;
   if (s?.on) {
     const count = () => [...s.idsByUnit.values()].reduce((a, m) => a + m.size, 0);

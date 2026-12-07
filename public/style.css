@@ -203,6 +203,8 @@ textarea { resize: vertical; padding: 8px 12px; }
 .file-card.clean .markdown-body .sdel, .file-card.clean .markdown-body .since-gone { display: none; }
 .markdown-body [data-l].has-c { background: var(--mark); box-shadow: 0 0 0 3px var(--mark); border-radius: 2px; }
 .markdown-body [data-l].has-t { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
+/* the lines a link points at (?lines=) */
+.markdown-body [data-l].linked { background: color-mix(in srgb, var(--attention) 14%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention) 14%, transparent), -7px 0 0 0 var(--attention); border-radius: 2px; }
 .markdown-body [data-l].hl, .markdown-body details[data-l] > summary.hl { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 ::highlight(rico-sel) { background-color: var(--sel); }
 ::highlight(rico-thread) { background-color: color-mix(in srgb, var(--attention) 22%, transparent); }
@@ -547,6 +549,14 @@ a.menu-item { text-decoration: none; }
 .tree-file .tick.changed { color: var(--since); }
 .badge.ref { color: var(--fg-muted); }
 .thread .badge.changed { color: var(--since); border-color: var(--since); }
+/* an outdated thread: the commit it was written on, a link to that commit at its lines */
+.thread a.badge.commit { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-weight: 400; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.thread a.badge.commit:hover, .thread a.badge.commit:focus-visible { border-color: var(--accent); background: var(--accent-subtle); }
+/* The hover actions (react, Edit, Delete) lie over the end of the header's last row, which is where this link is: a link under
+   them cannot be clicked. In a header that has the link they take their own place in the row instead, wrapping below it when there is no room. */
+.thread .who:has(> a.badge.commit) .macts { position: static; order: 1; margin-left: auto; padding-left: 0; background: none; }
+/* GitHub's own colour for "Outdated" (its warning label) */
+.thread .badge.is-outdated { color: var(--attention); border-color: var(--attention); }
 .thread .badge.bot { color: var(--done); border-color: var(--done); }
 
 /* under each card: what to check, and the way on */

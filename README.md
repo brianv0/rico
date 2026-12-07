@@ -210,6 +210,9 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   clearly the best) the paragraph that shares most of its words. The thread moves beside that text, badged *Outdated · moved* or
   *probably here*, and a *What changed here* fold shows the passage then and now. Text that cannot be found is badged *text not found*.
   This is only how Rico shows it: on github.com the thread stays outdated.
+  Next to the amber *Outdated* badge, *commit abc1234* names the commit the comment was written on and opens it in Rico at
+  that file with those lines marked (`…/commit/<sha>?file=docs/plan.md&lines=12-14`), also when that commit did not change the
+  file, which is then shown as *Unchanged in this commit*. `&lines=` works on any Rico link that names a file.
 - **Needs you.** *Needs you · N* in the toolbar lists the threads you are part of (or, on your own PR, all of them) where someone
   answered last (agents are badged) or the text you commented on changed. Press `]` and `[` to step through them.
 - **Viewed marks** are GitHub's own when GitHub answers (they follow you to github.com, and a file that changed since you ticked it is
