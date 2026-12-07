@@ -44,7 +44,7 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
 - **File tree** of *every* changed file (folders collapse and single-child chains merge like GitHub's), with
   status icons, comment counts, a filter, and "viewed" progress. Non-markdown files link to their diff on GitHub.
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
-  **Viewed** checkbox (collapses the file, remembered in this browser), and a **Rendered / Source diff** toggle.
+  **Viewed** checkbox (collapses the file, remembered in this browser), and a **Rendered / Clean / Source diff** toggle.
 - **Rendered view** uses GitHub's own markdown CSS (`github-markdown-css`) and highlight.js's GitHub themes, light
   and dark. It also does what GitHub's renderer does: task lists, `> [!NOTE]` alerts, heading permalinks, aligned
   tables, `<details>` and other raw HTML (sanitized with DOMPurify), relative links to the file on GitHub at the
@@ -59,6 +59,10 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   old line in red (`−`) above the new one in green (`+`), the words that differ a shade darker. The button on the block's
   corner switches it to changed words only (one line, the removed words struck through next to the new ones) and back;
   Settings → *Code diff* makes that smaller diff the default.
+  When the marks get in the way of reading (a paragraph with many changed words), **Clean** draws the file as it reads
+  now, with none of them: no red blocks, no struck or underlined words, no diff rows in code. The bars beside the text still
+  say where it changed, selecting text comments on the new file as usual, and a thread on removed text stays in the margin,
+  labelled *On removed text*, where that text was. A file that is all new has nothing to hide and no Clean button.
   Comments work across the diff:
   - select inside removed text: a **left-side** comment on the *old* file's lines;
   - select kept or added text: a normal new-side comment;

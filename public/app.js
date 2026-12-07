@@ -707,7 +707,10 @@ function makeView(f) {
   seg.setAttribute('role', 'group');
   seg.setAttribute('aria-label', 'Display');
   const mk = (label, mode, pressed) => { const b = el('button', null, label); b.type = 'button'; b.dataset.mode = mode; b.setAttribute('aria-pressed', String(pressed)); return b; };
-  seg.append(mk('Rendered', 'rendered', true), ...(f.ref ? [] : [mk('Source diff', 'source', false)]));
+  // "Clean" is the rendered file with no change marks in it, for reading and commenting; a file with nothing to mark has no use for it
+  const clean = mk('Clean', 'clean', false);
+  clean.title = 'The file as it reads now, without the change marks. Select text to comment, as in Rendered.';
+  seg.append(mk('Rendered', 'rendered', true), ...(f.ref || f.status === 'added' || f.status === 'removed' ? [] : [clean]), ...(f.ref ? [] : [mk('Source diff', 'source', false)]));
   const viewed = el('label', 'viewed');
   const vcb = el('input');
   vcb.type = 'checkbox';
@@ -861,7 +864,7 @@ async function openFile(filename) {
 // The rendered document is the whole file and the source diff only its hunks, so the same line sits thousands of pixels apart
 // in the two. The first line showing under the card's sticky header is found before the switch and scrolled back to where
 // it was afterwards. -> {y, side, line} | null (the card is not on screen)
-function readingAnchor(v) {
+function readingAnchor(v, newOnly = false) {
   if (!v.loaded) return null;
   const card = v.card.getBoundingClientRect();
   const top = Math.max(0, v.card.querySelector('.file-header').getBoundingClientRect().bottom);
@@ -885,7 +888,8 @@ function readingAnchor(v) {
     const blank = (tr) => !String((side(tr) === 'RIGHT' ? v.lines : v.oldLines)?.[line(tr) - 1] ?? 'x').trim();
     return pick(v.srcRows || [], (tr, r) => ({ y: r.top, side: side(tr), line: line(tr) }), blank);
   }
-  return withView(v, () => pick(leafBlocks(v.doc), (e, r) => ({ y: r.top, side: isRemoved(e) ? 'LEFT' : 'RIGHT', line: blockLines(e).s })));
+  // (newOnly: the view being switched to draws no removed blocks, so one of those cannot be the line to come back to)
+  return withView(v, () => pick(leafBlocks(v.doc).filter((e) => !newOnly || !isRemoved(e)), (e, r) => ({ y: r.top, side: isRemoved(e) ? 'LEFT' : 'RIGHT', line: blockLines(e).s })));
 }
 function restoreAnchor(v, a) {
   if (!a) return;
@@ -894,9 +898,15 @@ function restoreAnchor(v, a) {
     const rows = v.srcRows || [];
     target = rows.find((tr) => Number(a.side === 'LEFT' ? tr.dataset.old : tr.dataset.new) >= a.line) || rows[rows.length - 1]; // a line outside every hunk: the next one that is in the diff
   } else {
+    let { side, line } = a;
+    if (side === 'LEFT' && v.clean) { // a removed line, coming from the source view: the clean view has the line that follows it
+      const i = v.rows.findIndex((r) => r.old >= line);
+      const next = i < 0 ? null : v.rows.slice(i).find((r) => r.new);
+      if (next) { side = 'RIGHT'; line = next.new; }
+    }
     target = withView(v, () => {
-      const leaves = leafBlocks(v.doc).filter((e) => isRemoved(e) === (a.side === 'LEFT'));
-      return leaves.find((e) => blockLines(e).e >= a.line) || leaves[leaves.length - 1];
+      const leaves = leafBlocks(v.doc).filter((e) => isRemoved(e) === (side === 'LEFT'));
+      return leaves.find((e) => blockLines(e).e >= line) || leaves[leaves.length - 1];
     });
   }
   if (target) window.scrollBy(0, target.getBoundingClientRect().top - a.y);
@@ -906,18 +916,25 @@ const topCardView = () => { // the first card on screen, in page order
   return null;
 };
 
+// The three displays of a file: 'rendered' (with the change marks), 'clean' (rendered, with none: v.clean) and 'source'.
+// Clean is the rendered view in everything but what renderRemoved draws, so v.mode stays 'rendered' for it.
+const modeOf = (v) => (v.mode === 'source' ? 'source' : v.clean ? 'clean' : 'rendered');
 function setMode(v, mode) {
   hideComposer();
-  const from = v.mode;
-  const here = from !== mode ? readingAnchor(v) : null;
+  const from = modeOf(v);
+  const here = from !== mode ? readingAnchor(v, mode === 'clean') : null;
   // Straight back without scrolling: the very line that was there before the first switch, even one the diff does not show
   // (the source view could only keep the next changed line in its place).
   const at = here && v.cameFrom && v.cameFrom.mode === mode && Math.abs(scrollY - v.cameFrom.y) < 2 ? v.cameFrom.at : here;
-  v.mode = mode;
+  v.mode = mode === 'source' ? 'source' : 'rendered';
   v.card.classList.toggle('src', mode === 'source');
   for (const b of v.card.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   if (mode === 'source') renderSource(v);
-  else withView(v, layoutMargin);
+  else if (!!v.clean !== (mode === 'clean')) { // with or without the marks: the document is drawn again (the source view leaves it as it was)
+    v.clean = mode === 'clean';
+    v.card.classList.toggle('clean', v.clean);
+    if (v.loaded) { v.doc.textContent = ''; withView(v, () => renderDoc(v.text)); }
+  } else withView(v, layoutMargin);
   restoreAnchor(v, at);
   v.cameFrom = here ? { mode: from, at: here, y: scrollY } : null;
 }
@@ -1060,6 +1077,7 @@ const linesEl = (e) => (e.dataset.l ? e : e.parentElement); // a summary's lines
 
 // Put the blocks that were removed back where they were, in red, like GitHub's rich diff.
 function renderRemoved(v) {
+  v.goneAt = null; // (it names blocks of the document that was just replaced)
   if (!v.oldText) return;
   if (!v.rows.some((r) => r.type === 'del' || r.type === 'add')) return; // additions alone can move a block (new <details> around it)
   const old = el('div');
@@ -1074,6 +1092,14 @@ function renderRemoved(v) {
   const plan = removalPlan(v.rows, oldLeaves.map((l) => desc(l, old)), newLeaves.map((l) => desc(l, v.doc)), similar);
   const paired = new Set(); // new blocks compared with the block they replaced
   for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1'; // unchanged lines in a new place: they count as changed
+  if (v.clean) { // no marks: nothing of the old file is drawn. What is kept is where each removed block went, for the threads on it
+    v.goneAt = plan.groups.flatMap((g) => g.old.map((j) => ({
+      b: oldLeaves[j].b,
+      e: (g.before >= 0 ? newLeaves[g.before] : g.prev >= 0 ? newLeaves[g.prev] : null)?.e || null, // the block it was above (or, at the end, below)
+      pair: g.pair !== undefined && g.before >= 0, // that block is what replaced it
+    })));
+    return;
+  }
   for (const g of plan.groups) {
     const target = g.before >= 0 ? newLeaves[g.before] : null;
     const prev = g.prev >= 0 ? { e: newLeaves[g.prev].e, b: { e: newLeaves[g.prev].b.e } } : null; // (an item or a row goes back after the one it followed, and only that one)
@@ -1972,16 +1998,25 @@ function renderMargin() {
   }
   if ([...state.placed].filter(([, p]) => p === path).map(([id]) => id).join() !== placedBefore) renderFiles(); // the tree counts them
   let unplaced = 0;
+  // The clean view draws no removed blocks: a thread on one goes where that text was (see renderRemoved). `on`: is this old block its text?
+  const goneBlocks = (it, on) => {
+    const at = (cur.goneAt || []).filter((g) => g.e && on(g.b));
+    it.gone = at.length > 0;
+    if (it.gone && !at.every((g) => g.pair)) it.whole = true; // beside a block that is not what became of it: parked there, not about it
+    return [...new Set(at.map((g) => g.e))];
+  };
   for (const it of raw) {
     let blocks;
     if (it.fixed) blocks = it.blocks;
     else if (threadSpan(it.th)) { // from one side of the diff to the other: all the text between, removed and current, in page order
       blocks = all.filter((l) => threadCovers(it.th, l.b, l.rm)).map((l) => l.e);
+      if (!blocks.length) blocks = goneBlocks(it, (b) => threadCovers(it.th, b, true));
       if (!blocks.length) { unplaced++; continue; }
     } else if (it.side === 'LEFT') {
       blocks = oldLeaves.filter((l) => overlaps(l.b, it.start, it.end)).map((l) => l.e); // beside the removed block it is about
       // an old block that was merged into its new self is collapsed, wherever it happens to sit: the thread is beside the merged block
       blocks = blocks.map((e) => (e.closest('.away') && doc.querySelector(`[data-lo="${e.dataset.l}"]`)) || e);
+      if (!blocks.length) blocks = goneBlocks(it, (b) => overlaps(b, it.start, it.end));
       if (!blocks.length) { // a comment on an unchanged old line: its new-file counterpart
         const n = oldToNew.get(it.end);
         if (n) blocks = newLeaves.filter((l) => overlaps(l.b, n, n)).map((l) => l.e);
@@ -1998,6 +2033,7 @@ function renderMargin() {
     it.blocks = blocks;
     it.th.sinceChanged = !!(state.since && !it.whole && blocks.some((b) => b.classList.contains('since')));
     if (it.th.sinceChanged) it.card.querySelector('.who')?.append(tipped(el('span', 'badge changed', 'Text changed'), 'The text this thread is on changed since the point you are comparing with'));
+    if (it.gone) it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. Rendered and Source diff show it'));
     const q = parseQuote(it.th.msgs[0].body).quote; // outdated lines found no block of their own, so there is nothing exact to show
     it.ranges = q && it.exact !== false ? quoteRanges(blocks, q) : [];
     it.card.addEventListener('mouseenter', () => { if (it.ranges.length) hoverRanges(it.ranges); else if (!it.whole) it.blocks.forEach((b) => b.classList.add('hl')); });

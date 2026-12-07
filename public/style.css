@@ -172,7 +172,8 @@ textarea { resize: vertical; padding: 8px 12px; }
 .viewed input { width: auto; margin: 0; }
 .seg { display: inline-flex; }
 .seg button { padding: 3px 8px; font-size: 12px; cursor: pointer; background: var(--bg); border: 1px solid var(--border); }
-.seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.seg button { border-radius: 0; white-space: nowrap; } .seg button + button { margin-left: -1px; }
+.seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; } .seg button:only-child { border-radius: 6px; }
 .seg button[aria-pressed="true"] { background: var(--accent-subtle); border-color: var(--accent); position: relative; z-index: 1; }
 .file-body { display: flex; align-items: flex-start; gap: 28px; padding: 24px 24px 24px 32px; }
 .file-body .load-more { margin: 8px auto; }
@@ -196,6 +197,10 @@ textarea { resize: vertical; padding: 8px 12px; }
 /* The reds and greens of the rendered diff are GitHub's own (its rich diff: danger-muted / success-muted for blocks, the
    diff's word colours for changed words), the same values the source diff uses. */
 .markdown-body [data-l].chg { background: var(--diff-add-bg); }
+/* the clean view: the file as it reads now. The bars beside the text still say where it changed; nothing in the text does */
+.file-card.clean .markdown-body [data-l].chg { background: none; }
+.file-card.clean .markdown-body .sa { text-decoration: none; }
+.file-card.clean .markdown-body .sdel, .file-card.clean .markdown-body .since-gone { display: none; }
 .markdown-body [data-l].has-c { background: var(--mark); box-shadow: 0 0 0 3px var(--mark); border-radius: 2px; }
 .markdown-body [data-l].has-t { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
 .markdown-body [data-l].hl, .markdown-body details[data-l] > summary.hl { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
@@ -734,15 +739,18 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   html, body { overflow-x: clip; }
 }
 @media (max-width: 700px) {
-  /* the text gets the width: the page's side padding shrinks, and the file header is two tidy rows (name; then stats and controls) */
+  /* the text gets the width: the page's side padding shrinks, and the file header is two tidy rows (name and its buttons; then
+     stats and controls, which with three views to choose from need the whole row) */
   .container { padding: 0 8px; }
   .file-header { gap: 6px 8px; padding: 6px 8px 8px 4px; }
   .file-header .chev { width: 32px; }
-  .file-header .copy { order: 2; margin-left: auto; width: 32px; height: 32px; }
+  .file-header .fname { flex-basis: calc(100% - 130px); }
+  .file-header .copy { width: 32px; height: 32px; }
   .file-header .sqs { display: none; }
   .file-header .diffstat, .file-header .seg, .file-header .viewed { order: 3; }
-  .file-header .viewed { margin-left: auto; min-height: 36px; padding: 0 10px; }
-  .file-header .seg button { min-height: 36px; padding: 0 10px; }
+  .file-header .diffstat { margin-left: auto; }
+  .file-header .viewed { margin-left: auto; min-height: 36px; padding: 0 10px; } /* (at the right edge, also where it is alone on a third row: a 360px screen) */
+  .file-header .seg button { min-height: 36px; padding: 0 8px; }
 }
 
 /* phone: the bottom bar, the steps sheet and the review dialog as a screen */
