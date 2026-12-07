@@ -862,3 +862,20 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   body.m-threads .file-card.m-active .rico-margin { bottom: var(--kb, 0px); }
   .Popover { bottom: var(--kb, 0px); }
 }
+
+/* a link whose target changed: marked like a changed word (.lchg in this PR, .lsince since your review); a click opens .lpop */
+.markdown-body a.lchg { background: var(--diff-add-num); border-radius: 2px; } /* the same green as a changed word: .wa, and .wmerge .wa below */
+.markdown-body .wmerge a.lchg { background: var(--diff-add-bg); }
+.markdown-body a.lsince { text-decoration-color: var(--since); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.lpop { position: absolute; z-index: 40; width: min(440px, calc(100vw - 16px)); box-sizing: border-box; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.45; }
+.lpop .lp-h { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--fg-muted); }
+.lpop .lp-d { margin-bottom: 8px; padding: 6px 8px; background: var(--bg-inset); border-radius: 6px; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.lpop .lp-d del { color: var(--danger); background: var(--diff-del-bg); }
+.lpop .lp-d ins { color: var(--chg); background: var(--diff-add-bg); text-decoration: none; }
+.lpop .lp-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; margin-top: 3px; }
+.lpop .lp-row b { min-width: 3em; font-size: 11px; font-weight: 600; color: var(--fg-muted); }
+.lpop .lp-row a, .lpop .lp-u { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.lpop .lp-row a { color: var(--accent); }
+.lpop .lp-row.was a, .lpop .lp-row.then a { color: var(--fg-muted); }
+.lpop .lp-go { font-size: 12px; color: var(--fg-muted); }

@@ -61,6 +61,10 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   - select across both: anchored to the new lines you covered (GitHub allows one side per comment), with the removed
     text quoted as a fenced `diff` block so nothing is lost;
   - existing left-side threads and your drafts sit beside the removed block they are about.
+- **Links that now go somewhere else.** The same words linking to a new URL (or a link put around words that were already
+  there, or a `[label]: url` definition that changed far from the paragraph using it) are marked like a changed word. Click,
+  tap or press Enter on one for a small box with the URL's own diff (only the changed segments marked) and the old and new
+  targets as links. The same goes for links that changed since your review. A ⌘/Ctrl-click still opens the link itself.
 - **Source diff view:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
   existing threads inline under their lines (left-side ones under the removed line, outdated ones grouped), a hover
   **+** to comment on a line and shift-click to extend a range within the hunk. Comments on removed lines are posted on

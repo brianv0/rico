@@ -1119,6 +1119,84 @@ export function wordDiff(a, b) {
   return { del: groups.filter((g) => g.del).map((g) => g.del), add: groups.filter((g) => g.ins).map((g) => g.ins), same };
 }
 
+// ---------- a link whose target changed ----------
+
+const URL_DELIM = /^[/.?#=&:;,+~-]$/;
+/**
+ * What changed between two URLs, by segment (the runs between / . ? # = & and the like), as parts in reading order:
+ * [{k: '=' | '-' | '+', t}]. The '=' and '-' parts rebuild a; the '=' and '+' parts rebuild b. Separators left in common
+ * between two changes are folded into them, so two unrelated URLs read as one removal and one insertion.
+ */
+export function urlDiff(a, b) {
+  a = String(a); b = String(b);
+  const tok = (s) => s.match(/[^/.?#=&:;,+~-]+|[\s\S]/g) || [];
+  const x = tok(a);
+  const y = tok(b);
+  let p = 0;
+  while (p < x.length && p < y.length && x[p] === y[p]) p++;
+  let q = 0;
+  while (q < x.length - p && q < y.length - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++;
+  const xm = x.slice(p, x.length - q);
+  const ym = y.slice(p, y.length - q);
+  const runs = []; // {same, xs: [tokens], ys: [tokens]}
+  const push = (same, xt, yt) => {
+    const last = runs[runs.length - 1];
+    if (last && last.same === same) { if (xt !== null) last.xs.push(xt); if (yt !== null) last.ys.push(yt); } else runs.push({ same, xs: xt === null ? [] : [xt], ys: yt === null ? [] : [yt] });
+  };
+  if (xm.length * ym.length > 40000) { // a long middle: one removal and one insertion, without the table
+    if (xm.length || ym.length) runs.push({ same: false, xs: xm, ys: ym });
+  } else {
+    const w = ym.length + 1;
+    const L = new Uint16Array((xm.length + 1) * w);
+    for (let i = xm.length - 1; i >= 0; i--) for (let j = ym.length - 1; j >= 0; j--) L[i * w + j] = xm[i] === ym[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+    let i = 0;
+    let j = 0;
+    while (i < xm.length || j < ym.length) {
+      if (i < xm.length && j < ym.length && xm[i] === ym[j]) { push(true, xm[i++], ym[j++]); }
+      else if (j >= ym.length || (i < xm.length && L[(i + 1) * w + j] >= L[i * w + j + 1])) push(false, xm[i++], null);
+      else push(false, null, ym[j++]);
+    }
+  }
+  // separators alone in common between two changes belong to the change
+  const merged = [];
+  for (let k = 0; k < runs.length; k++) {
+    const r = runs[k];
+    const fold = r.same && k > 0 && k < runs.length - 1 && r.xs.every((t) => URL_DELIM.test(t));
+    const last = merged[merged.length - 1];
+    if ((fold || !r.same) && last && !last.same) { last.xs.push(...r.xs); last.ys.push(...r.ys); continue; }
+    merged.push(fold ? { same: false, xs: [...r.xs], ys: [...r.ys] } : { same: r.same, xs: [...r.xs], ys: [...r.ys] });
+  }
+  const parts = [];
+  const add = (k, t) => { if (!t) return; const last = parts[parts.length - 1]; if (last && last.k === k) last.t += t; else parts.push({ k, t }); };
+  add('=', x.slice(0, p).join(''));
+  for (const r of merged) {
+    if (r.same) add('=', r.xs.join(''));
+    else { add('-', r.xs.join('')); add('+', r.ys.join('')); }
+  }
+  add('=', x.slice(x.length - q).join(''));
+  return parts;
+}
+
+/**
+ * The links of a new block whose target changed against the old block it replaced. Links pair by their text (in order, when the
+ * same text is linked twice). oldLinks, newLinks: [{text, href}]; oldText: the old block's text.
+ *   -> [{i: index in newLinks, old: the old href}] for a link that now goes elsewhere, and {i, old: null} for a link put around
+ *      words that were already there. A link on words that are themselves new is left to the word diff.
+ */
+export function linkChanges(oldLinks, newLinks, oldText = '') {
+  const norm = (s) => String(s).replace(/\s+/g, ' ').trim();
+  const used = new Set();
+  const out = [];
+  const before = norm(oldText);
+  newLinks.forEach((n, i) => {
+    const t = norm(n.text);
+    const j = oldLinks.findIndex((o, k) => !used.has(k) && norm(o.text) === t);
+    if (j >= 0) { used.add(j); if (oldLinks[j].href !== n.href) out.push({ i, old: oldLinks[j].href }); return; }
+    if (t && before.includes(t)) out.push({ i, old: null });
+  });
+  return out;
+}
+
 // ---------- synced margin: text position -> margin position ----------
 
 /**
