@@ -5,7 +5,7 @@ import {
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges } from './lib.js';
+import { patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -1452,13 +1452,13 @@ function paintBlocks() {
     const b = blockLines(el);
     if (isRemoved(el)) { // old-numbered: only left-side comments and threads concern it
       el.classList.add('gone');
-      if (state.leftThreads.some((t) => t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
+      if ([...state.leftThreads, ...state.threads.filter((t) => t.mixed)].some((t) => t.path === state.file.filename && threadCovers(t, b, true))) el.classList.add('has-t');
       continue;
     }
     el.classList.add(diffKind(b, !!el.dataset.mv)); // moved: unchanged lines that now sit elsewhere (inside a new <details>, say)
     // a file-level thread has no lines (GitHub says line 1): it marks no block; its quote, if any, is highlighted by itself
     if (state.threads.some((t) => t.pending && !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-c');
-    if (state.threads.some((t) => !t.fileLevel && t.path === state.file.filename && overlaps(b, t.start, t.end))) el.classList.add('has-t');
+    if ([...state.threads, ...state.leftThreads.filter((t) => t.mixed)].some((t) => !t.fileLevel && t.path === state.file.filename && threadCovers(t, b, false))) el.classList.add('has-t');
   }
   renderMargin();
 }
@@ -1479,12 +1479,40 @@ function groupThreads(list) {
   for (const { root, msgs } of groups.values()) {
     msgs.sort((a, b) => (a.id === root.id ? -1 : b.id === root.id ? 1 : Date.parse(a.createdAt) - Date.parse(b.createdAt)));
     const end = root.line ?? root.originalLine ?? 1;
-    const start = Math.min(end, root.startLine ?? root.originalStartLine ?? end);
-    const th = { id: root.id, kind: 'review', path: root.path, start, end, msgs, side: root.side === 'LEFT' ? 'LEFT' : 'RIGHT', outdated: root.line == null && !root.fileLevel, fileLevel: !!root.fileLevel, info: root.thread || null, pending: !!root.pending };
-    if (th.side === 'LEFT') { removed.push(root.path); left.push(th); continue; } // base-file line numbers: shown in the source diff
+    const side = root.side === 'LEFT' ? 'LEFT' : 'RIGHT';
+    const from = root.startLine ?? root.originalStartLine ?? null;
+    // Made on github.com, a range can start on the other side of the diff: its first line is then numbered in the other file, and
+    // says nothing about this one. The thread stays on its last line (where GitHub shows it); what it covers is read from the diff (threadSpan).
+    const mixed = from != null && root.startSide && root.startSide !== side ? { side: root.startSide, line: from } : null;
+    const start = mixed ? end : Math.min(end, from ?? end);
+    const th = { id: root.id, kind: 'review', path: root.path, start, end, msgs, side, outdated: root.line == null && !root.fileLevel, fileLevel: !!root.fileLevel, info: root.thread || null, pending: !!root.pending, ...(mixed ? { mixed } : {}) };
+    if (th.side === 'LEFT' || mixed) removed.push(root.path); // it needs the old file
+    if (th.side === 'LEFT') { left.push(th); continue; } // base-file line numbers: shown in the source diff
     threads.push(th);
   }
   return { threads, removed, left };
+}
+
+/**
+ * The lines a thread covers when it starts on one side of the diff and ends on the other: {old: Set, new: Set}, read from the
+ * file's diff (so only once the file has loaded). null for every other thread, and for one whose lines the diff no longer has.
+ */
+function threadSpan(th) {
+  if (!th.mixed || th.outdated) return null;
+  const rows = views.get(th.path)?.rows;
+  if (!rows?.length) return null;
+  if (th.spanOf !== rows) {
+    const sp = mixedSpan(rows, th.mixed, { side: th.side, line: th.end });
+    th.spanOf = rows;
+    th.span = sp && { old: new Set(sp.old), new: new Set(sp.new) };
+  }
+  return th.span;
+}
+/** Is this block (its lines b; removed text is numbered in the old file) among the lines the thread is on? */
+function threadCovers(th, b, removed) {
+  const sp = threadSpan(th);
+  if (sp) { const set = removed ? sp.old : sp.new; for (let n = b.s; n <= b.e; n++) if (set.has(n)) return true; return false; }
+  return (th.side === 'LEFT') === removed && overlaps(b, th.start, th.end);
 }
 
 const issueThread = (c) => ({ id: 'i' + c.id, kind: 'issue', msgs: [c], side: 'RIGHT' });
@@ -1587,7 +1615,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const
 function showSuggestions(text, th, c) {
   for (const code of text.querySelectorAll('pre > code.language-suggestion')) {
     const next = code.textContent.replace(/\n$/, '');
-    const old = th.kind === 'review' && th.side !== 'LEFT' && !th.outdated && !th.fileLevel ? views.get(th.path)?.lines?.slice(th.start - 1, th.end) : null;
+    const old = th.kind === 'review' && th.side !== 'LEFT' && !th.outdated && !th.fileLevel && !th.mixed ? views.get(th.path)?.lines?.slice(th.start - 1, th.end) : null;
     const box = el('div', 'sugg');
     box.append(el('div', 'sugg-head', 'Suggested change'));
     for (const r of old ? lineDiff(old, next === '' ? [] : next.split('\n')) : (next === '' ? [] : next.split('\n')).map((t) => ({ type: 'add', text: t }))) {
@@ -1947,7 +1975,10 @@ function renderMargin() {
   for (const it of raw) {
     let blocks;
     if (it.fixed) blocks = it.blocks;
-    else if (it.side === 'LEFT') {
+    else if (threadSpan(it.th)) { // from one side of the diff to the other: all the text between, removed and current, in page order
+      blocks = all.filter((l) => threadCovers(it.th, l.b, l.rm)).map((l) => l.e);
+      if (!blocks.length) { unplaced++; continue; }
+    } else if (it.side === 'LEFT') {
       blocks = oldLeaves.filter((l) => overlaps(l.b, it.start, it.end)).map((l) => l.e); // beside the removed block it is about
       // an old block that was merged into its new self is collapsed, wherever it happens to sit: the thread is beside the merged block
       blocks = blocks.map((e) => (e.closest('.away') && doc.querySelector(`[data-lo="${e.dataset.l}"]`)) || e);
@@ -2628,11 +2659,12 @@ function segmentsFor(range, opts = {}) {
         if (la == null || lz == null) return null;
         const a = Math.max(fi.a, Math.min(la, lz));
         const z = Math.min(fi.b, Math.max(la, lz));
-        return z < a ? null : { lang: fi.lang, rows: src.slice(a - 1, z) };
+        return z < a ? null : { lang: fi.lang, rows: src.slice(a - 1, z), src, a, z };
       };
       const [own, other] = old ? [part(true), part(false)] : [part(false), part(true)]; // the lines of the comment's file, then the other file's
       if (own) segs.push({ kind: 'code', lang: own.lang, text: own.rows.join('\n') });
-      if (other) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: other.rows.map((l) => `${old ? '+' : '-'} ${l}`).join('\n') } : { kind: 'code', lang: other.lang, text: other.rows.join('\n') });
+      // (as everywhere: only the lines the diff adds or removes get the sign; the block's unchanged lines are context)
+      if (other) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: old ? diffLines(other.src, other.a, other.z, '+', (n) => state.diff.added.has(n)) : diffLines(other.src, other.a, other.z, '-', (n) => removedOld.has(n)) } : { kind: 'code', lang: other.lang, text: other.rows.join('\n') });
       continue;
     }
     if (opts.mixed && isRemoved(el) !== old) { // text of the other file: shown as a diff, marking only the lines the diff really removes or adds

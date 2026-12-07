@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffLines,
+import { diffLines, mixedSpan,
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
   parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
@@ -922,4 +922,18 @@ test('diffLines: only lines the diff really changes get the sign; text that move
   assert.equal(diffLines(lines, 1, 5, '-', (n) => n === 1), '- or with `mamba`:\n  \n  ```\n  mamba install ndarray\n  ```');
   assert.equal(diffLines(lines, 4, 4, '+', () => true), '+ mamba install ndarray');
   assert.equal(diffLines(lines, 3, 5, '-', () => false), '  ```\n  mamba install ndarray\n  ```');
+});
+
+test('mixedSpan: a thread from one side of the diff to the other covers the rows between its ends', () => {
+  const rows = parsePatchRows(['@@ -2,9 +2,8 @@', ' ', ' Intro.', ' ', '-Gone paragraph.', '-', ' - keep one', '-- removed item', ' - keep two', '+- added item', ' ', '-Old words.', '+New words.'].join('\n'));
+  // old: 2 '', 3 Intro, 4 '', 5 Gone, 6 '', 7 keep one, 8 removed item, 9 keep two, 10 '', 11 Old words   new: 5 keep one, 6 keep two, 7 added item, 8 '', 9 New words
+  assert.deepEqual(mixedSpan(rows, { side: 'LEFT', line: 5 }, { side: 'RIGHT', line: 7 }), { old: [5, 6, 8], new: [5, 6, 7] });
+  assert.deepEqual(mixedSpan(rows, { side: 'RIGHT', line: 7 }, { side: 'LEFT', line: 11 }), { old: [11], new: [7, 8] });
+  // an unchanged line can be named by either number
+  assert.deepEqual(mixedSpan(rows, { side: 'LEFT', line: 7 }, { side: 'RIGHT', line: 7 }), { old: [8], new: [5, 6, 7] });
+  // not in diff order (GitHub refuses it), or an end that is not in the diff: nothing to read
+  assert.equal(mixedSpan(rows, { side: 'RIGHT', line: 7 }, { side: 'LEFT', line: 5 }), null);
+  assert.equal(mixedSpan(rows, { side: 'LEFT', line: 40 }, { side: 'RIGHT', line: 7 }), null);
+  assert.equal(mixedSpan(rows, { side: 'RIGHT', line: 9 }, { side: 'LEFT', line: 11 }), null); // "New words." comes after "Old words."
+  assert.equal(mixedSpan(rows, { side: 'RIGHT', line: 7 }, { side: 'RIGHT', line: 5 }), null);
 });

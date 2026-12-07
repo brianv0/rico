@@ -67,7 +67,9 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
     with the removed text quoted). The other file's part is quoted as a fenced `diff` block so nothing is lost, lines that
     only moved are not marked as removed or added, and a link in the comment box puts the same selection on the other side;
   - the summary of a folded section (`<details>`) is commented on, quoted and marked like any other line;
-  - existing left-side threads and your drafts sit beside the removed block they are about.
+  - existing left-side threads and your drafts sit beside the removed block they are about;
+  - a thread made on github.com that starts on one side of the diff and ends on the other (GitHub reads it as the rows
+    of the diff between the two) sits beside all of that text, removed and current.
 - **Links that now go somewhere else.** The same words linking to a new URL (or a link put around words that were already
   there, or a `[label]: url` definition that changed far from the paragraph using it) are marked like a changed word. Click,
   tap or press Enter on one for a small box with the URL's own diff (only the changed segments marked) and the old and new

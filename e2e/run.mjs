@@ -1094,6 +1094,37 @@ await step('merged view: the quote reads as the file does where words were struc
     assert.deepEqual(r.other, { side: 'LEFT', line: 11, quoteMd: '> List the versions on your platform with conda:' });
   } finally { fake.state.folded = false; await p9.close(); }
 });
+await step('a thread from github.com that starts on one side of the diff and ends on the other sits beside all the text it covers', async () => {
+  // GitHub takes such a range as the rows of the diff from its start to its end. In docs/removed.md:
+  //   A: from the removed paragraph (old line 5) to the added list item (new line 7)
+  //   B: from the added list item (new line 7) to the old wording of the closing paragraph (old line 16)
+  fake.addComment({ user: { login: 'olga' }, path: 'docs/removed.md', side: 'RIGHT', line: 7, original_line: 7, start_side: 'LEFT', start_line: 5, original_start_line: 5, body: 'Mixed A: paragraph gone, item added?' });
+  fake.addComment({ user: { login: 'olga' }, path: 'docs/removed.md', side: 'LEFT', line: 16, original_line: 16, start_side: 'RIGHT', start_line: 7, original_start_line: 7, body: 'Mixed B: from the new item to the old closing words' });
+  const p10 = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  try {
+    await p10.goto(`http://localhost:${PORT}/#pr=acme%2Fdocs%237&f=docs%2Fremoved.md`);
+    await p10.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/removed.md' && document.querySelectorAll('#margin .thread').length >= 2 && document.querySelector('#doc .rm'), null, { timeout: 15000 });
+    const beside = (text) => p10.evaluate((text) => {
+      const it = window.__rico.views.get('docs/removed.md').marginItems.find((m) => m.card.innerText.includes(text));
+      return it && it.blocks.map((b) => `${b.closest('.rm') ? 'old' : 'new'}: ${b.textContent.replace(/\s+/g, ' ').trim()}`);
+    }, text);
+    assert.deepEqual(await beside('Mixed A'), ['old: This paragraph was removed entirely.', 'new: keep one', 'old: removed item', 'new: keep two', 'new: added item'], JSON.stringify(await beside('Mixed A')));
+    assert.deepEqual(await beside('Mixed B'), ['new: added item', 'new: Name Value', 'new: a 1', 'old: b 2', 'new: c 3', 'old: Old wording of the closing paragraph.'], JSON.stringify(await beside('Mixed B')));
+    // the blocks it covers are marked as commented on, on both sides, and no others
+    const marked = await p10.evaluate(() => [...document.querySelectorAll('#doc [data-l].has-t')].filter((e) => !e.closest('.away')).map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+    for (const t of ['This paragraph was removed entirely.', 'removed item', 'added item', 'b 2', 'c 3']) assert.ok(marked.includes(t), `${t} is marked: ${JSON.stringify(marked)}`);
+    assert.ok(!marked.some((t) => /New wording|fresh|Intro/.test(t)), 'nothing outside the two ranges: ' + JSON.stringify(marked));
+    await p10.locator('#margin .thread', { hasText: 'Mixed A' }).hover();
+    assert.deepEqual(await p10.evaluate(() => [...document.querySelectorAll('#doc .hl')].map((e) => e.textContent.trim())), ['This paragraph was removed entirely.', 'keep one', 'removed item', 'keep two', 'added item'], 'hovering lights all of it');
+    await p10.screenshot({ path: path.join(root, 'e2e', 'mixed-thread.png') });
+    await p10.mouse.move(5, 5);
+    // in the source diff each is under the line GitHub puts it on: its last one
+    const c10 = p10.locator('.file-card[data-path="docs/removed.md"]');
+    await c10.getByRole('button', { name: 'Source diff' }).click();
+    assert.match(await c10.locator('tr.d-add[data-new="7"]').locator('xpath=following-sibling::tr[1]').innerText(), /Mixed A/);
+    assert.match(await c10.locator('tr.d-del[data-old="16"]').locator('xpath=following-sibling::tr[1]').innerText(), /Mixed B/);
+  } finally { fake.state.comments = fake.state.comments.filter((c) => !/^Mixed [AB]/.test(c.body)); await p10.close(); }
+});
 await step('removed text: red tint, text in the same column as kept text, and its red bar in the same gutter', async () => {
   const p6 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   await p6.goto(`http://localhost:${PORT}/#pr=acme%2Fdocs%237&f=docs%2Fplan.md`);

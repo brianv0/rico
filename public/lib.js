@@ -902,6 +902,25 @@ export function parsePatchRows(patch) {
 }
 
 /**
+ * A review thread made on github.com can start on one side of the diff and end on the other. GitHub reads such a range as the rows
+ * of the diff from its start to its end, so that is what it covers: the removed lines among them in the old file, the rest (added
+ * or unchanged) in the new. start, end: {side, line}. -> { old: [old-file lines], new: [new-file lines] }, or null when an end is
+ * not in the diff or they are not in diff order (GitHub refuses those, but the diff can have moved on since).
+ */
+export function mixedSpan(rows, start, end) {
+  const at = (p) => rows.findIndex((r) => (p.side === 'LEFT' ? (r.type === 'del' || r.type === 'ctx') && r.old === p.line : (r.type === 'add' || r.type === 'ctx') && r.new === p.line));
+  const i = at(start);
+  const j = at(end);
+  if (i < 0 || j < 0 || i > j) return null;
+  const out = { old: [], new: [] };
+  for (const r of rows.slice(i, j + 1)) {
+    if (r.type === 'del') out.old.push(r.old);
+    else if (r.type === 'add' || r.type === 'ctx') out.new.push(r.new);
+  }
+  return out;
+}
+
+/**
  * Commit comments are anchored by *position*: the line's index in the file's patch, counting from 1 just below the first
  * "@@" header, and on through every later line (later "@@" headers included). -> position | null when the line is not in the diff.
  * side LEFT is an old-file line (a removed line, or context by its old number); RIGHT a new-file line.
