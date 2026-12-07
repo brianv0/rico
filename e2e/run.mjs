@@ -228,9 +228,14 @@ await step('source diff: "+" comments on a line, shift-click extends inside the 
   assert.equal(await range(), 'Comments on lines 5–6');
   assert.equal(await page.locator('.d-sel').count(), 2);
   await page.keyboard.press('Escape');
-  await num('RIGHT', 13).click({ modifiers: ['Shift'] }); // another hunk: a range cannot cross it, so this starts fresh
-  assert.equal(await range(), 'Comments on line 13');
+  await num('RIGHT', 13).click({ modifiers: ['Shift'] }); // another hunk: GitHub takes a range into it, as both ends are lines of the diff
+  assert.equal(await range(), 'Comments on lines 5–13');
+  assert.equal(await page.locator('.d-sel').count(), 8, 'lines 5–10 and 12–13: line 11 is between the hunks, so not on this page');
+  assert.equal(await page.locator('#c-qinc').isChecked(), true, 'the quote is kept: github.com shows such a thread with only the lines of its last hunk');
+  assert.deepEqual(await page.evaluate(() => window.__rico.state.pending.segments.map((x) => x.text)), ['Second paragraph is hard wrapped\nacross two lines for testing.\n\n- item one\n- item two\n', 'const a = 1;\nconst b = 2;'], 'one piece of the quote per hunk, nothing made up for the gap');
   await page.keyboard.press('Escape');
+  await num('RIGHT', 13).click(); await page.keyboard.press('Escape'); // a plain click starts again
+  assert.equal(await page.locator('.d-sel').count(), 0, 'closing the box clears the marked lines');
   await num('LEFT', 2).click(); // the removed line
   assert.equal(await range(), 'Comments on removed line 2');
   await page.fill('#c-body', 'Why was this subtitle removed?');
@@ -345,16 +350,22 @@ await step('selection across paragraphs maps to the full line range', async () =
   assert.equal(await page.locator('#rc-label').innerText(), 'Finish review');
   assert.equal(await page.locator('#rc-count').innerText(), '1');
 });
-await step('range spanning two hunks clamps to the best hunk and says so', async () => {
+await step('a range that runs from one hunk into the next is anchored on both ends, and keeps its quote', async () => {
   await drag('item two', 'const a');
-  const t = await composerText();
-  assert.match(t, /You selected lines 9–12; GitHub can anchor lines 9–10 \(one hunk\)/);
+  assert.equal(await composerText(), 'Comments on lines 9–12');
+  assert.equal(await page.locator('#c-qinc').isChecked(), true, 'github.com shows only the last hunk of such a range, so the quote goes along');
   await page.fill('#c-body', 'Spans hunks.');
   assert.equal(await page.locator('#c-review').innerText(), 'Add to review', 'a pending review exists now');
   const op = await sendAndWait('Control+Shift+Enter');
-  assert.equal(op.start_line, 9); assert.equal(op.line, 10);
-  assert.equal(op.body, '_Selected lines 9–12 of `docs/plan.md`. GitHub can only anchor lines 9–10 here, but this comment is about all of lines 9–12._\n\n> item two\n\n```js\nconst a = 1;\n```\n\nSpans hunks.\n\n<details><summary>Full selection: lines 9–12 of <code>docs/plan.md</code> at abc1234</summary>\n\n````\n- item two\n\n```js\nconst a = 1;\n````\n\n</details>');
+  assert.equal(op.start_line, 9); assert.equal(op.line, 12); assert.equal(op.side, 'RIGHT');
+  assert.equal(op.body, '> item two\n\n```js\nconst a = 1;\n```\n\nSpans hunks.');
   assert.equal(fake.ops.filter((o) => o.op === 'pending.create').length, 1, 'one pending review, reused');
+});
+await step('a range whose end is outside the diff is cut back to the last line that is in it, and says so', async () => {
+  await drag('item two', 'Far away');
+  assert.match(await composerText(), /^You selected lines 9–16; GitHub can anchor lines 9–14 \(the rest is outside the diff\)\. The full quote is included\.$/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#composer', { state: 'hidden' });
 });
 await step('selection outside the diff of a changed file is a file-level review comment with a quote, and sits beside the text it quotes', async () => {
   await drag('Far away', 'the diff');
@@ -1545,7 +1556,7 @@ await step('Suggest edit: an empty replacement deletes the lines; offered only w
   await deleteMine(page.locator('#margin .thread', { has: page.locator('.sugg') }));
   const why = async (a, b) => { await dragRaw(a, b); await page.waitForSelector('#selbar:not([hidden])'); const d = await page.locator('#sb-suggest').isDisabled(); const t = await page.locator('#sb-suggest').getAttribute('title'); await page.mouse.click(5, 5); await page.waitForSelector('#selbar', { state: 'hidden' }); return { d, t }; };
   const hunks = await why('item two', 'const a');
-  assert.equal(hunks.d, true); assert.match(hunks.t, /another hunk/);
+  assert.equal(hunks.d, true); assert.match(hunks.t, /from one part of the diff into another/, 'a comment may cross hunks, a suggestion may not');
   await page.locator('#files button[data-path="docs/removed.md"]').click();
   await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/removed.md' && document.querySelector('#doc .rm'));
   const removed = await why('This paragraph', 'removed entirely');

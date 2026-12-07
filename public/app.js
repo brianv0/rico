@@ -1051,7 +1051,7 @@ function renderSource(v) {
 }
 
 // Click a line's "+" (or its number) to comment on it; shift-click another line on the same side
-// to extend to a range. A multi-line comment must stay inside one hunk, so the range stops there.
+// to extend to a range, in the same hunk or a later one (GitHub takes both, as long as each end is a line of the diff).
 function onLineClick(v, cell, shift) {
   if (state.pending && $('#c-body').value.trim()) return;
   const side = cell.dataset.side;
@@ -1059,22 +1059,25 @@ function onLineClick(v, cell, shift) {
   if (!line) return;
   let start = line;
   let end = line;
-  const hunk = (v.srcHunks || []).map((h) => (side === 'LEFT' ? h.left : h.right)).find((r) => r && line >= r.start && line <= r.end);
-  if (shift && v.srcAnchor && v.srcAnchor.side === side && hunk && v.srcAnchor.line >= hunk.start && v.srcAnchor.line <= hunk.end) {
+  if (shift && v.srcAnchor && v.srcAnchor.side === side) {
     start = Math.min(v.srcAnchor.line, line);
     end = Math.max(v.srcAnchor.line, line);
   } else v.srcAnchor = { side, line };
   const numOf = (tr) => Number(side === 'LEFT' ? tr.dataset.old : tr.dataset.new); // '' (no number on this side) becomes 0
   const rows = v.srcRows.filter((tr) => numOf(tr) >= start && numOf(tr) <= end);
-  const text = rows.map((tr) => tr.querySelector('.d-code').textContent).join('\n');
-  const segments = [{ kind: 'code', lang: '', text }];
+  // one piece of the quote per hunk: the lines between two hunks are not on this page, so nothing is made up for them
+  const hunkOf = (tr) => (v.srcHunks || []).findIndex((h) => { const r = side === 'LEFT' ? h.left : h.right; return r && numOf(tr) >= r.start && numOf(tr) <= r.end; });
+  const parts = new Map();
+  for (const tr of rows) { const k = hunkOf(tr); parts.set(k, [...(parts.get(k) || []), tr.querySelector('.d-code').textContent]); }
+  const segments = [...parts.values()].map((ls) => ({ kind: 'code', lang: '', text: ls.join('\n') }));
+  const text = plainQuote(segments);
   const range = document.createRange();
   range.selectNodeContents(rows[rows.length - 1]);
   const rect = rows[0].getBoundingClientRect();
   const last = rows[rows.length - 1].getBoundingClientRect();
   showComposer({
-    start, end, side, quote: text, segments, quoteMd: formatQuote(segments), anchor: { start, end, exact: true },
-    includeDefault: false, // GitHub already shows these lines
+    start, end, side, quote: text, segments, quoteMd: formatQuote(segments), anchor: { start, end, exact: true, hunks: parts.size },
+    includeDefault: parts.size > 1, // GitHub already shows these lines, but of a range across hunks only those of its last hunk
     range, rows, view: v, about: '',
     rect: { left: rect.left, right: last.right, top: rect.top, bottom: last.bottom, width: last.right - rect.left, height: last.bottom - rect.top },
   });
@@ -2810,7 +2813,8 @@ function finishSelection(start, end, segments, range, opts = {}) {
   const touchesRemoved = !!opts.touchesRemoved;
   return {
     start, end, side, quote, segments, quoteMd: formatQuote(segments), anchor, range: range.cloneRange(), touchesRemoved,
-    includeDefault: !anchor || !anchor.exact || !whole || touchesRemoved, // a quote only helps when it adds information
+    // a quote only helps when it adds information; across hunks it does: github.com shows such a thread with only the lines of its last hunk
+    includeDefault: !anchor || !anchor.exact || anchor.hunks > 1 || !whole || touchesRemoved,
   };
 }
 
@@ -2850,7 +2854,7 @@ function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false) {
   if (!anchor && fileLevel) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on this file, with this quote.`, warn: true };
   if (!anchor) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on the ${where()}, with this quote.`, warn: true };
   if (anchor.exact) return { text: `Comments on ${span(anchor.start, anchor.end)}`, warn: false };
-  return { text: `You selected ${span(start, end)}; GitHub can anchor ${span(anchor.start, anchor.end)} (${isCommit() ? 'a commit comment is on one line' : 'one hunk'}). The full quote is included.`, warn: true };
+  return { text: `You selected ${span(start, end)}; GitHub can anchor ${span(anchor.start, anchor.end)} (${isCommit() ? 'a commit comment is on one line' : 'the rest is outside the diff'}). The full quote is included.`, warn: true };
 }
 
 // ---------- selection icons + composer (both sit in the right margin, like Google Docs) ----------

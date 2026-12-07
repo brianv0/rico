@@ -45,12 +45,16 @@ test('parsePatch tolerates stripped blank context lines and missing patch', () =
   assert.deepEqual(parsePatch(undefined).hunks, []);
 });
 
-test('clampRange picks the hunk with most overlap', () => {
-  const hunks = [{ start: 1, end: 4 }, { start: 21, end: 23 }];
-  assert.deepEqual(clampRange(2, 3, hunks), { start: 2, end: 3, exact: true });
-  assert.deepEqual(clampRange(3, 30, hunks), { start: 21, end: 23, exact: false });
-  assert.deepEqual(clampRange(2, 25, hunks), { start: 2, end: 4, exact: false });
+test('clampRange: both ends must be lines of the diff, in one hunk or not; an end outside it moves inwards', () => {
+  const hunks = [{ start: 1, end: 4 }, { start: 21, end: 23 }, { start: 40, end: 44 }];
+  assert.deepEqual(clampRange(2, 3, hunks), { start: 2, end: 3, exact: true, hunks: 1 });
+  assert.deepEqual(clampRange(2, 22, hunks), { start: 2, end: 22, exact: true, hunks: 2 }, 'from one hunk into the next: as selected');
+  assert.deepEqual(clampRange(3, 42, hunks), { start: 3, end: 42, exact: true, hunks: 3 }, 'a hunk wholly inside the range counts too');
+  assert.deepEqual(clampRange(3, 30, hunks), { start: 3, end: 23, exact: false, hunks: 2 }, 'the end is between hunks: back to the last line of the diff before it');
+  assert.deepEqual(clampRange(10, 22, hunks), { start: 21, end: 22, exact: false, hunks: 1 }, 'the start is between hunks: on to the next line of the diff');
+  assert.deepEqual(clampRange(2, 15, hunks), { start: 2, end: 4, exact: false, hunks: 1 });
   assert.equal(clampRange(10, 15, hunks), null);
+  assert.equal(clampRange(2, 3, []), null);
 });
 
 test('word counting ignores markers and punctuation-only tokens', () => {
@@ -410,6 +414,8 @@ test('buildLineComment: exact anchor is just the comment; clamped or quoted adds
   const base = { path: 'a.md', start: 3, end: 3, side: 'RIGHT', anchor: { start: 3, end: 3, exact: true }, body: 'Hi', quoteMd: '> words' };
   assert.deepEqual(buildLineComment(base), { path: 'a.md', line: 3, side: 'RIGHT', body: 'Hi' });
   assert.equal(buildLineComment({ ...base, includeQuote: true }).body, '> words\n\nHi');
+  assert.equal(buildLineComment({ ...base, anchor: { ...base.anchor, hunks: 2 } }).body, '> words\n\nHi', 'across hunks the quote goes along unless told otherwise: github.com shows only the last hunk');
+  assert.equal(buildLineComment({ ...base, anchor: { ...base.anchor, hunks: 2 }, includeQuote: false }).body, 'Hi');
   const clamped = buildLineComment({ ...base, start: 3, end: 9, anchor: { start: 5, end: 6, exact: false }, about: 'node “A”', side: 'LEFT' });
   assert.deepEqual(clamped, { path: 'a.md', line: 6, side: 'LEFT', start_line: 5, start_side: 'LEFT', body: '_Re: node “A”_\n\n_Selected lines 3–9 of `a.md` (old file). GitHub can only anchor lines 5–6 here, but this comment is about all of lines 3–9._\n\n> words\n\nHi' });
 });
@@ -451,7 +457,9 @@ test('canSuggest: only whole new-file lines inside one hunk, with a reason other
   assert.match(canSuggest({ ...ok, side: 'LEFT' }).reason, /removed text/);
   assert.match(canSuggest({ ...ok, touchesRemoved: true }).reason, /removed text/);
   assert.match(canSuggest({ side: 'RIGHT', anchor: null }).reason, /outside the diff/);
-  assert.match(canSuggest({ ...ok, anchor: { start: 5, end: 6, exact: false } }).reason, /another hunk/);
+  assert.match(canSuggest({ ...ok, anchor: { start: 5, end: 6, exact: false } }).reason, /outside the diff/);
+  assert.match(canSuggest({ ...ok, anchor: { start: 3, end: 14, exact: true, hunks: 2 } }).reason, /from one part of the diff into another/, 'a comment may cross hunks; a suggestion replaces lines within one');
+  assert.equal(canSuggest({ ...ok, anchor: { start: 3, end: 4, exact: true, hunks: 1 } }).ok, true);
   assert.equal(canSuggest(null).ok, false);
 });
 

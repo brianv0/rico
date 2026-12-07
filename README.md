@@ -124,7 +124,8 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
 - **Suggest edit.** The pill's second icon opens an editor with the *raw markdown source lines* the selection covers and a live
   red/green preview; it posts a GitHub ` ```suggestion ` comment (the author sees *Apply suggestion*). Suggestions replace whole
   lines, and GitHub applies them only on new-file (right-side) lines inside one hunk: the icon is disabled, with the reason as its
-  tooltip (on a phone, as a line in the selection sheet), for removed text or a selection that spans hunks. An empty replacement
+  tooltip (on a phone, as a line in the selection sheet), for removed text or a selection that spans hunks (a comment may span
+  them; a suggestion is kept to one). An empty replacement
   suggests deleting the lines. Existing suggestions render in threads as a diff against the lines they replace. A suggestion is a
   normal comment: *Comment* posts it now, *Start a review* batches it.
   **Outside the diff** the same editor still works, but GitHub has no line to apply a suggestion to (on a file comment it draws a
@@ -279,8 +280,10 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 ## How it works
 - markdown-it stamps every rendered block with its source line range (`token.map`).
 - A selection is mapped to source lines; inside a hard-wrapped paragraph the line is refined by word position.
-- GitHub only accepts comments on lines inside the diff, and a multi-line range must sit in one hunk.
-  Rico clamps to the hunk with the most overlap, tells you when it did, and quotes the full selection in the comment.
+- GitHub only accepts comments on lines inside the diff: both ends of a range must be such lines, in the same hunk or not.
+  A selection that runs from one hunk into a later one is anchored as selected, and keeps its quote, because github.com shows
+  such a thread with only the lines of its last hunk. An end that is outside the diff is moved back to the nearest line inside
+  it; Rico tells you when it did, and quotes the full selection in the comment.
   Selections wholly outside the diff become a file-level review comment with a quote (a PR comment for a reference-only file).
 - **Quotes.** A comment keeps GitHub's native line range; the body can also quote the relevant parts of
   your selection: prose as a blockquote, code (and D2) as a fenced block of the source lines with its
@@ -358,7 +361,8 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
   comments, but resolve/reopen and *Start a review* are not offered or fail with GitHub's message.
 - Replying inside a thread while you have a pending review adds the reply to that review (GitHub refuses a separate one), so it is
   posted when you finish the review. This needs GraphQL.
-- GitHub doesn't document whether a multi-line comment may span hunks, so Rico stays within one (and says so).
+- GitHub doesn't document that a multi-line comment may span hunks, but it accepts one on either side of the diff (checked
+  against github.com, hunks far apart included), so Rico posts them. A suggestion is still kept to one hunk.
 - The Conversation, Commits and Checks tabs open on GitHub; Rico only reviews files.
 - No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes or footnotes.
 - Mermaid element mapping covers flowcharts and sequence diagrams; other types comment on the whole block.

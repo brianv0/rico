@@ -189,20 +189,17 @@ export function parsePatch(patch) {
 }
 
 /**
- * Clamp a wanted source-line range to what GitHub can anchor a comment to.
- * A multi-line comment must sit inside one hunk, so pick the hunk with the largest overlap.
- * Returns {start, end, exact} or null when the range touches no hunk.
+ * Clamp a wanted source-line range to what GitHub can anchor a comment to: both ends must be lines of the diff. They need not
+ * be in the same hunk (GitHub takes a range that runs from one hunk into a later one), so each end only moves inwards to the
+ * nearest line that is in the diff.
+ * Returns {start, end, exact, hunks (how many the range touches)} or null when the range touches no hunk.
  */
 export function clampRange(start, end, hunks) {
-  let best = null;
-  for (const h of hunks) {
-    const s = Math.max(start, h.start);
-    const e = Math.min(end, h.end);
-    if (s > e) continue;
-    const len = e - s + 1;
-    if (!best || len > best.len) best = { start: s, end: e, len };
-  }
-  return best ? { start: best.start, end: best.end, exact: best.start === start && best.end === end } : null;
+  const hit = hunks.filter((h) => h.start <= end && h.end >= start);
+  if (!hit.length) return null;
+  const s = Math.max(start, Math.min(...hit.map((h) => h.start)));
+  const e = Math.min(end, Math.max(...hit.map((h) => h.end)));
+  return { start: s, end: e, exact: s === start && e === end, hunks: hit.length };
 }
 
 /** Number of "words" (whitespace-separated tokens containing a letter or digit). */
@@ -367,7 +364,7 @@ export function rangeDetails(c, { maxLine = 240, maxLines = 40 } = {}) {
 /**
  * One review comment, formatted for GitHub's line-comment API ({path, line, side, start_line?, start_side?, body}).
  * The body is: an optional "Re:" note (a diagram element), a note when the range was clamped to the diff, the
- * quote (only when `includeQuote`, or by default when the anchor is not exact), then the comment itself.
+ * quote (only when `includeQuote`, or by default when the anchor is not exact or runs across hunks), then the comment itself.
  * Needs c.anchor; use buildPrComment for text outside the diff.
  */
 export function buildLineComment(c) {
@@ -378,7 +375,7 @@ export function buildLineComment(c) {
     const old = c.side === 'LEFT' ? ' (old file)' : '';
     parts.push(`_Selected ${spanOf(c.start, c.end)} of \`${c.path}\`${old}. GitHub can only anchor ${spanOf(c.anchor.start, c.anchor.end)} here, but this comment is about all of ${spanOf(c.start, c.end)}._`);
   }
-  const include = c.includeQuote !== undefined ? c.includeQuote : !c.anchor.exact;
+  const include = c.includeQuote !== undefined ? c.includeQuote : !c.anchor.exact || c.anchor.hunks > 1; // across hunks github.com shows only the last hunk's lines
   if (include && quote) parts.push(quote);
   parts.push(c.body);
   if (!c.anchor.exact && c.lines?.length) parts.push(rangeDetails(c));
@@ -393,12 +390,13 @@ export function buildLineComment(c) {
 
 // ---------- suggested edits ----------
 
-/** Can this selection carry a GitHub suggestion? Only whole new-file lines inside one hunk can. */
+/** Can this selection carry a GitHub suggestion? Only whole new-file lines inside one hunk can (a comment may cross hunks; a suggestion is kept to one). */
 export function canSuggest(sel) {
   if (!sel) return { ok: false, reason: 'Select some text first.' };
   if (sel.side === 'LEFT' || sel.touchesRemoved) return { ok: false, reason: 'Suggestions edit the new file, and this is removed text.' };
   if (!sel.anchor) return { ok: false, reason: 'This text is outside the diff, so GitHub cannot attach a suggestion to it.' };
-  if (!sel.anchor.exact) return { ok: false, reason: 'Part of the selection is outside the diff or in another hunk. Select within one hunk.' };
+  if (!sel.anchor.exact) return { ok: false, reason: 'Part of the selection is outside the diff. Select lines the pull request changed, or the few around them.' };
+  if (sel.anchor.hunks > 1) return { ok: false, reason: 'The selection runs from one part of the diff into another, and a suggestion replaces lines within one. Select within one hunk.' };
   return { ok: true, reason: '' };
 }
 

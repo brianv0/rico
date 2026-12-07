@@ -55,14 +55,16 @@ paragraph the line is refined by counting words, because a block alone would ove
 
 ## GitHub constraints
 
-GitHub only accepts a review comment on a line that appears in the pull request diff, and a
-multi-line comment must stay within a single hunk. Rico therefore clamps a selection to the hunk
-with the most overlap and says so, and quotes the full selection in the comment body.
+GitHub only accepts a review comment on a line that appears in the pull request diff; for a
+multi-line comment that means both of its ends, which may be in different hunks. Rico therefore
+moves an end that is outside the diff back to the nearest line inside it and says so, and quotes
+the full selection in the comment body.
 
 | Situation | Result |
 |-----------|--------|
 | Selection inside one hunk | Anchored exactly |
-| Selection spans two hunks | Clamped to the larger overlap, quote included |
+| Selection runs from one hunk into a later one | Anchored exactly, quote included (github.com shows only the last hunk's lines) |
+| Selection starts or ends outside the diff | That end moves to the nearest line in the diff, quote included |
 | Selection outside the diff | Added to the review summary with a quote |
 
 ## API
