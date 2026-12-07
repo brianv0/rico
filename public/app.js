@@ -5,7 +5,7 @@ import {
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, removalPlan, proposalOld, findLines, oldToNewMap, wordDiff, diffGroups } from './lib.js';
+import { patchHunkRanges, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -971,15 +971,25 @@ function renderRemoved(v) {
   // which blocks went and where they are shown follows GitHub's rich diff, not the line diff's order (see removalPlan)
   const chain = (e, root) => { const c = []; for (let a = e.parentElement; a && a !== root; a = a.parentElement) c.unshift(a.tagName); return c.join('>'); };
   const desc = (l, root) => ({ ...l.b, tag: l.e.tagName, chain: chain(l.e, root) });
-  const similar = pairBlocks(oldLeaves.map((l) => l.e.textContent), newLeaves.map((l) => l.e.textContent), 0.5).map(([i, j]) => [i, j]);
+  // (pairs by what the blocks say are for removed blocks alone: with nothing removed, every block against every block is wasted)
+  const similar = v.rows.some((r) => r.type === 'del') ? pairBlocks(oldLeaves.map((l) => l.e.textContent), newLeaves.map((l) => l.e.textContent), 0.5).map(([i, j]) => [i, j]) : [];
   const plan = removalPlan(v.rows, oldLeaves.map((l) => desc(l, old)), newLeaves.map((l) => desc(l, v.doc)), similar);
   for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1'; // unchanged lines in a new place: they count as changed
   for (const g of plan.groups) {
     const target = g.before >= 0 ? newLeaves[g.before] : null;
-    const prev = g.prev >= 0 ? { e: newLeaves[g.prev].e, b: { e: g.afterNew } } : null; // (an item or a row goes back after the one it followed)
+    const prev = g.prev >= 0 ? { e: newLeaves[g.prev].e, b: { e: newLeaves[g.prev].b.e } } : null; // (an item or a row goes back after the one it followed, and only that one)
+    let last = null; // the one placed before it: [old element, its clone]
     for (const j of g.old) {
-      const c = placeRemoved(v, old, oldLeaves[j].e, target, prev, g.afterNew);
-      if (prev && c && c.previousSibling === prev.e) prev.e = c; // the next one follows it, so they keep their order
+      const L = oldLeaves[j].e;
+      let c;
+      // the next item of the same removed list (or row of the same table) joins the one before it: one list, numbered on
+      if (last && (L.tagName === 'LI' || L.tagName === 'TR') && last[0].parentElement === L.parentElement && last[1].tagName === L.tagName && last[1].parentNode) {
+        c = L.cloneNode(true);
+        if (last[1].classList.contains('rm')) { c.classList.add('rm'); c.title = last[1].title; }
+        last[1].after(c);
+      } else c = placeRemoved(v, old, L, target, prev, g.afterNew);
+      last = c ? [L, c] : null;
+      if (prev && c && c.previousSibling === prev.e) { prev.e = c; prev.b.e = g.afterNew; } // the next one follows it, so they keep their order
       // word-level marks, between a removed block and the one that took its place
       if (c && g.pair !== undefined && !(mergeWordsOn && mergeWords(c, target.e))) markWords(c, target.e);
     }
@@ -1377,7 +1387,8 @@ function threadCard(th, rerender) {
     const d = msgEl(m, th, rerender);
     if (i === 0 && (th.outdated || th.fileLevel)) {
       const [label, tip] = th.fileLevel
-        ? th.lost ? ['Outside the diff · text not found', 'The lines this edit was suggested for are no longer in the file as they were']
+        ? th.applied ? ['Outside the diff · applied', 'The file now reads as this edit proposed']
+          : th.lost ? ['Outside the diff · text not found', 'The lines this edit was suggested for are no longer in the file as they were']
           : (parseQuote(th.msgs[0].body).lines ? ['Outside the diff', 'On text the diff does not include. GitHub shows it as a comment on the file'] : ['On the file', 'A comment on the file, not on any of its lines'])
         : movedOrChanged(th) ? (th.reanchor.how === 'fuzzy' ? ['Outdated · probably here', 'The text changed after this was written. This is the closest match'] : ['Outdated · moved', 'The lines changed after this was written. The same text was found here'])
           : state.reanchored.get(rkey(th)) === null ? ['Outdated · text not found', 'The text this was written on is no longer in the file'] : ['Outdated', 'The lines this was written on have changed since'];
@@ -1529,9 +1540,14 @@ function issueBlocks(th, path, leaves) {
   // An edit suggested outside the diff says what the lines were: when the file has moved on, they are looked for again
   const was = th.fileLevel ? proposalOld(th.msgs[0].body) : null;
   if (was?.length) {
-    const at = findLines(views.get(path)?.lines || [], was, start);
+    const lines = views.get(path)?.lines || [];
+    const next = proposalNew(th.msgs[0].body) || [];
+    let at = findLines(lines, was, start);
+    let n = was.length;
+    th.applied = false;
+    if (!at && next.length) { at = findLines(lines, next, start); n = next.length; th.applied = !!at; } // not as it was, but as proposed: the edit was made
     th.lost = !at;
-    if (at) { start = at; end = at + was.length - 1; }
+    if (at) { start = at; end = at + n - 1; }
   }
   const blocks = leaves.filter((l) => overlaps(l.b, start, end)).map((l) => l.e);
   return blocks.length ? blocks : null;
@@ -2335,7 +2351,7 @@ const phoneMq = matchMedia(PHONE_QUERY);
 let touchSel = 0;
 let sbPress = false; // a finger is on the bar: the selection may blink out, the bar stays until its button has been pressed
 selbar.addEventListener('pointerdown', (e) => { sbPress = true; e.preventDefault(); });
-for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (sbPress) setTimeout(() => { sbPress = false; }, 400); }); // on the window: the press may be released off the bar
+for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (sbPress) setTimeout(() => { sbPress = false; const s = window.getSelection(); if (!selbar.hidden && !state.pending && (!s || s.isCollapsed || !s.rangeCount)) hideSelbar(); }, 400); }); // (a selection lost meanwhile takes the bar with it) // on the window: the press may be released off the bar
 // on a phone the selection settles after a pause: show the bar, and lift the page if the bar would cover the end of the selection
 // The selection the reader made by hand, kept so Sentence / Paragraph / Section always measure from it: Section then Sentence goes
 // back down, and pressing the chosen size again returns to the hand-made selection.

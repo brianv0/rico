@@ -106,3 +106,11 @@ test('the keyboard inset is what the visual viewport leaves uncovered at the bot
   assert.equal(keyboardInset(844, { height: 508, offsetTop: 0 }), 336);
   assert.equal(keyboardInset(844, { height: 508, offsetTop: 100 }), 236, 'the page was pushed up by 100');
 });
+
+test('chipLabel names a pull request comment as a comment, not a thread', async () => {
+  const { chipLabel } = await import('../public/mobile.js');
+  const th = { kind: 'review', info: {} };
+  const note = { kind: 'issue' };
+  assert.equal(chipLabel([{ th: note }]), '1 comment on this passage');
+  assert.equal(chipLabel([{ th }, { th: note }, { th: note }]), '1 open thread and 2 comments on this passage');
+});

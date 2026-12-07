@@ -64,10 +64,13 @@ export function spreadChips(wants, gap = CHIP_GAP) {
 }
 
 export const chipLabel = (items, whole = false) => {
-  const n = items.length;
-  const st = chipState(items);
+  // a comment on the pull request placed beside the text is not a thread: it is counted by its own name
+  const threads = items.filter((it) => it.th.kind !== 'issue');
+  const notes = items.length - threads.length;
+  const st = chipState(threads);
   const what = st === 'open' ? 'open thread' : st === 'pending' ? 'pending comment' : 'resolved thread';
-  return `${n} ${what}${n > 1 ? 's' : ''} on this ${whole ? 'file' : 'passage'}`;
+  const say = (n, w) => (n ? `${n} ${w}${n > 1 ? 's' : ''}` : '');
+  return `${[say(threads.length, what), say(notes, 'comment')].filter(Boolean).join(' and ')} on this ${whole ? 'file' : 'passage'}`;
 };
 
 /** The heading a block sits under, as plain text ('' when there is none above it). */

@@ -807,3 +807,9 @@ test('proposalOld / findLines: an edit suggested outside the diff is found again
   assert.equal(findLines(file, ['keep me', 'old line'], 6), 5);
   assert.equal(findLines(file, ['gone'], 1), 0);
 });
+
+test('proposalNew: the lines as an out-of-diff edit proposed them, to tell an applied edit from lost text', async () => {
+  const { proposalNew } = await import('../public/lib.js');
+  assert.deepEqual(proposalNew(proposalBody(['keep me', 'old line'], 'keep me\nnew line')), ['keep me', 'new line']);
+  assert.equal(proposalNew('plain'), null);
+});

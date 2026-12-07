@@ -408,6 +408,12 @@ export function proposalOld(body) {
   if (!rows.every((r) => /^[-+ ]/.test(r) || r === '')) return null;
   return rows.filter((r) => r[0] !== '+').map((r) => r.slice(1));
 }
+/** The lines as proposed, from a proposalBody comment (its unchanged and added rows). -> [line] | null */
+export function proposalNew(body) {
+  if (!proposalOld(body)) return null;
+  const m = /(^|\n)(`{3,})diff\n([\s\S]*?)\n\2(\n|$)/.exec(String(body || '').replace(/\r/g, ''));
+  return m[3].split('\n').filter((r) => r[0] !== '-').map((r) => r.slice(1));
+}
 
 /** Where a run of lines sits in a file now: the 1-based line of the match nearest to `hint`, or 0 when it is not there. */
 export function findLines(lines, want, hint = 1) {
