@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
 
 test('parsePrRef accepts urls and short forms', () => {
@@ -474,6 +474,13 @@ test('removalPlan: what was removed is shown by its replacement, or grouped wher
   // one block, edited: it shares unchanged lines with its new self
   const r3 = parsePatchRows(['@@ -1,3 +1,3 @@', ' ```', '-old();', '+fresh();', ' ```'].join('\n'));
   assert.deepEqual(removalPlan(r3, [B(1, 3, 'CODE', 'PRE')], [B(1, 3, 'CODE', 'PRE')]).groups, [{ old: [0], before: 0, prev: -1, afterNew: 1, pair: 0 }]);
+  // a block that only lost a line: nothing was added to its new self, which is still what took its place (and counts as changed)
+  const rLost = parsePatchRows(['@@ -1,7 +1,6 @@', ' intro', ' ', ' ```', ' keep();', '-gone();', ' ```', ' ', ' end'].join('\n'));
+  const lost = removalPlan(rLost, [B(1, 1), B(3, 6, 'CODE', 'PRE'), B(8, 8)], [B(1, 1), B(3, 5, 'CODE', 'PRE'), B(7, 7)]);
+  assert.deepEqual(lost, { moved: [1], groups: [{ old: [1], before: 1, prev: 0, afterNew: 4, pair: 1 }] });
+  // but not with a block of another kind that happens to hold one of its lines
+  const other = removalPlan(rLost, [B(1, 1), B(3, 6, 'CODE', 'PRE'), B(8, 8)], [B(1, 1), B(3, 5, 'P'), B(7, 7)]);
+  assert.deepEqual([other.moved, other.groups.map((g) => g.pair)], [[], [undefined]]);
   // alike by what they say: paired, unless an unchanged block lies between them
   const r4 = parsePatchRows(['@@ -1,5 +1,5 @@', '-removed item', ' ', ' keep', ' ', '+added item'].join('\n'));
   const o4 = [B(1, 1), B(3, 3)];
@@ -863,4 +870,50 @@ test('linkChanges: the same link text twice pairs in order; whitespace in the te
   const o = [{ text: 'here', href: 'https://e.com/1' }, { text: 'here', href: 'https://e.com/2' }];
   const n = [{ text: 'here', href: 'https://e.com/1' }, { text: ' here\n', href: 'https://e.com/3' }];
   assert.deepEqual(linkChanges(o, n, 'here and here'), [{ i: 1, old: 'https://e.com/2' }]);
+});
+
+test('codeDiff: an edited code block as one line diff, with the words that changed in a line that was only edited', () => {
+  const kinds = (ops) => ops.map((o) => o.type[0] + (o.old ?? '') + '/' + (o.new ?? '')).join(' ');
+  // one line of five changed: the old line, then the new one, each with the one word that differs
+  const a = ['django-locallibrary-tutorial/   # top level folder', '  catalog/', '  templates/'];
+  const b = ['django_local_library/   # top level folder', '  catalog/', '  templates/'];
+  const d = codeDiff(a, b);
+  assert.equal(kinds(d), 'd0/ a/0 c1/1 c2/2');
+  assert.deepEqual([d[0].marks, d[1].marks], [[[0, 28]], [[0, 20]]]);
+  assert.equal(a[0].slice(0, 28), 'django-locallibrary-tutorial');
+  assert.equal(b[0].slice(0, 20), 'django_local_library');
+  // the two are tied together, so they can be drawn as one line: the removed word, and where in the new line it was
+  assert.deepEqual([d[0].by, d[1].of, d[1].gone], [0, 0, [{ at: 0, text: 'django-locallibrary-tutorial' }]]);
+  // a word that went with nothing in its place takes the space that set it apart: after it, or before it at the end of a line
+  assert.deepEqual(codeDiff(['run --fast now', 'x'], ['run now', 'x'])[1].gone, [{ at: 4, text: '--fast ' }]);
+  assert.deepEqual(codeDiff(['run now --fast', 'x'], ['run now', 'x'])[1].gone, [{ at: 7, text: ' --fast' }]);
+  // removals of a change come before its additions, pair by pair; a third added line has no old line to compare with
+  const e = codeDiff(['x = 1', 'y = 2', 'end'], ['x = 10', 'y = 20', 'z = 30', 'end']);
+  assert.equal(kinds(e), 'd0/ d1/ a/0 a/1 a/2 c2/3');
+  assert.deepEqual(e.map((o) => !!o.marks), [true, true, true, true, false, false]);
+  // lines only added, lines only removed (a blank one too)
+  assert.equal(kinds(codeDiff(['a', 'b'], ['a', 'b', 'c'])), 'c0/0 c1/1 a/2');
+  assert.equal(kinds(codeDiff(['a', '', 'b'], ['a', 'b'])), 'c0/0 d1/ c2/1');
+  // a line replaced by an unrelated one, among lines that stayed: no marks, it is all of the line
+  const f = codeDiff(['keep', 'print("old")', 'keep too'], ['keep', 'import antigravity', 'keep too']);
+  assert.equal(kinds(f), 'c0/0 d1/ a/1 c2/2');
+  assert.equal(f[1].marks, undefined);
+  // only the spacing of a line changed: the same line, with nothing to mark in it
+  assert.deepEqual(codeDiff(['if x:', '  go()'], ['if x:', '    go()']).map((o) => o.marks), [undefined, [], []]);
+  assert.deepEqual(codeDiff(['if x:', '  go()'], ['if x:', '    go()']).map((o) => o.of ?? o.by), [undefined, undefined, undefined]); // no word to show in one line: two rows
+  // not one block, edited: the same code; a rewrite (brackets in common are not a line in common); only a blank line survived
+  assert.equal(codeDiff(['a', 'b'], ['a', 'b']), null);
+  assert.equal(codeDiff(['print("old")'], ['import antigravity']), null);
+  assert.equal(codeDiff(['old();'], ['fresh();']), null);
+  assert.equal(codeDiff(['one', '', 'two'], ['three', '', 'four']), null);
+  // a one-line block whose line was edited is still that block
+  assert.equal(kinds(codeDiff(['npm install rico'], ['npm install --save rico'])), 'd0/ a/0');
+  // a small edit in a very large block is found from its ends; two large unrelated blocks are not compared at all
+  const big = Array.from({ length: 5000 }, (_, i) => `line ${i}`);
+  const big2 = big.slice();
+  big2[2500] = 'line changed';
+  const g = codeDiff(big, big2);
+  assert.equal(g.length, 5001);
+  assert.deepEqual(g.filter((o) => o.type !== 'ctx').map((o) => [o.type, o.old, o.new]), [['del', 2500, null], ['add', null, 2500]]);
+  assert.equal(codeDiff(big.map((l) => 'a' + l), big.map((l) => 'b' + l)), null);
 });

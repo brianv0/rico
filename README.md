@@ -55,6 +55,10 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   (the same block edited, the one added in its place, or a reworded paragraph further down), and when a section is rewritten
   around lines that survive (prose replaced by `<details>` around the same code blocks) the rest is shown together, what went
   and then what came. A block whose lines are unchanged but which now sits in another container counts as removed and added.
+  A code block that was edited is drawn once, not as a red copy above a green one, as a line diff inside the block: the
+  old line in red (`−`) above the new one in green (`+`), the words that differ a shade darker. The button on the block's
+  corner switches it to changed words only (one line, the removed words struck through next to the new ones) and back;
+  Settings → *Code diff* makes that smaller diff the default.
   Comments work across the diff:
   - select inside removed text: a **left-side** comment on the *old* file's lines;
   - select kept or added text: a normal new-side comment;

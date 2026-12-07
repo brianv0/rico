@@ -3,6 +3,14 @@
 `npm test` runs the unit tests, `npm run e2e` the browser suites (they use the fake GitHub in `test/fake-github.js`).
 Pushing to `stage` deploys https://stage.ricorico.dev; `main` is production.
 
+## How a rendered diff is drawn
+
+**Draw each markdown block once, as GitHub's rich diff does, and show the change in it as small as still reads well**: changed
+words in a paragraph, heading or list item; changed lines in a code block (what GitHub shows there), with changed words only
+as an option. Draw the old block in red above the new one only when that cannot be done (a rewrite with nothing left in
+common, a block moved into another container).
+Table rows, list items holding a nested list, and diagrams still draw twice: those are gaps, not the rule.
+
 ## Bugs we have already had: check for these before calling UI work done
 
 **Anything that opens must close.** A picker, menu, popover, tooltip or sheet needs all of: a click outside, Escape, opening

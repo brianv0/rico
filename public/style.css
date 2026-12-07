@@ -214,6 +214,26 @@ textarea { resize: vertical; padding: 8px 12px; }
 .markdown-body .wd { background: var(--diff-del-num); text-decoration: line-through; border-radius: 2px; }
 .markdown-body .wa { background: var(--diff-add-num); text-decoration: underline; border-radius: 2px; }
 .markdown-body [data-l].gone.has-t, .markdown-body [data-l].gone.has-c { box-shadow: 0 0 0 3px var(--mark); }
+/* a code block edited in place, drawn once. Lines that went or came are full-width rows with a − / + in the block's own padding
+   (not colour alone). An edited line is two such rows, old above new, the words that differ a shade darker; switched to changed
+   words only (.cmerge:not(.clines)) it is one line, its removed words struck through next to the new ones, like a merged
+   paragraph. New words are not underlined in code: an underline hides the _ it is full of. */
+.markdown-body code.cmerge.chg { background: none; } .markdown-body pre.cmerge.chg { background-color: var(--bgColor-muted); } /* its rows say what changed */
+.markdown-body pre > code.cmerge, .markdown-body pre.cmerge > code { display: block; width: max-content; min-width: 100%; scroll-margin-left: 16px; } /* (brought into view, a long line must not push the block's padding, and the marks in it, off its edge) */
+.markdown-body .cmerge .cdel, .markdown-body .cmerge .cadd, .markdown-body .cmerge .cmix { display: block; position: relative; margin: 0 -16px; padding: 0 16px; }
+.markdown-body .cmerge .cdel { background: var(--diff-del-bg); } .markdown-body .cmerge .cadd { background: var(--diff-add-bg); }
+.markdown-body .cmerge .cdel::before, .markdown-body .cmerge .cadd::before, .markdown-body .cmerge .cmix::before { position: absolute; left: 4px; color: var(--fg-muted); }
+.markdown-body .cmerge .cdel::before { content: "\2212"; } .markdown-body .cmerge .cadd::before { content: "+"; }
+.markdown-body .cmerge .cmix::before { content: "\00B1"; } /* an edited line says so at its start: the word that changed may be past the edge of a long line */
+.markdown-body .cmerge .wd, .markdown-body .cmerge .wa { text-decoration: none; }
+.markdown-body .cmerge .wdel { text-decoration: line-through; background: var(--diff-del-num); color: inherit; border-radius: 2px; }
+.markdown-body .cmerge .wdel + .wa { margin-left: .3em; }
+.markdown-body .cmode-at { position: relative; height: 0; }
+/* astride the block's top edge, in the gap above it: over the block it would cover the end of a long first line */
+.markdown-body .cmode { position: absolute; top: -10px; right: 8px; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 22px; padding: 0; color: var(--fg-muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; opacity: .8; }
+.markdown-body .cmode:hover, .markdown-body .cmode:focus-visible { opacity: 1; color: var(--fg); }
+.markdown-body .cmode[aria-pressed="true"] { opacity: 1; color: var(--accent); border-color: var(--accent); }
+@media (pointer: coarse) { .markdown-body .cmode { top: -16px; width: 36px; height: 30px; } }
 
 /* GitHub-flavoured markdown details */
 .markdown-alert-title .octicon { margin-right: 8px; }
@@ -489,7 +509,7 @@ a.menu-item { text-decoration: none; }
 .spec-pop, .queue-pop { right: auto; left: 0; }
 .queue-pop { right: 0; left: auto; width: min(420px, 90vw); max-height: min(60vh, 480px); overflow: auto; }
 .menu-item[aria-pressed="true"]::before { content: "✓"; margin-left: -10px; color: var(--success); }
-#merge-toggle[aria-pressed]::before { content: none; } /* its label already says which */
+#merge-toggle[aria-pressed]::before, #code-toggle[aria-pressed]::before { content: none; } /* its label already says which */
 .spec-pos { font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
 .qlink { color: var(--question); font-weight: 500; white-space: nowrap; }
 .since-label { font-size: 12px; color: var(--fg-muted); white-space: nowrap; }

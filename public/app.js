@@ -5,7 +5,7 @@ import {
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges } from './lib.js';
+import { patchHunkRanges, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -1089,8 +1089,17 @@ function renderRemoved(v) {
       if (c && g.pair !== undefined && target) {
         const links = markLinks(c, target.e, 'lold');
         paired.add(target.e);
-        if (!(mergeWordsOn && mergeWords(c, target.e, links))) markWords(c, target.e);
+        if (!(mergeWordsOn && (mergeWords(c, target.e, links) || mergeCode(v, c, target.e)))) markWords(c, target.e);
       }
+    }
+  }
+  if (mergeWordsOn) {
+    const added = new Set(v.rows.filter((r) => r.type === 'add').map((r) => r.new));
+    for (const l of newLeaves) {
+      if (paired.has(l.e) || !codeOf(l.e)) continue;
+      let any = false;
+      for (let n = l.b.s; n <= l.b.e && !any; n++) any = added.has(n);
+      if (any) markAddedLines(v, l.e, l.b, added);
     }
   }
   if (v.rows.some((r) => (r.type === 'del' || r.type === 'add') && REF_DEF.test(r.text))) markRefLinks(oldLeaves.map((l) => l.e), newLeaves.map((l) => l.e), 'lold', paired);
@@ -1135,6 +1144,125 @@ function insertDeleted(root, at, text, newText, gap = { before: true, after: tru
   frag.append(d);
   if (at < newText.length && !/\s/.test(newText[at]) && !insHere && gap.after) frag.append(' ');
   (anchor ? anchor.parentNode : root).insertBefore(frag, anchor || null);
+}
+
+// ---------- a code block edited in place ----------
+// One block, where there used to be a red copy of the whole block above a green one. It is drawn one of two ways:
+//   lines (what GitHub's rich diff shows): a line diff. The old line (.cdel: the old file, LEFT) sits above the new one (.cadd),
+//     the words that differ marked;
+//   words (the smaller diff): like a merged paragraph. A line that was edited is one line (.cmix), its removed words struck
+//     through (.wdel: the old file, LEFT) next to the ones that replaced them (.wa).
+// Which one is a setting ("Code diff", lines unless chosen otherwise); the button on a block shows that one block the other way.
+// A line that went with nothing in its place, or came new, is a row of its own (.cdel / .cadd) either way. Everything else in the
+// block is the new file. As with a merged paragraph, the old block stays in the document, collapsed (.away), as the anchor for
+// threads on old lines.
+const codeOf = (e) => (e.tagName === 'CODE' ? e : e.tagName === 'PRE' ? e.querySelector(':scope > code') : null);
+/** The lines of a code element: [{text, frag}], each fragment ending in its line break, inside copies of the highlight spans
+ * that were open around it (a comment or a string can run over several lines). */
+function codeLineNodes(code) {
+  const lines = [];
+  let line = null; // the one being filled
+  const w = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const parts = n.data.split('\n');
+    parts.forEach((p, k) => {
+      const last = k === parts.length - 1;
+      const text = last ? p : p + '\n';
+      if (text) {
+        if (!line) lines.push(line = { text: '', frag: document.createDocumentFragment() });
+        let node = document.createTextNode(text);
+        for (let a = n.parentElement; a && a !== code; a = a.parentElement) { const c = a.cloneNode(false); c.append(node); node = c; }
+        line.frag.append(node);
+        line.text += p;
+      }
+      if (!last) line = null;
+    });
+  }
+  if (line) line.frag.append('\n'); // the last line had no line break of its own: something may be put after it
+  return lines;
+}
+const codeDiffs = new WeakMap(); // merged block -> {v, nc, ops, a, b}: what it takes to draw it the other way
+let codeWordsOn = (() => { try { return localStorage.getItem('rico:code') === 'words'; } catch { return false; } })();
+const codeKey = (e) => e.dataset.l;
+function mergeCode(v, oldEl, newEl) {
+  const oc = codeOf(oldEl);
+  const nc = codeOf(newEl);
+  if (!oc || !nc || oldEl.tagName !== newEl.tagName || newEl.classList.contains('cmerge')) return false;
+  const a = codeLineNodes(oc);
+  const b = codeLineNodes(nc);
+  const ops = codeDiff(a.map((l) => l.text), b.map((l) => l.text));
+  if (!ops) return false; // the same code, or a rewrite: keep the two whole blocks
+  codeDiffs.set(newEl, { v, nc, ops, a, b });
+  drawCodeDiff(newEl);
+  newEl.dataset.lo = oldEl.dataset.l;
+  oldEl.closest('.rm').classList.add('away');
+  return true;
+}
+function drawCodeDiff(newEl) {
+  const { v, nc, ops, a, b } = codeDiffs.get(newEl);
+  const lines = codeWordsOn === !!v.codeFlip?.has(codeKey(newEl)); // the setting, unless this block was switched
+  const out = document.createDocumentFragment();
+  for (const op of ops) {
+    if (op.type === 'ctx') { out.append(b[op.new].frag.cloneNode(true)); continue; }
+    const del = op.type === 'del';
+    if (del && !lines && op.by != null) continue; // drawn inside the line that replaced it
+    const mix = !del && !lines && op.of != null;
+    const line = el('span', del ? 'cdel' : mix ? 'cmix' : 'cadd');
+    line.append((del ? a[op.old] : b[op.new]).frag.cloneNode(true));
+    if (op.marks) wrapRanges(line, op.marks, del ? 'wd' : 'wa');
+    if (mix) for (const g of [...op.gone].reverse()) insertDeleted(line, g.at, g.text, b[op.new].text, { before: false, after: false }); // code: no space it never had
+    out.append(line);
+  }
+  nc.replaceChildren(out);
+  newEl.classList.add('cmerge');
+  newEl.classList.toggle('clines', lines);
+  codeModeButton(newEl, lines, ops.some((o) => o.of != null));
+}
+// The switch sits on the block's top right corner, from just outside it: inside, it would scroll away with a long line (and,
+// for indented code, be part of the block's text). No words in it for the same reason: what it does is its tip and its label.
+function codeModeButton(newEl, lines, any) {
+  const st = codeDiffs.get(newEl);
+  let at = st.at?.isConnected ? st.at : null;
+  if (!any) { at?.remove(); return; } // no edited line: both ways read the same
+  const pre = newEl.closest('pre');
+  if (at && at.nextElementSibling !== pre) pre.before(at); // something was put between them: it belongs on the block
+  if (!at) {
+    at = st.at = el('div', 'cmode-at');
+    const b = el('button', 'cmode');
+    b.type = 'button';
+    b.innerHTML = icon('diff', { size: 14 });
+    b.addEventListener('click', () => {
+      const { v } = codeDiffs.get(newEl);
+      const set = v.codeFlip ||= new Set();
+      if (!set.delete(codeKey(newEl))) set.add(codeKey(newEl));
+      drawCodeDiff(newEl);
+      withView(v, renderMargin); // the block changed height, and what the threads point at was redrawn
+    });
+    at.append(b);
+    pre.before(at);
+  }
+  const b = at.firstChild;
+  const tip = lines ? 'Show only the changed words' : 'Show as a line diff';
+  b.setAttribute('aria-pressed', String(!lines)); // a toggle: its name stays, its state changes
+  b.setAttribute('aria-label', 'Changed words only');
+  const shown = $('#tip');
+  if (shown && !shown.hidden && shown.textContent === b.dataset.tip) shown.textContent = tip; // the pointer is still on it
+  b.dataset.tip = tip;
+}
+// A code block that only gained lines has no removed block to merge with: its new lines are marked the same way, by the diff's
+// own line numbers. One that is new from top to bottom stays as it is (a whole changed block).
+function markAddedLines(v, newEl, b, added) {
+  const nc = codeOf(newEl);
+  if (!nc || newEl.classList.contains('cmerge')) return;
+  const fence = newEl.dataset.k === 'fence'; // its first line is the opening fence, wherever it is written (in a quote, in a list)
+  const first = fence ? b.s + 1 : b.s;
+  const lines = codeLineNodes(nc);
+  const n = b.e - first + 1; // with a closing fence, one fewer
+  if (lines.length !== n && !(fence && lines.length === n - 1)) return; // the text drawn is not the source lines, one for one: no telling which is which
+  const ops = lines.map((l, k) => ({ type: added.has(first + k) ? 'add' : 'ctx', new: k }));
+  if (!ops.some((o) => o.type === 'add') || !ops.some((o) => o.type === 'ctx' && lines[o.new].text.trim())) return;
+  codeDiffs.set(newEl, { v, nc, ops, a: [], b: lines });
+  drawCodeDiff(newEl);
 }
 
 // ---------- links whose target changed ----------
@@ -1816,6 +1944,8 @@ function renderMargin() {
     if (it.fixed) blocks = it.blocks;
     else if (it.side === 'LEFT') {
       blocks = oldLeaves.filter((l) => overlaps(l.b, it.start, it.end)).map((l) => l.e); // beside the removed block it is about
+      // an old block that was merged into its new self is collapsed, wherever it happens to sit: the thread is beside the merged block
+      blocks = blocks.map((e) => (e.closest('.away') && doc.querySelector(`[data-lo="${e.dataset.l}"]`)) || e);
       if (!blocks.length) { // a comment on an unchanged old line: its new-file counterpart
         const n = oldToNew.get(it.end);
         if (n) blocks = newLeaves.filter((l) => overlaps(l.b, n, n)).map((l) => l.e);
@@ -2382,7 +2512,7 @@ function textSpan(range) {
   return all.length ? { first: all[0], last: all[all.length - 1] } : null;
 }
 
-const inDel = (n) => !!(n.parentElement && n.parentElement.closest('.wdel'));
+const inDel = (n) => !!(n.parentElement && n.parentElement.closest('.wdel, .cdel'));
 // The words of a merged paragraph as one file reads them (skip = what the other file adds), up to a text position.
 function kindText(block, stop, stopOffset, skip) {
   const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
@@ -2407,6 +2537,18 @@ function lineAt(node, offset, which) {
     return locateLine(lines, trimBlock(lines, a, z), {
       which, fence: false, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
       midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''), newlinesBefore: 0,
+    });
+  }
+  if (block.classList.contains('cmerge')) { // a merged code block: its removed lines count in the old file, the rest in the new one
+    const old = inDel(node);
+    const [a, z] = (old ? block.dataset.lo : block.dataset.l).split('-').map(Number);
+    const lines = old ? (cur.oldLines || []) : state.lines;
+    const skip = old ? '.cadd, .wa' : '.cdel, .wdel'; // (an edited line drawn as one: its new words, or its old ones)
+    const before = kindText(block, node, offset, skip);
+    return locateLine(lines, trimBlock(lines, a, z), {
+      which, fence: block.dataset.k === 'fence', renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
+      midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''),
+      newlinesBefore: (which === 'end' ? before.replace(/\n$/, '') : before).split('\n').length - 1,
     });
   }
   const bounds = blockLines(block);
@@ -2454,6 +2596,27 @@ function segmentsFor(range, opts = {}) {
       const newText = join(sp.filter((x) => !inDel(x.node)));
       if (newText) segs.push({ kind: 'text', text: newText });
       if (delText) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: `- ${delText}` } : { kind: 'text', text: delText });
+      continue;
+    }
+    if (el.classList.contains('cmerge')) { // merged code: the lines kept or added, then the removed ones (as a diff when mixed)
+      const sp = spanNodes(r);
+      const part = (old) => {
+        const xs = sp.filter((x) => inDel(x.node) === old);
+        if (!xs.length) return null;
+        const src = old ? (cur.oldLines || []) : lines;
+        const [s0, e0] = (old ? el.dataset.lo : el.dataset.l).split('-').map(Number);
+        const fi = fenceInfo(trimBlock(src, s0, e0), src);
+        const la = lineAt(xs[0].node, xs[0].s, 'start');
+        const lz = lineAt(xs[xs.length - 1].node, xs[xs.length - 1].e, 'end');
+        if (la == null || lz == null) return null;
+        const a = Math.max(fi.a, Math.min(la, lz));
+        const z = Math.min(fi.b, Math.max(la, lz));
+        return z < a ? null : { lang: fi.lang, rows: src.slice(a - 1, z) };
+      };
+      const kept = part(false);
+      const gone = part(true);
+      if (kept) segs.push({ kind: 'code', lang: kept.lang, text: kept.rows.join('\n') });
+      if (gone) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: gone.rows.map((l) => `- ${l}`).join('\n') } : { kind: 'code', lang: gone.lang, text: gone.rows.join('\n') });
       continue;
     }
     if (opts.mixed && isRemoved(el)) { // the selection spans removed and kept text: show what was removed as a diff
@@ -4197,6 +4360,25 @@ const setMergeWords = (on) => {
   if (here) restoreAnchor(here, at);
 };
 $('#merge-toggle')?.addEventListener('click', () => setMergeWords(!mergeWordsOn));
+// Edited code blocks: a line diff, or only the changed words. Every block follows the setting again, whatever its own button said.
+const setCodeWords = (on) => {
+  codeWordsOn = on;
+  try { localStorage.setItem('rico:code', on ? 'words' : 'lines'); } catch { /* ignore */ }
+  labelCode();
+  hideComposer();
+  const here = topCardView(); // the blocks change height: keep the line being read where it is
+  const at = here && readingAnchor(here);
+  for (const v of views.values()) {
+    v.codeFlip?.clear();
+    if (!v.loaded || v.mode === 'source') continue;
+    for (const e of v.doc.querySelectorAll('.cmerge')) if (codeDiffs.has(e)) drawCodeDiff(e);
+    withView(v, renderMargin);
+  }
+  if (here) restoreAnchor(here, at);
+};
+$('#code-toggle')?.addEventListener('click', () => setCodeWords(!codeWordsOn));
+const labelCode = () => { const b = $('#code-toggle'); if (b) { b.setAttribute('aria-pressed', String(codeWordsOn)); b.textContent = `Code diff: ${codeWordsOn ? 'changed words' : 'lines'}`; } };
+labelCode();
 const labelMerge = () => { const b = $('#merge-toggle'); if (b) { b.setAttribute('aria-pressed', String(mergeWordsOn)); b.textContent = `Word diff: ${mergeWordsOn ? 'inline' : 'separate blocks'}`; } };
 labelMerge();
 
@@ -4222,4 +4404,4 @@ labelMerge();
   document.addEventListener('scroll', hide, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
 }
-window.__rico = { setSince, goStep, gotoId, focusThread, updateQueue, queueItems, setViewed, nextQuestion, setMergeWords, setMarginMode: (m) => { marginMode = m; try { localStorage.setItem('rico:margin', m); } catch { /* ignore */ } layoutAll(); labelMargin(); }, setPollMs: (n) => { pollMs = n; schedulePoll(); }, state, views, use, openFile, describeSelection, groupThreads, applyComments, refreshComments, postThread };
+window.__rico = { setSince, goStep, gotoId, focusThread, updateQueue, queueItems, setViewed, nextQuestion, setMergeWords, setCodeWords, setMarginMode: (m) => { marginMode = m; try { localStorage.setItem('rico:margin', m); } catch { /* ignore */ } layoutAll(); labelMargin(); }, setPollMs: (n) => { pollMs = n; schedulePoll(); }, state, views, use, openFile, describeSelection, groupThreads, applyComments, refreshComments, postThread };

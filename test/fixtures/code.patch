@@ -1,0 +1,73 @@
+@@ -6,7 +6,7 @@ For this site, we'll put our HTML pages in the **templates/registration/** direc
+ > Your folder structure should now look like the below:
+ >
+ > ```plain
+-> django-locallibrary-tutorial/   # Django top level project folder
++> django_local_library/   # Django top level project folder
+ >   catalog/
+ >   locallibrary/
+ >   templates/
+@@ -19,12 +19,12 @@ To make the **templates** directory visible to the template loader we need to ad
+ 
+ ```js
+ /* a comment that runs
+-   over the changed line
++   over the edited line
+    and ends here */
+ const greeting = `hello
+   ${name}`;
+ export function run(a, b) {
+-  return a + b;
++  return a * b;
+ }
+ ```
+ 
+@@ -33,7 +33,7 @@ export function run(a, b) {
+ 1. Install it:
+ 
+    ```bash
+-   npm install rico
++   npm install --save rico
+    npm run build
+    ```
+ 
+@@ -44,13 +44,13 @@ export function run(a, b) {
+ ```yaml
+ name: ci
+ on: push
++jobs: {}
+ ```
+ 
+ ## Lines removed only
+ 
+ ```toml
+ name = "rico"
+-debug = true
+ port = 8080
+ ```
+ 
+@@ -58,21 +58,20 @@ port = 8080
+ 
+ ```text
+ first
+-
+ second
+-curl -sS https://example.com/api/v1/releases/latest --header 'Accept: application/json' --header 'X-Trace: 0123456789abcdef0123456789abcdef' --output /tmp/releases/latest.json --retry 3 --retry-delay 2 --channel stable
++curl -sS https://example.com/api/v1/releases/latest --header 'Accept: application/json' --header 'X-Trace: 0123456789abcdef0123456789abcdef' --output /tmp/releases/latest.json --retry 3 --retry-delay 2 --channel beta
+ last
+ ```
+ 
+ ## Rewritten
+ 
+ ```python
+-print("old")
++import antigravity
+ ```
+ 
+ ## Indented code
+ 
+-    make old
++    make new
+     make test
+ 
+ Closing paragraph.

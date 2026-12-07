@@ -969,6 +969,8 @@ export function patchDeletions(rows) {
  *   - a removed block with a new block that took its place is shown right before that block (`pair`). That is the block
  *     it shares unchanged lines with (one block, edited), else the added block of the same kind that directly replaces it
  *     in the diff, else the one `similar` names ([[old index, new index]], by what they say);
+ *     A block that only lost lines (its new self has no changed line of its own) is paired with what is left of it, which
+ *     then counts as changed too (it is listed in `moved`);
  *   - the other removed blocks are grouped: those between two fixed points (an unchanged block that has not moved, or a
  *     pair) are shown together before the first new block after the earlier point: what went, then what came.
  *   -> {moved: [new index], groups: [{old: [old index], before: new index | -1, prev: new index | -1, afterNew, pair?: new index}]}
@@ -1018,7 +1020,12 @@ export function removalPlan(rows, oldBlocks, newBlocks, similar = []) {
     if (afterNew === undefined) return;
     let pair = -1;
     if (!wasMoved) {
-      for (let n = b.s; n <= b.e && pair < 0; n++) if (o2n.has(n)) { const i = blockOf(o2n.get(n)); if (i >= 0 && !fixed[i]) pair = i; } // one block, edited
+      for (let n = b.s; n <= b.e && pair < 0; n++) if (o2n.has(n)) { // one block, edited
+        const i = blockOf(o2n.get(n));
+        if (i < 0) continue;
+        if (!fixed[i]) pair = i;
+        else if (newBlocks[i].tag === b.tag && !taken.has(i)) { pair = i; moved.push(i); } // nothing was added to it: this block, less the lines that went
+      }
       if (pair < 0) { // replaced in place: the k-th block removed in this run by the k-th block added right after it, if they are alike
         const adds = replacedBy.get(firstDel);
         const starts = [...new Set(adds.map(blockOf).filter((i) => i >= 0 && adds.includes(newBlocks[i].s)))];
@@ -1117,6 +1124,77 @@ export function diffGroups(a, b, minGap = 1) {
 export function wordDiff(a, b) {
   const { groups, same } = diffGroups(a, b, 0);
   return { del: groups.filter((g) => g.del).map((g) => g.del), add: groups.filter((g) => g.ins).map((g) => g.ins), same };
+}
+
+// ---------- a code block edited in place ----------
+
+/** What two lines of code still share, as the character ranges that differ, and the removed words with the place in the new
+ * line where each used to be (with the space that set it apart, when nothing replaced it): {del, add, gone: [{at, text}]}
+ * | null when they are not one line, edited. */
+function lineMarks(x, y) {
+  if (x.length + y.length > 4000) return null; // a minified line: word by word costs too much, and reads as nothing
+  const { groups } = diffGroups(x, y, 0);
+  const d = { del: groups.filter((g) => g.del).map((g) => g.del), add: groups.filter((g) => g.ins).map((g) => g.ins) };
+  const rest = (s, ranges) => { let out = ''; let at = 0; for (const [p, q] of ranges) { out += s.slice(at, p); at = q; } return out + s.slice(at); };
+  const solid = (s) => s.replace(/\s+/g, '').length;
+  const kx = rest(x, d.del);
+  const ky = rest(y, d.add);
+  if (!/[\p{L}\p{N}]/u.test(kx) || solid(kx) < 0.2 * solid(x) || solid(ky) < 0.2 * solid(y)) return null; // brackets alone, or one word in a long line, are not "the same line"
+  const gone = groups.filter((g) => g.del).map((g) => {
+    const [p, q] = g.del;
+    if (g.ins) return { at: g.at, text: x.slice(p, q) };
+    return g.at >= y.length ? { at: g.at, text: /\s*$/.exec(x.slice(0, p))[0] + x.slice(p, q) } : { at: g.at, text: x.slice(p, q) + /^\s*/.exec(x.slice(q))[0] };
+  });
+  return { del: d.del, add: d.add, gone };
+}
+
+/**
+ * A code block that was edited, as one line diff of its old and new lines, so it can be drawn once and not as a red copy above a
+ * green one: [{type: 'ctx' | 'del' | 'add', old: index | null, new: index | null, marks?: [[s, e)]}], the removed lines of a
+ * change before the lines that replaced them. Where the k-th removed and the k-th added line of a change are still one line,
+ * edited, `marks` are the characters of each that differ (possibly none: only its spacing changed). When words differ, the
+ * two are also tied together so they can be drawn as one line: the removed line has `by` (the new line's index), the added
+ * line `of` (the old line's index) and `gone`: [{at, text}], the removed words and where in the new line they were.
+ *   -> null when it is not one block, edited: the code is the same, or nothing of it survived (a rewrite: no line that says
+ *      something is unchanged, and no line was only edited), or it is too large to compare.
+ */
+export function codeDiff(a, b) {
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const ma = a.slice(head, a.length - tail);
+  const mb = b.slice(head, b.length - tail);
+  if (!ma.length && !mb.length) return null;
+  if (ma.length * mb.length > 250000) return null; // lineDiff gives up there, and "all of it went, all of it came" is two blocks
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  let edited = false;
+  let run = null;
+  const flush = () => {
+    if (!run) return;
+    for (let k = 0; k < run.del.length && k < run.add.length; k++) {
+      const m = lineMarks(a[run.del[k].old], b[run.add[k].new]);
+      if (!m) continue;
+      edited = true;
+      run.del[k].marks = m.del;
+      run.add[k].marks = m.add;
+      if (m.del.length || m.add.length) { run.del[k].by = run.add[k].new; run.add[k].of = run.del[k].old; run.add[k].gone = m.gone; }
+    }
+    ops.push(...run.del, ...run.add);
+    run = null;
+  };
+  for (; i < head; i++, j++) ops.push({ type: 'ctx', old: i, new: j });
+  for (const o of lineDiff(ma, mb)) {
+    if (o.type === 'ctx') { flush(); ops.push({ type: 'ctx', old: i++, new: j++ }); continue; }
+    run ||= { del: [], add: [] };
+    if (o.type === 'del') run.del.push({ type: 'del', old: i++, new: null });
+    else run.add.push({ type: 'add', old: null, new: j++ });
+  }
+  flush();
+  for (let k = 0; k < tail; k++) ops.push({ type: 'ctx', old: i++, new: j++ });
+  return edited || ops.some((o) => o.type === 'ctx' && a[o.old].trim()) ? ops : null;
 }
 
 // ---------- a link whose target changed ----------
