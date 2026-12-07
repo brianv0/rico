@@ -977,7 +977,7 @@ await step('removed text: red tint, text in the same column as kept text, and it
   });
   assert.equal(r.barX, -16, 'the removed bar sits in the gutter column');
   assert.ok(Math.abs(r.rmText - r.keptText) <= 1, `removed text (${r.rmText}) lines up with kept text (${r.keptText})`);
-  assert.ok(r.bg[0] - r.bg[1] > 25 && r.bg[0] - r.bg[2] > 20, 'the removed block is clearly red: rgb ' + r.bg.slice(0, 3));
+  assert.ok(r.bg[0] - r.bg[1] > 15 && r.bg[0] - r.bg[2] > 15, 'the removed block is red (GitHub\'s own tint, #ffebe9 on a light page): rgb ' + r.bg.slice(0, 3));
   await p6.screenshot({ path: path.join(root, 'e2e', 'removed.png'), clip: { x: 280, y: 150, width: 900, height: 480 } });
   await p6.close();
 });

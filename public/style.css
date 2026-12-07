@@ -9,7 +9,7 @@
   --danger: #d1242f; --attention: #9a6700; --attention-subtle: #fff8c5; --attention-border: #d4a72c66;
   --done: #8250df; --neutral-emph: #59636e; --sq: #d1d9e0;
   --btn-bg: #f6f8fa; --btn-hover: #eff2f5; --btn-border: #d1d9e0;
-  --diff-add-bg: #dafbe1; --diff-add-num: #aceebb; --diff-del-bg: #ffebe9; --diff-del-num: #ffcecb;
+  --diff-add-bg: #dafbe1; --diff-add-num: #aceebb; --diff-del-bg: #ffebe9; --diff-del-num: #ffcecb; --diff-del-block: #ffebe9;
   --diff-hunk-bg: #ddf4ff; --diff-hunk-num: #b6e3ff;
   --mark: rgba(255, 212, 0, .22); --sel: rgba(9, 105, 218, .28); --chg: #1a7f37; --ctx: #54aeff; --out: #d1d9e0;
   --shadow: 0 8px 24px rgba(140, 149, 159, .2); --toolbar-h: 49px;
@@ -26,7 +26,7 @@
     --danger: #f85149; --attention: #d29922; --attention-subtle: #bb800926; --attention-border: #bb800966;
     --done: #ab7df8; --neutral-emph: #9198a1; --sq: #3d444d;
     --btn-bg: #212830; --btn-hover: #262c36; --btn-border: #3d444d;
-    --diff-add-bg: #2ea04326; --diff-add-num: #2ea04366; --diff-del-bg: #f851491a; --diff-del-num: #f8514966;
+    --diff-add-bg: #2ea04326; --diff-add-num: #2ea04366; --diff-del-bg: #f851491a; --diff-del-num: #f8514966; --diff-del-block: #25171c;
     --diff-hunk-bg: #388bfd1a; --diff-hunk-num: #388bfd66;
     --mark: rgba(210, 153, 34, .25); --sel: rgba(68, 147, 248, .35); --chg: #3fb950; --ctx: #388bfd; --out: #3d444d;
     --shadow: 0 8px 24px rgba(1, 4, 9, .85);
@@ -43,7 +43,7 @@
     --danger: #f85149; --attention: #d29922; --attention-subtle: #bb800926; --attention-border: #bb800966;
     --done: #ab7df8; --neutral-emph: #9198a1; --sq: #3d444d;
     --btn-bg: #212830; --btn-hover: #262c36; --btn-border: #3d444d;
-    --diff-add-bg: #2ea04326; --diff-add-num: #2ea04366; --diff-del-bg: #f851491a; --diff-del-num: #f8514966;
+    --diff-add-bg: #2ea04326; --diff-add-num: #2ea04366; --diff-del-bg: #f851491a; --diff-del-num: #f8514966; --diff-del-block: #25171c;
     --diff-hunk-bg: #388bfd1a; --diff-hunk-num: #388bfd66;
     --mark: rgba(210, 153, 34, .25); --sel: rgba(68, 147, 248, .35); --chg: #3fb950; --ctx: #388bfd; --out: #3d444d;
     --shadow: 0 8px 24px rgba(1, 4, 9, .85);
@@ -193,7 +193,9 @@ textarea { resize: vertical; padding: 8px 12px; }
 #tip[hidden] { display: none; }
 [data-tip].badge { cursor: help; }
 .rico-bars i.del { background: var(--danger); } .rico-bars i.chg { background: var(--chg); } .rico-bars i.ctx { background: var(--ctx); } .rico-bars i.out { background: var(--out); }
-.markdown-body [data-l].chg { background: color-mix(in srgb, var(--chg) 9%, transparent); } /* like GitHub's rich diff */
+/* The reds and greens of the rendered diff are GitHub's own (its rich diff: danger-muted / success-muted for blocks, the
+   diff's word colours for changed words), the same values the source diff uses. */
+.markdown-body [data-l].chg { background: var(--diff-add-bg); }
 .markdown-body [data-l].has-c { background: var(--mark); box-shadow: 0 0 0 3px var(--mark); border-radius: 2px; }
 .markdown-body [data-l].has-t { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
 .markdown-body [data-l].hl { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
@@ -203,14 +205,14 @@ textarea { resize: vertical; padding: 8px 12px; }
 
 /* removed blocks, drawn from the old version like GitHub's rich diff */
 /* The text keeps the column of the surrounding text; the red tint reaches 8px past it (negative margin + equal padding). */
-.markdown-body .rm { --del: color-mix(in srgb, var(--danger) 18%, var(--bg)); margin: 8px -8px; padding: 4px 8px; background: var(--del); border-radius: 4px; }
+.markdown-body .rm { margin: 8px -8px; padding: 4px 8px; background: var(--diff-del-block); border-radius: 4px; }
 .markdown-body .rm > :first-child { margin-top: 0; } .markdown-body .rm > :last-child { margin-bottom: 0; }
 .markdown-body li.rm { margin: 2px 0 2px -8px; padding: 0 8px; }
-.markdown-body tr.rm td, .markdown-body tr.rm th { background: color-mix(in srgb, var(--danger) 18%, var(--bg)); }
+.markdown-body tr.rm td, .markdown-body tr.rm th { background: var(--diff-del-block); }
 .markdown-body .rm [data-l]::before { display: none; }
 /* word-level marks inside a changed paragraph: not colour alone (strikethrough / underline), like GitHub's rich diff */
-.markdown-body .wd { background: color-mix(in srgb, var(--danger) 30%, transparent); text-decoration: line-through; border-radius: 2px; }
-.markdown-body .wa { background: color-mix(in srgb, var(--chg) 28%, transparent); text-decoration: underline; border-radius: 2px; }
+.markdown-body .wd { background: var(--diff-del-num); text-decoration: line-through; border-radius: 2px; }
+.markdown-body .wa { background: var(--diff-add-num); text-decoration: underline; border-radius: 2px; }
 .markdown-body [data-l].gone.has-t, .markdown-body [data-l].gone.has-c { box-shadow: 0 0 0 3px var(--mark); }
 
 /* GitHub-flavoured markdown details */
@@ -436,8 +438,8 @@ textarea { resize: vertical; padding: 8px 12px; }
 
 /* merged paragraph (GitHub-style): removed words struck through in red, inserted words underlined in green, unchanged words once */
 .markdown-body .wmerge.chg { background: none; }
-.markdown-body .wmerge .wdel { text-decoration: line-through; background: color-mix(in srgb, var(--danger) 16%, transparent); color: inherit; border-radius: 2px; }
-.markdown-body .wmerge .wa { background: color-mix(in srgb, var(--chg) 18%, transparent); text-decoration: underline; border-radius: 2px; }
+.markdown-body .wmerge .wdel { text-decoration: line-through; background: var(--diff-del-bg); color: inherit; border-radius: 2px; }
+.markdown-body .wmerge .wa { background: var(--diff-add-bg); text-decoration: underline; border-radius: 2px; }
 .markdown-body .away { height: 0 !important; min-height: 0; margin: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; border: 0; list-style: none; }
 .markdown-body li.away { counter-increment: list-item 0; } /* the old item is only an anchor here: it must not take a number from the list (1, 3, …) */
 .markdown-body .wmerge .wdel + .wa { margin-left: .2em; }
