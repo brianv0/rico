@@ -111,20 +111,37 @@ export function previewLines(text, head = 5, tail = 5) {
   return { head: lines.slice(0, head), omitted: lines.length - head - tail, tail: lines.slice(-tail) };
 }
 
-/** The shareable page path for a PR: /github.com/owner/repo/7 or /github.com/owner/repo/7/abc1234 (the head commit). */
+/**
+ * The shareable page path for a PR: GitHub's own path for the pull request's changes behind the host
+ * (/github.com/owner/repo/pull/7/changes), so a link turns into the other by adding or removing Rico's host. What is Rico's
+ * own goes in the query string: `sha` gives ?at=abc1234, the head commit the page was loaded at.
+ */
 export function prPath({ owner, repo, number }, sha = '', instance = 'github.com') {
-  return `/${instance}/${owner}/${repo}/${number}${sha ? '/' + String(sha).slice(0, 7) : ''}`;
+  return `/${instance}/${owner}/${repo}/pull/${number}/changes${sha ? '?at=' + String(sha).slice(0, 7) : ''}`;
+}
+
+/** The head commit a PR link was made at: ?at=abc1234, or a commit in the path of an older link. -> short sha | '' */
+export function pinnedSha(pathname, search) {
+  const q = new URLSearchParams(search || '').get('at') || '';
+  return /^[0-9a-f]{4,40}$/i.test(q) ? q : parsePrPath(pathname)?.sha || '';
 }
 
 /**
  * Inverse of prPath. -> {instance, owner, repo, number, sha} | null
- * The commit is a plain path segment (/…/7/abc1234); the older '@' form (/…/7@abc1234), and its percent-encoding
- * '%40' that some static hosts (Cloudflare's assets) redirect to, are still accepted so shared links keep working.
+ * Also read: GitHub's other tabs on a pull request (/pull/7, /files, /commits, /checks: all the same page here), and Rico's
+ * older paths, with the commit in the path (/pull/7/files/abc1234, which is also GitHub's "up to this commit") or without "pull" (/…/7, /…/7/abc1234, /…/7@abc1234 and
+ * the '%40' some static hosts redirect that to), so shared links keep working.
  */
 export function parsePrPath(pathname) {
-  const m = /^\/([\w.-]+\.[\w.-]+(?::\d+)?)\/([\w.-]+)\/([\w.-]+)\/(\d+)(?:[@/]([0-9a-f]{4,40}))?\/?$/i.exec(String(pathname || '').replace(/%40/gi, '@'));
+  const m = /^\/([\w.-]+\.[\w.-]+(?::\d+)?)\/([\w.-]+)\/([\w.-]+)\/(pull\/)?(\d+)(?:\/(files|changes|commits|checks))?(?:[@/]([0-9a-f]{4,40}))?\/?$/i.exec(String(pathname || '').replace(/%40/gi, '@'));
   if (!m || /^\.+$/.test(m[2]) || /^\.+$/.test(m[3])) return null; // dot segments, as in parsePrRef
-  return { instance: m[1].toLowerCase(), owner: m[2], repo: m[3], number: Number(m[4]), sha: m[5] || '' };
+  if (m[6] && !m[4]) return null; // the tab names belong to GitHub's form
+  const tab = (m[6] || '').toLowerCase();
+  if (m[7] && tab === 'checks') return null;
+  // /changes/<sha> and /commits/<sha> are GitHub's page for one commit of the pull request: there is no such view here, so the
+  // whole pull request opens, and the commit is not read as the one the link was made at (/files/<sha> does mean "up to here")
+  const one = tab === 'changes' || tab === 'commits';
+  return { instance: m[1].toLowerCase(), owner: m[2], repo: m[3], number: Number(m[5]), sha: one ? '' : m[7] || '' };
 }
 
 /**
@@ -368,6 +385,43 @@ export function canSuggest(sel) {
   if (!sel.anchor) return { ok: false, reason: 'This text is outside the diff, so GitHub cannot attach a suggestion to it.' };
   if (!sel.anchor.exact) return { ok: false, reason: 'Part of the selection is outside the diff or in another hunk. Select within one hunk.' };
   return { ok: true, reason: '' };
+}
+
+/**
+ * The comment body for an edit proposed where GitHub takes no suggestion (text outside the diff): an optional note, then
+ * a ```diff block of the lines as they are and as proposed. A ```suggestion block cannot be used there: on a file comment
+ * GitHub draws it as a change to an empty line. The author applies this one by hand.
+ */
+export function proposalBody(oldLines, newText, note = '') {
+  const text = String(newText).replace(/\r/g, '').replace(/\n$/, '');
+  const rows = lineDiff(oldLines, text === '' ? [] : text.split('\n')).map((r) => (r.type === 'add' ? '+' : r.type === 'del' ? '-' : ' ') + r.text);
+  let f = '```';
+  while (rows.some((r) => r.includes(f))) f += '`';
+  return [String(note).trim(), `${f}diff\n${rows.join('\n')}\n${f}`].filter(Boolean).join('\n\n');
+}
+
+/** The lines as they were, from a proposalBody comment (its ```diff block's unchanged and removed rows). -> [line] | null */
+export function proposalOld(body) {
+  const m = /(^|\n)(`{3,})diff\n([\s\S]*?)\n\2(\n|$)/.exec(String(body || '').replace(/\r/g, ''));
+  if (!m) return null;
+  const rows = m[3].split('\n');
+  if (!rows.every((r) => /^[-+ ]/.test(r) || r === '')) return null;
+  return rows.filter((r) => r[0] !== '+').map((r) => r.slice(1));
+}
+/** The lines as proposed, from a proposalBody comment (its unchanged and added rows). -> [line] | null */
+export function proposalNew(body) {
+  if (!proposalOld(body)) return null;
+  const m = /(^|\n)(`{3,})diff\n([\s\S]*?)\n\2(\n|$)/.exec(String(body || '').replace(/\r/g, ''));
+  return m[3].split('\n').filter((r) => r[0] !== '-').map((r) => r.slice(1));
+}
+
+/** Where a run of lines sits in a file now: the 1-based line of the match nearest to `hint`, or 0 when it is not there. */
+export function findLines(lines, want, hint = 1) {
+  let best = 0;
+  for (let i = 0; i + want.length <= lines.length; i++) {
+    if (want.every((w, k) => lines[i + k] === w) && (!best || Math.abs(i + 1 - hint) < Math.abs(best - hint))) best = i + 1;
+  }
+  return best;
 }
 
 /** The comment body for a suggestion: an optional note, then a ```suggestion block holding the replacement lines. */
@@ -903,6 +957,99 @@ export function patchDeletions(rows) {
     lastNew = r.new;
   }
   return out;
+}
+
+/**
+ * Which old blocks to show as removed, and where, so a rendered diff reads like GitHub's rich diff and not like the line diff
+ * behind it. A line diff keeps any line both versions share, so when a section is rewritten around a few surviving lines
+ * (prose replaced by <details> wrapped around the same code blocks) the removals come out scattered between the new blocks.
+ * Blocks are {s, e, tag, chain}: first and last source line, the element, and the containers it sits in ("DETAILS", "UL>LI>UL").
+ *   - a new block whose lines are all unchanged, but which now sits in other containers than its old self, has moved:
+ *     its old self is shown as removed and it counts as changed;
+ *   - a removed block with a new block that took its place is shown right before that block (`pair`). That is the block
+ *     it shares unchanged lines with (one block, edited), else the added block of the same kind that directly replaces it
+ *     in the diff, else the one `similar` names ([[old index, new index]], by what they say);
+ *   - the other removed blocks are grouped: those between two fixed points (an unchanged block that has not moved, or a
+ *     pair) are shown together before the first new block after the earlier point: what went, then what came.
+ *   -> {moved: [new index], groups: [{old: [old index], before: new index | -1, prev: new index | -1, afterNew, pair?: new index}]}
+ */
+export function removalPlan(rows, oldBlocks, newBlocks, similar = []) {
+  const del = new Map(); // removed old line -> the new line it follows
+  const added = new Set();
+  const n2o = new Map();
+  const o2n = new Map();
+  const replacedBy = new Map(); // removed old line -> the added lines that directly follow its run of removals
+  let lastNew = 0;
+  let run = null; // the removals being read, and the additions right after them
+  for (const r of rows) {
+    if (r.type === 'meta') continue;
+    if (r.type === 'del') {
+      if (!run || run.adds.length) run = { adds: [] };
+      del.set(r.old, lastNew); replacedBy.set(r.old, run.adds);
+      continue;
+    }
+    if (r.type === 'hunk') { lastNew = Math.max(0, (r.newStart || 1) - 1); run = null; continue; }
+    if (r.type === 'add') { added.add(r.new); if (run) run.adds.push(r.new); } else { n2o.set(r.new, r.old); o2n.set(r.old, r.new); run = null; }
+    lastNew = r.new;
+  }
+  const oldAt = new Map(oldBlocks.map((b, i) => [b.s, i]));
+  const blockOf = (n) => newBlocks.findIndex((b) => b.s <= n && n <= b.e);
+  const moved = [];
+  const movedOld = new Map(); // old index -> the new line it follows
+  const fixed = newBlocks.map((b, i) => {
+    for (let n = b.s; n <= b.e; n++) if (added.has(n)) return false;
+    const j = n2o.has(b.s) && n2o.has(b.e) ? oldAt.get(n2o.get(b.s)) : undefined;
+    const o = j === undefined ? null : oldBlocks[j];
+    if (!o || o.e !== n2o.get(b.e) || o.e - o.s !== b.e - b.s || o.chain === b.chain) return true; // no old self to compare with: it stays
+    for (let n = o.s; n <= o.e; n++) if (del.has(n)) return true;
+    moved.push(i);
+    movedOld.set(j, b.s - 1);
+    return false;
+  });
+  const like = new Map(similar);
+  const taken = new Set();
+  const groups = [];
+  let lastPair = -1;
+  oldBlocks.forEach((b, j) => {
+    let afterNew = movedOld.get(j);
+    const wasMoved = afterNew !== undefined;
+    let firstDel;
+    if (!wasMoved) for (let n = b.s; n <= b.e && afterNew === undefined; n++) if (del.has(n)) { afterNew = del.get(n); firstDel = n; }
+    if (afterNew === undefined) return;
+    let pair = -1;
+    if (!wasMoved) {
+      for (let n = b.s; n <= b.e && pair < 0; n++) if (o2n.has(n)) { const i = blockOf(o2n.get(n)); if (i >= 0 && !fixed[i]) pair = i; } // one block, edited
+      if (pair < 0) { // replaced in place: the k-th block removed in this run by the k-th block added right after it, if they are alike
+        const adds = replacedBy.get(firstDel);
+        const starts = [...new Set(adds.map(blockOf).filter((i) => i >= 0 && adds.includes(newBlocks[i].s)))];
+        let k = 0;
+        for (let m = j - 1; m >= 0 && replacedBy.get(oldBlocks[m].s) === adds && del.has(oldBlocks[m].s); m--) k++;
+        const i = starts[k];
+        if (i !== undefined && newBlocks[i].tag === b.tag && newBlocks[i].chain === b.chain) pair = i;
+      }
+      if (pair < 0 && like.has(j) && newBlocks[like.get(j)]?.tag === b.tag && !fixed[like.get(j)]) { // alike, and no unchanged block between the two
+        const i = like.get(j);
+        let f = newBlocks.findIndex((x) => x.e > afterNew); // the first new block after the place it was removed from
+        if (f < 0) f = newBlocks.length;
+        let clear = true;
+        for (let m = Math.min(i, f); m < Math.max(i + 1, f) && clear; m++) clear = !fixed[m];
+        if (clear) pair = i;
+      }
+      if (taken.has(pair)) pair = -1;
+    }
+    if (pair >= 0) {
+      taken.add(pair);
+      lastPair = Math.max(lastPair, pair);
+      groups.push({ old: [j], before: pair, prev: pair - 1, afterNew, pair });
+      return;
+    }
+    let at = lastPair; // the fixed point it follows: the last unchanged block before it, or the last pair
+    for (let i = 0; i < newBlocks.length && newBlocks[i].e <= afterNew; i++) if (fixed[i] && i > at) at = i;
+    const g = groups[groups.length - 1];
+    if (g && g.pair === undefined && g.prev === at) g.old.push(j);
+    else groups.push({ old: [j], before: at + 1 < newBlocks.length ? at + 1 : -1, prev: at, afterNew });
+  });
+  return { moved, groups };
 }
 
 /** Old line number -> new line number for the unchanged (context) lines of a patch. */

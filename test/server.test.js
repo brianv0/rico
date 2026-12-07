@@ -158,7 +158,7 @@ test('GET /api/pr includes markdown review comments in compact form', async () =
   assert.deepEqual({ canUpdate, canDelete, pending, reactions, nodeId, thread: thread.id }, { canUpdate: false, canDelete: false, pending: false, reactions: [], nodeId: 'PRRC_101', thread: 'PRRT_101' });
   assert.deepEqual(base, {
     id: 101, replyTo: null, path: 'docs/plan.md', line: 6, originalLine: 6, startLine: 3, originalStartLine: 3,
-    side: 'RIGHT', user: 'alice', bot: false, commit: null, originalCommit: null, body: 'Is this **too long**?', createdAt: '2026-11-18T10:00:00Z', url: 'https://github.com/acme/docs/pull/7#discussion_r101', avatar: AVATAR, assoc: 'MEMBER',
+    side: 'RIGHT', fileLevel: false, user: 'alice', bot: false, commit: null, originalCommit: null, body: 'Is this **too long**?', createdAt: '2026-11-18T10:00:00Z', url: 'https://github.com/acme/docs/pull/7#discussion_r101', avatar: AVATAR, assoc: 'MEMBER',
   });
   assert.equal(j.comments[1].replyTo, 101);
   assert.equal(j.comments[2].line, null);

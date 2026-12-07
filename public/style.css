@@ -148,9 +148,6 @@ textarea { resize: vertical; padding: 8px 12px; }
 .tree-file .tick { color: var(--success); }
 .tree-dir[hidden], .tree-file[hidden] { display: none; }
 #main { position: relative; flex: 1; min-width: 0; padding-bottom: 120px; }
-#legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 12px; font-size: 12px; color: var(--fg-muted); }
-#legend .k { display: inline-block; width: 3px; height: 12px; margin-right: 6px; vertical-align: -2px; border-radius: 2px; }
-.k.del { background: var(--danger); } .k.chg { background: var(--chg); } .k.ctx { background: var(--ctx); } .k.out { background: var(--out); }
 
 /* file cards */
 .file-card { margin: 0 0 16px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; scroll-margin-top: calc(var(--toolbar-h) + 52px); }
@@ -159,6 +156,9 @@ textarea { resize: vertical; padding: 8px 12px; }
 .file-card.collapsed .file-body { display: none; }
 .chev { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--fg-muted); background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .chev:hover { background: var(--bg-hover); }
+.fcomment { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; color: var(--fg-muted); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.fcomment:hover:not(:disabled) { color: var(--accent); background: var(--bg-hover); }
+.fcomment:disabled { opacity: .4; cursor: default; }
 .file-card.collapsed .chev .octicon { transform: rotate(-90deg); }
 .fname { flex: 1; min-width: 0; font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
 .fname b { font-weight: 600; }
@@ -185,7 +185,11 @@ textarea { resize: vertical; padding: 8px 12px; }
 .markdown-body [data-l] { position: relative; }
 /* change bars: drawn by layoutBars() in one gutter column at the document's left edge */
 .rico-bars { position: absolute; inset: 0 auto 0 0; width: 0; pointer-events: none; }
-.rico-bars i { position: absolute; left: -16px; width: 3px; border-radius: 2px; }
+.rico-bars i { position: absolute; left: -16px; width: 3px; border-radius: 2px; pointer-events: auto; }
+.rico-bars i::before { content: ""; position: absolute; inset: 0 -3px 0 -8px; } /* a wider target for the tooltip */
+#tip { position: fixed; z-index: 1000; max-width: min(300px, calc(100vw - 8px)); padding: 5px 8px; font-size: 12px; line-height: 1.4; color: #fff; background: #24292f; border-radius: 6px; pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+#tip[hidden] { display: none; }
+[data-tip].badge { cursor: help; }
 .rico-bars i.del { background: var(--danger); } .rico-bars i.chg { background: var(--chg); } .rico-bars i.ctx { background: var(--ctx); } .rico-bars i.out { background: var(--out); }
 .markdown-body [data-l].chg { background: color-mix(in srgb, var(--chg) 9%, transparent); } /* like GitHub's rich diff */
 .markdown-body [data-l].has-c { background: var(--mark); box-shadow: 0 0 0 3px var(--mark); border-radius: 2px; }
@@ -244,6 +248,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 /* the two icons that appear beside a selection, in the margin like Google Docs */
 #selbar { position: absolute; z-index: 49; display: flex; gap: 2px; padding: 4px 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow); }
 #selbar[hidden] { display: none; }
+#sb-why { display: none; }
 #selbar button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--fg); background: none; border: 0; border-radius: 50%; cursor: pointer; }
 #selbar button:hover, #selbar button:focus-visible { background: var(--bg-hover); color: var(--accent); outline: 0; }
 #selbar svg { width: 22px; height: 22px; }
@@ -386,7 +391,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 
 .thread .msg { position: relative; }
 .thread .err:empty { display: none; }
-.picker { top: 30px; right: 8px; left: auto; bottom: auto; }
+.picker { top: calc(100% + 2px); right: 8px; left: auto; bottom: auto; }
 .reacts { padding-top: 0; }
 .thread .who .macts .react.add { opacity: 1; padding: 0 6px; }
 
@@ -422,7 +427,8 @@ textarea { resize: vertical; padding: 8px 12px; }
 @media (max-width: 1150px) { .rico-ribbons, #ticks { display: none; } .rico-track { position: static; } }
 
 .thread .who { position: relative; }
-.thread .who .macts { position: absolute; right: 6px; top: 50%; margin-left: 0; transform: translateY(-50%); padding-left: 16px; background: linear-gradient(90deg, transparent, var(--bg-inset) 12px); }
+/* at the end of the header's last row: when the badges wrap to a second row, centring it would put it half over each */
+.thread .who .macts { position: absolute; right: 6px; bottom: 7px; margin-left: 0; padding-left: 16px; line-height: 22px; background: linear-gradient(90deg, transparent, var(--bg-inset) 12px); }
 .rico-margin .cnt { left: 0; right: 0; transform: none; border-radius: 0; border-left: 0; border-right: 0; text-align: center; box-shadow: none; background: color-mix(in srgb, var(--bg) 92%, var(--accent)); }
 .rico-margin .cnt.up { top: 0; border-top: 0; } .rico-margin .cnt.down { bottom: 0; border-bottom: 0; }
 
@@ -431,8 +437,6 @@ textarea { resize: vertical; padding: 8px 12px; }
 .markdown-body .wmerge .wdel { text-decoration: line-through; background: color-mix(in srgb, var(--danger) 16%, transparent); color: inherit; border-radius: 2px; }
 .markdown-body .wmerge .wa { background: color-mix(in srgb, var(--chg) 18%, transparent); text-decoration: underline; border-radius: 2px; }
 .markdown-body .away { height: 0 !important; min-height: 0; margin: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; border: 0; list-style: none; }
-#merge-toggle { margin-left: auto; font-size: 12px; }
-#merge-toggle[aria-pressed="true"] { font-weight: 600; }
 .markdown-body .wmerge .wdel + .wa { margin-left: .2em; }
 .btn[hidden], #review-btn[hidden] { display: none !important; }
 /* a single commit: say where comments go */
@@ -480,6 +484,7 @@ a.menu-item { text-decoration: none; }
 .spec-pop, .queue-pop { right: auto; left: 0; }
 .queue-pop { right: 0; left: auto; width: min(420px, 90vw); max-height: min(60vh, 480px); overflow: auto; }
 .menu-item[aria-pressed="true"]::before { content: "✓"; margin-left: -10px; color: var(--success); }
+#merge-toggle[aria-pressed]::before { content: none; } /* its label already says which */
 .spec-pos { font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
 .qlink { color: var(--question); font-weight: 500; white-space: nowrap; }
 .since-label { font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
@@ -567,12 +572,11 @@ mark.spec-q.todo { background: var(--since-bg); border-bottom-color: var(--since
 #ticks .tick.q { background: var(--question); opacity: 1; }
 
 /* what changed since the baseline */
-.k.since { background: var(--since); }
 /* One clear signal: the amber column in the gutter (layoutBars) says which blocks changed, the words say how. While it is on the
    PR's own marks step back: its bars fade and its green tint goes. */
 body.since-on .markdown-body [data-l].chg { background: none; }
 body.since-on .rico-bars i:not(.since):not(.sgone) { opacity: .35; }
-.rico-bars i.since, .rico-bars i.sgone { left: -9px; pointer-events: auto; }
+.rico-bars i.since, .rico-bars i.sgone { left: -9px; }
 .rico-bars i.since { background: var(--since); }
 .rico-bars i.sgone { background: repeating-linear-gradient(to bottom, var(--danger) 0 3px, transparent 3px 5px); }
 .rico-bars i.since::before, .rico-bars i.sgone::before { content: ""; position: absolute; inset: 0 -4px; } /* a wider target for the tooltip */
@@ -621,8 +625,8 @@ body[data-auth="preview"] a.for-preview { display: inline-flex; }
 .btn-lg { padding: 8px 20px; font-size: 16px; text-decoration: none; }
 .cta-note { margin: 10px 0 0; font-size: 13px; color: var(--fg-muted); }
 
-/* before a PR is open there is no file tree or legend to show */
-#prhead[hidden] ~ #layout #side, #prhead[hidden] ~ #layout #legend { display: none; }
+/* before a PR is open there is no file tree to show */
+#prhead[hidden] ~ #layout #side { display: none; }
 .landing > .cta { display: flex; margin-top: 20px; }
 body[data-auth="user"] .landing > .cta { display: none; }
 #site-foot { text-align: center; }
@@ -641,3 +645,215 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .brand-hero .eyebrow { color: #e2a34b; } }
 :root[data-theme="dark"] .brand-hero .eyebrow { color: #e2a34b; }
 .brand-hero .wordmark { margin: 0 0 6px; font-size: 44px; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; color: var(--fg); }
+
+/* ---------- phone (mobile.js): the comments leave the margin ----------
+   Reading: a rail of chips at the right edge, one per passage that has threads. Tapping a chip turns the (hidden) margin into a full
+   screen showing only that passage's threads, with the passage quoted on top and a button to comment on it. */
+.octicon.flip { transform: rotate(180deg); }
+@media (min-width: 701px) { .m-rail, .m-head, .m-quote, .m-foot { display: none; } }
+.m-totext { display: block; margin-top: 6px; font-size: 13px; color: var(--accent); }
+.m-quote[hidden] { display: none; } /* the whole file has no passage to quote */
+@media (max-width: 700px) {
+  .file-body { position: relative; padding: 14px 4px 18px 12px; }
+  .rico-bars i { left: -18px; width: 5px; } /* a wider gutter: the bars are a touch target here */
+  .rico-bars i.since, .rico-bars i.sgone { left: -9px; width: 3px; }
+  .file-body .rico-doc { margin-right: 44px; }
+  .rico-margin { display: none; }
+  .m-rail { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; pointer-events: none; }
+  .m-chip { position: absolute; right: 0; width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+  .m-chip::before { content: ''; position: absolute; inset: 5px 4px; border: 1px solid; border-radius: 6px; }
+  .m-chip > * { position: relative; }
+  .m-chip.open { color: var(--accent); } .m-chip.open::before { background: var(--accent-subtle); border-color: var(--accent); }
+  .m-chip.pending { color: var(--attention); } .m-chip.pending::before { background: var(--attention-subtle); border: 1px dashed var(--attention); }
+  .m-chip.resolved { color: var(--fg-muted); } .m-chip.resolved::before { background: var(--bg-inset); border-color: var(--border); }
+  .m-chip:focus-visible { outline: 0; } .m-chip:focus-visible::before, .m-chip.on::before { box-shadow: 0 0 0 2px var(--accent); }
+
+  body.m-threads { overflow: hidden; }
+  body.m-threads .file-card.m-active .rico-margin { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 80; width: auto; height: auto !important; background: var(--bg-inset); overflow-y: auto; overscroll-behavior: contain; }
+  .m-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; min-height: 52px; background: var(--bg-header); border-bottom: 1px solid var(--border); }
+  .m-head button { display: grid; place-items: center; width: 44px; height: 48px; flex: none; padding: 0; color: var(--fg-muted); background: none; border: 0; cursor: pointer; }
+  .m-head button:disabled { color: var(--fg-subtle); opacity: .5; cursor: default; }
+  .m-titles { flex: 1; min-width: 0; }
+  .m-title { font-size: 15px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-sub { font-size: 12px; line-height: 16px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-quote { display: block; padding: 10px 16px; color: var(--fg); background: var(--bg); border-bottom: 1px solid var(--border); font-size: 15px; line-height: 22px; text-decoration: none; }
+  .rico-margin .rico-track { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+  .rico-margin .thread:not(.m-show), .rico-margin .note, .rico-margin .cnt { display: none; }
+  .rico-margin .thread { position: static; font-size: 15px; }
+  .rico-margin .thread .mid { display: block; } .rico-margin .thread .more, .rico-margin .thread .showmore { display: none; }
+  .rico-margin .thread.clamped .text { max-height: none; -webkit-mask-image: none; mask-image: none; }
+  .rico-margin .thread .tacts, .rico-margin .thread .reply .row { flex-wrap: wrap; }
+  .rico-margin .thread .tacts button, .rico-margin .thread .reply button { min-height: 44px; padding: 0 14px; font-size: 14px; }
+  .rico-margin .thread .reply textarea { font-size: 16px; }
+  .m-foot { position: sticky; bottom: 0; z-index: 2; padding: 10px 12px calc(14px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
+  .m-new { width: 100%; min-height: 44px; justify-content: center; font-weight: 600; }
+
+  /* the comment box is a sheet at the bottom, over the threads screen when that is open */
+  #composer { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; width: auto !important; max-height: 85vh; overflow-y: auto; z-index: 90; border-radius: 12px 12px 0 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  #composer[hidden] { display: none !important; }
+  #composer textarea { font-size: 16px; }
+  #composer .row .btn { flex: 1; justify-content: center; min-height: 44px; }
+}
+@media (max-width: 700px) {
+  /* nothing may make the page wider than the screen: wide content scrolls inside its own box */
+  .layout, #main, #cards, .file-card, .file-body, .rico-doc { min-width: 0; max-width: 100%; }
+  .tabnav { overflow-x: auto; flex-wrap: nowrap; }
+}
+@media (max-width: 700px) {
+  /* the sticky bars stay slim, so the text keeps the screen: one row for the toolbar, the file's name above its controls */
+  .toolbar-in { gap: 8px; padding: 6px 12px; }
+  #totals { display: none; }
+  .toolbar-in .bar { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-header { flex-wrap: wrap; row-gap: 2px; padding-right: 6px; }
+  .file-header .fname { flex: 1 1 calc(100% - 90px); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; }
+  html, body { overflow-x: clip; }
+}
+@media (max-width: 700px) {
+  /* the text gets the width: the page's side padding shrinks, and the file header is two tidy rows (name; then stats and controls) */
+  .container { padding: 0 8px; }
+  .file-header { gap: 6px 8px; padding: 6px 8px 8px 4px; }
+  .file-header .chev { width: 32px; }
+  .file-header .copy { order: 2; margin-left: auto; width: 32px; height: 32px; }
+  .file-header .sqs { display: none; }
+  .file-header .diffstat, .file-header .seg, .file-header .viewed { order: 3; }
+  .file-header .viewed { margin-left: auto; min-height: 36px; padding: 0 10px; }
+  .file-header .seg button { min-height: 36px; padding: 0 10px; }
+}
+
+/* phone: the bottom bar, the steps sheet and the review dialog as a screen */
+@media (min-width: 701px) { #m-bar, #m-scrim, .m-sheet-head { display: none; } }
+@media (max-width: 700px) {
+  :root { --toolbar-h: 0px; }
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  /* the top toolbar keeps only the menus (flow, changes, needs you); steps and finishing live in the bottom bar */
+  .toolbar { position: static; }
+  .toolbar-in { flex-wrap: wrap; }
+  #tree-toggle, #review-btn, #spec-prev, #spec-pos, #spec-next, .toolbar-in > .spacer { display: none; }
+  #m-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; display: flex; align-items: center; gap: 4px; height: calc(64px + env(safe-area-inset-bottom)); padding: 0 8px env(safe-area-inset-bottom) 4px; background: var(--bg); border-top: 1px solid var(--border); }
+  #m-bar[hidden], #m-finish[hidden] { display: none; }
+  .m-barbtn { display: flex; align-items: center; gap: 6px; flex: none; height: 44px; padding: 0 10px; color: var(--fg); background: none; border: 0; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
+  .m-barbtn:active { background: var(--bg-hover); }
+  #m-bar .spacer { flex: 1 1 0; min-width: 0; }
+  #m-finish { flex: 0 1 auto; min-width: 0; min-height: 44px; padding: 0 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #m-scrim { position: fixed; inset: 0; z-index: 84; background: rgba(1, 4, 9, .45); opacity: 0; pointer-events: none; transition: opacity .15s; }
+  body.m-sheet #m-scrim { opacity: 1; pointer-events: auto; }
+
+  /* the sidebar becomes a sheet that rises over the page */
+  #side, .layout.tree-hidden #side { display: none; }
+  body.m-sheet .layout #side { display: block; position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 85; flex: none; width: auto; max-height: 82vh; padding: 0 12px calc(16px + env(safe-area-inset-bottom)); background: var(--bg); border-radius: 12px 12px 0 0; box-shadow: var(--shadow); overflow-y: auto; overscroll-behavior: contain; }
+  body.m-sheet { overflow: hidden; }
+  .m-sheet-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; min-height: 56px; margin: 0 -12px 8px; padding: 14px 4px 0 16px; background: var(--bg); border-bottom: 1px solid var(--border); font-size: 16px; }
+  .m-sheet-head strong { flex: 1; }
+  .m-grab { position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--border); }
+  .m-sheet-x { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--fg-muted); background: none; border: 0; cursor: pointer; }
+  #tree-filter { min-height: 44px; font-size: 16px; }
+  #tree-mode { display: flex; width: 100%; }
+  #tree-mode[hidden] { display: none; }
+  #tree-mode button { flex: 1; min-height: 44px; font-size: 14px; }
+  #files .tree-file, #files .tree-dir { min-height: 44px; font-size: 15px; }
+
+  /* Finish your review is a screen of its own */
+  .Popover { position: fixed; inset: 0; z-index: 100; width: auto; max-height: none !important; border: 0; border-radius: 0; }
+  .pop-body { flex: 1; min-height: 0; padding-bottom: 8px; }
+  .pop-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .pop-head .btn-link { min-width: 44px; min-height: 44px; }
+  .Popover textarea { font-size: 16px; }
+  .radios label { min-height: 44px; align-items: flex-start; }
+  .Popover .btn { min-height: 44px; }
+}
+@media (max-width: 700px) { button, summary, a, label { -webkit-tap-highlight-color: transparent; } }
+
+/* phone: the selection bar docks to the bottom of the screen, above the bottom bar, where the phone's own selection menu is not */
+.sb-info, .sb-grow, .sb-lbl { display: none; }
+.sb-actions { display: contents; }
+@media (max-width: 700px) {
+  #selbar { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0; z-index: 75; display: flex; flex-direction: column; gap: 8px; padding: 6px 12px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 24px rgba(140, 149, 159, .25); -webkit-user-select: none; user-select: none; }
+  #selbar[hidden] { display: none; }
+  .sb-info { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg-muted); }
+  #sb-info { flex: 1; min-width: 0; }
+  #sb-info::first-line { color: var(--fg); }
+  #selbar .sb-info button { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; color: var(--fg-muted); font-size: 22px; line-height: 1; }
+  #selbar .sb-info #sb-copy { display: block; width: auto; min-width: 64px; height: 36px; margin: 0; padding: 0 12px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
+  .sb-grow { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-items: center; gap: 6px; font-size: 13px; color: var(--fg-muted); }
+  #selbar .sb-grow button { width: auto; height: 44px; padding: 0 4px; font-size: 14px; font-weight: 500; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
+  #selbar .sb-grow button[aria-pressed="true"] { color: var(--accent); background: var(--accent-subtle); border-color: var(--accent); font-weight: 600; }
+  .sb-actions { display: flex; gap: 8px; }
+  #selbar .sb-actions button { flex: 2; display: flex; align-items: center; justify-content: center; gap: 8px; width: auto; height: 48px; padding: 0 12px; font-size: 15px; font-weight: 500; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
+  #selbar #sb-comment { flex: 3; font-weight: 600; color: #fff; background: var(--success-emph); border-color: rgba(31, 35, 40, .15); }
+  #selbar button:disabled { opacity: .5; }
+  #sb-why:not([hidden]) { display: block; font-size: 12px; line-height: 1.4; color: var(--fg-muted); }
+  #selbar svg { width: 18px; height: 18px; }
+  .sb-lbl { display: inline; }
+}
+
+/* phone: the thread list */
+@media (min-width: 701px) { .m-inbox { display: none; } }
+@media (max-width: 700px) {
+  .m-inbox { position: fixed; inset: 0 0 calc(64px + env(safe-area-inset-bottom)) 0; z-index: 65; display: flex; flex-direction: column; background: var(--bg); }
+  .m-inbox[hidden] { display: none; }
+  body.m-inbox-open { overflow: hidden; }
+  .m-tabic { display: grid; place-items: center; }
+  #m-threads[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+  #m-threads .Counter { background: var(--accent); color: #fff; font-weight: 600; }
+  #m-threads .Counter.plain { background: #818b981f; color: var(--fg); }
+  .mi-filters { display: flex; gap: 6px; flex: none; padding: 8px 10px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+  .mi-chip { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 11px; font-size: 13px; font-weight: 500; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 2em; cursor: pointer; }
+  .mi-chip span { color: var(--fg-muted); }
+  .mi-chip[aria-pressed="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); font-weight: 600; }
+  .mi-chip[aria-pressed="true"] span { color: inherit; }
+  .mi-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .mi-file { display: flex; align-items: baseline; gap: 8px; padding: 8px 16px; background: var(--bg-inset); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--fg-muted); }
+  .mi-file strong { color: var(--fg); font-size: 13px; }
+  .mi-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mi-row { position: relative; display: grid; grid-template-columns: 1fr 24px; gap: 2px 8px; width: 100%; min-height: 72px; padding: 10px 8px 10px 13px; text-align: left; color: var(--fg); background: none; border: 0; border-left: 3px solid transparent; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .mi-row.needs { border-left-color: var(--accent); }
+  .mi-top { display: flex; align-items: center; gap: 8px; grid-column: 1; }
+  .mi-top strong { flex: 1; min-width: 0; font-size: 15px; }
+  .mi-badge { flex: none; padding: 0 7px; font-size: 12px; font-weight: 500; line-height: 18px; color: var(--fg-muted); border: 1px solid var(--border); border-radius: 2em; }
+  .mi-badge.needs { color: var(--accent); border-color: var(--accent); }
+  .mi-badge.comment { padding: 0; border: 0; } /* not a state: a comment on the pull request is never open or resolved */
+  .mi-badge.resolved { display: inline-flex; align-items: center; gap: 3px; }
+  .mi-badge.pending { color: var(--attention); background: var(--attention-subtle); border: 1px dashed var(--attention); }
+  .mi-why { grid-column: 1; font-size: 13px; line-height: 18px; color: var(--fg-muted); }
+  .mi-text { grid-column: 1; font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mi-go { grid-column: 2; grid-row: 1 / span 3; align-self: center; color: var(--fg-muted); }
+  .mi-empty { padding: 32px 16px; text-align: center; color: var(--fg-muted); }
+}
+@media (max-width: 700px) { #queue-bar { display: none; } } /* the thread list has a Needs you filter */
+
+/* phone: the end-of-step footer stacks (hint, the three verdicts side by side, then the way on), with thumb-sized buttons */
+@media (max-width: 700px) {
+  .file-next { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
+  .file-next .fn-right, .flow-panel .fp-foot { flex-direction: column; align-items: stretch; gap: 8px; justify-content: flex-start; }
+  .verdicts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .verdict-btn { justify-content: center; text-align: center; min-height: 44px; padding: 0 4px; font-size: 13px; line-height: 1.2; white-space: normal; }
+  .file-next .fn-right > .btn, .flow-panel .fp-foot > .btn { justify-content: center; min-height: 44px; width: 100%; white-space: normal; text-align: center; }
+}
+
+/* phone: less chrome above the text (a short title, quiet header, tighter tabs) so the document starts sooner */
+@media (max-width: 700px) {
+  .gh-brand span, #status:not(.err) { display: none; }
+  .gh-title { margin: 10px 0 6px; font-size: 22px; }
+  .gh-meta { gap: 6px; font-size: 13px; }
+  .tabnav { margin-top: 8px; }
+  .tabnav a { padding: 8px 12px; }
+}
+
+/* phone: the source diff gives threads the full width (no 144px gutter), narrower line numbers, and diagram controls are thumb-sized */
+@media (max-width: 700px) {
+  .thread-row > td { padding: 8px !important; }
+  .thread-row .thread { max-width: none; }
+  .diff-table col:nth-child(-n+2) { width: 36px !important; }
+  .d-num { padding: 0 6px !important; }
+  .d-plus { left: 4px; width: 28px; }
+  .dia-tools { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px; }
+  .dia-zoom, .dia-tools summary { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* phone: with the keyboard up, the comment sheet and the full screens stand on top of it instead of under it */
+@media (max-width: 700px) {
+  #composer { bottom: var(--kb, 0px) !important; max-height: min(85vh, calc(var(--vvh, 100vh) - 8px)); }
+  .kb-open #composer { padding-bottom: 12px; }
+  body.m-threads .file-card.m-active .rico-margin { bottom: var(--kb, 0px); }
+  .Popover { bottom: var(--kb, 0px); }
+}
