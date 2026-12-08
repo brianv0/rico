@@ -414,6 +414,9 @@ await step('Comment on this file: the header button opens the comment box at the
 });
 await step('the file tree counts every card beside a file: its threads and the pull request comments placed there', async () => {
   const count = () => page.evaluate(() => { const c = document.querySelector('#files .tree-file[data-path="docs/plan.md"] .Counter'); return { n: +c.textContent, title: c.title, cards: document.querySelectorAll('.file-card[data-path="docs/plan.md"] .rico-margin .thread:not(.local)').length }; });
+  // the step before deleted its thread: count only once it has left the margin and the tree has caught up, or the new
+  // comment (+1) and that deletion (-1) land together and the count never reaches before + 1
+  await page.waitForFunction(() => ![...document.querySelectorAll('.rico-margin .thread')].some((t) => /needs an owner/.test(t.innerText)) && +document.querySelector('#files .tree-file[data-path="docs/plan.md"] .Counter').textContent === document.querySelectorAll('.file-card[data-path="docs/plan.md"] .rico-margin .thread:not(.local)').length, null, { timeout: 5000 });
   const before = await count();
   assert.equal(before.n, before.cards);
   assert.doesNotMatch(before.title, /on the pull request/);
