@@ -245,7 +245,7 @@ export async function renderHtml(text, opts = {}) {
   }
   if (html && attr(html, 'style')) bodyStyle = attr(html, 'style') + ';' + bodyStyle;
 
-  const css = cleanCss(csstree, { styles, inline, bodyStyle, scope, dropped, keyframes, url: opts.url });
+  const css = cleanCss(csstree, { styles, inline, bodyStyle, scope, dropped, keyframes, url: opts.url, scheme: opts.scheme });
   return { html: `<div class="hdoc ${scope}${wrapperClass}" data-k="hdoc">${content}</div>`, css, scope, dropped };
 }
 
@@ -255,12 +255,25 @@ const PAGE_WIDE = new Set(['import', 'font-face', 'property', 'counter-style', '
 const KEEP_AT = new Set(['media', 'supports', 'container', 'layer']);
 const ROOTS = new Set(['html', 'body']);
 
-function cleanCss(csstree, { styles, inline, bodyStyle, scope, dropped, keyframes, url }) {
+// Rico's theme, when it is pinned to light or dark, decides a page's colour scheme, not the system's: a page drawn dark inside a
+// light Rico (or the reverse) puts Rico's marks on colours they were not made for. Its (prefers-color-scheme: …) queries are
+// made always true or never true, as app.js does for github-markdown-css, and color-scheme: light dark (follow the system)
+// becomes the theme.
+export function pinScheme(css, scheme) {
+  if (scheme !== 'light' && scheme !== 'dark') return css;
+  return css.replace(/\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)/gi, (_, k) => (k.toLowerCase() === scheme ? '(min-width: 0px)' : '(max-width: -1px)'));
+}
+
+function cleanCss(csstree, { styles, inline, bodyStyle, scope, dropped, keyframes, url, scheme }) {
   const out = [];
   const S = '.' + scope;
   const fixValue = (decl, line) => {
     const prop = decl.property.toLowerCase();
     if (/^(behavior|-moz-binding|-webkit-user-modify)$/.test(prop)) return false;
+    if (prop === 'color-scheme' && (scheme === 'light' || scheme === 'dark')) {
+      const v = csstree.generate(decl.value).toLowerCase();
+      if (/\blight\b/.test(v) && /\bdark\b/.test(v)) decl.value = { type: 'Raw', value: scheme };
+    }
     let ok = true;
     csstree.walk(decl.value, {
       visit: 'Url',
@@ -354,7 +367,7 @@ function cleanCss(csstree, { styles, inline, bodyStyle, scope, dropped, keyframe
 
   for (const [text, line] of styles) {
     let ast;
-    try { ast = csstree.parse(text, { parseValue: true, parseCustomProperty: false }); } catch { continue; }
+    try { ast = csstree.parse(pinScheme(text, scheme), { parseValue: true, parseCustomProperty: false }); } catch { continue; }
     csstree.walk(ast, { visit: 'Atrule', enter(node) { if (/keyframes$/i.test(node.name) && node.prelude) keyframes.add(csstree.generate(node.prelude).replace(/^["']|["']$/g, '')); } });
     renameNames(ast); // ids and classes first: the wrapper's own class is added after
 

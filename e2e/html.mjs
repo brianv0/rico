@@ -179,6 +179,28 @@ try {
     await clearSel();
   });
 
+  await step('a page with a dark mode follows Rico\'s theme, not the system\'s; the marks are tints that read on any background', async () => {
+    const look = async (theme) => {
+      const ctx2 = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: 'dark' });
+      const p2 = await ctx2.newPage();
+      await p2.addInitScript((t) => { try { localStorage.setItem('rico:merge', 'on'); if (t) localStorage.setItem('rico:theme', t); } catch { /* ignore */ } }, theme);
+      await p2.goto(pr(17));
+      await p2.waitForFunction(() => window.__rico?.views.get('docs/report.html')?.loaded && document.querySelector('.u-tiles .wa'), null, { timeout: 15000 });
+      const got = await p2.evaluate(() => {
+        const bg = (q) => getComputedStyle(document.querySelector(q)).backgroundColor;
+        return { tiles: bg('.u-tiles'), wa: bg('.u-tiles .wa'), wdel: bg('.u-tiles .wdel') };
+      });
+      if (!theme) await p2.locator('.u-tiles').screenshot({ path: path.join(root, 'e2e', 'html-dark-page.png') });
+      await ctx2.close();
+      return got;
+    };
+    const light = await look('light'); // the system is dark, Rico is pinned to light: the page is drawn light too
+    assert.notEqual(light.tiles, 'rgb(1, 2, 3)', JSON.stringify(light));
+    const auto = await look(null); // Rico follows the system: so does the page
+    assert.equal(auto.tiles, 'rgb(1, 2, 3)');
+    for (const c of [auto.wa, auto.wdel]) assert.match(c, /^rgba\(\d+, \d+, \d+, 0\.\d+\)$/, 'a tint over the page\'s own colours: ' + c);
+  });
+
   await step('a selection anchors to its lines, in prose and in code', async () => {
     const s = await drag('mostly from', 'pool.');
     assert.deepEqual([s.start, s.end, s.side], [32, 32, 'RIGHT']);
