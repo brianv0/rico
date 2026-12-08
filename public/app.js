@@ -14,6 +14,7 @@ import { createPhone, createBar, createInbox, selectionSummary, growRange, PHONE
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
+import { mathPlugin, mathBlockHtml, isMathFence, diffText, watchMath } from './math.js';
 
 const $ = (s) => document.querySelector(s);
 // The page shows every changed markdown file as a card (like GitHub). All the selection / anchoring /
@@ -31,7 +32,7 @@ const highlight = (str, lang) => {
   try { if (window.hljs && lang && window.hljs.getLanguage(lang)) return window.hljs.highlight(str, { language: lang, ignoreIllegals: true }).value; } catch { /* plain */ }
   return '';
 };
-const md = window.markdownit({ html: !!window.DOMPurify, linkify: true, highlight });
+const md = mathPlugin(window.markdownit({ html: !!window.DOMPurify, linkify: true, highlight })); // $math$, as GitHub renders it (math.js)
 // GitHub auto-links only what starts with a scheme or "www." (and e-mail addresses). markdown-it would also link any
 // bare word that ends in a top-level domain, so `admin.py`, `settings.py` or `Railway.com` in prose became links to nowhere.
 const gfmAutolinks = (m) => {
@@ -44,9 +45,10 @@ gfmAutolinks(md);
 md.core.ruler.push('rico_lines', (state) => {
   for (const t of state.tokens) {
     if (!t.map) continue;
-    if (t.nesting === 1 || t.type === 'fence' || t.type === 'code_block' || t.type === 'hr') {
+    if (t.nesting === 1 || t.type === 'fence' || t.type === 'code_block' || t.type === 'hr' || t.type === 'math_block') {
       t.attrSet('data-l', `${t.map[0]}-${t.map[1]}`);
-      if (t.type === 'fence') t.attrSet('data-k', 'fence');
+      if (t.type === 'fence') t.attrSet('data-k', isMathFence(t.info) ? 'math' : 'fence');
+      if (t.type === 'math_block') t.attrSet('data-k', 'math');
     }
   }
 });
@@ -202,6 +204,7 @@ const LANG_NAME = { d2: 'D2', mermaid: 'Mermaid', dot: 'Graphviz' };
 const defaultFence = md.renderer.rules.fence;
 md.renderer.rules.fence = (tokens, i, o, e, self) => {
   const t = tokens[i];
+  if (isMathFence(t.info)) return mathBlockHtml(t, self); // ```math: a display formula, as on GitHub
   const lang = diagramLang(t.info);
   if (lang) {
     return `<figure class="dia" data-l="${t.attrGet('data-l')}" data-k="diagram" data-lang="${lang}"><div class="dia-out" title="Click the diagram to comment on it, or a node or edge to comment on its line"><span class="dia-wait">Rendering diagram…</span></div>`
@@ -211,7 +214,7 @@ md.renderer.rules.fence = (tokens, i, o, e, self) => {
 };
 
 // Separate renderer for comment bodies (no line stamping; raw HTML stays off).
-const mdc = gfmAutolinks(window.markdownit({ html: !!window.DOMPurify, linkify: true, breaks: true }));
+const mdc = gfmAutolinks(mathPlugin(window.markdownit({ html: !!window.DOMPurify, linkify: true, breaks: true })));
 mdc.renderer.rules.link_open = md.renderer.rules.link_open;
 
 const state = {
@@ -1172,14 +1175,33 @@ function mergeWords(oldEl, newEl, links = 0) {
   if (tag !== newEl.tagName || !/^(P|H[1-6]|LI)$/.test(tag) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.querySelector('.wdel')) return false;
   const oldText = oldEl.textContent;
   const newText = newEl.textContent;
-  const { groups, same } = diffGroups(oldText, newText, 3);
+  const { groups, same } = diffGroups(diffText(oldEl), diffText(newEl), 3); // (a formula is one word)
   if (!same || (!groups.length && !links)) return false; // nothing in common: it is a rewrite, keep the two whole blocks
   wrapRanges(newEl, groups.filter((g) => g.ins).map((g) => g.ins), 'wa');
-  for (const g of groups.filter((x) => x.del).reverse()) insertDeleted(newEl, g.at, oldText.slice(g.del[0], g.del[1]).replace(/\s+/g, ' '), newText, { before: g.del[0] === 0 || /\s/.test(oldText[g.del[0] - 1]), after: g.del[1] >= oldText.length || /\s/.test(oldText[g.del[1]]) });
+  for (const g of groups.filter((x) => x.del).reverse()) insertDeleted(newEl, g.at, slicePieces(oldEl, g.del[0], g.del[1]), newText, { before: g.del[0] === 0 || /\s/.test(oldText[g.del[0] - 1]), after: g.del[1] >= oldText.length || /\s/.test(oldText[g.del[1]]) });
   newEl.classList.add('wmerge');
   newEl.dataset.lo = oldEl.dataset.l;
   oldEl.closest('.rm').classList.add('away');
   return true;
+}
+
+// What lies between two text positions of `root`, as nodes: its text (spaces collapsed), and the formulas in it whole.
+function slicePieces(root, a, z) {
+  const frag = document.createDocumentFragment();
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const done = new Set();
+  let text = '';
+  const flush = () => { if (text) frag.append(text.replace(/\s+/g, ' ')); text = ''; };
+  for (let n = w.nextNode(), pos = 0; n; pos += n.data.length, n = w.nextNode()) {
+    const s = Math.max(a, pos) - pos;
+    const e = Math.min(z, pos + n.data.length) - pos;
+    if (s >= e) continue;
+    const host = n.parentElement.closest('.math');
+    if (host && root.contains(host)) { if (!done.has(host)) { done.add(host); flush(); frag.append(host.cloneNode(true)); } continue; }
+    text += n.data.slice(s, e);
+  }
+  flush();
+  return frag;
 }
 
 // `gap` says whether the old text had a space before / after the removed words: part of a word or a path that went
@@ -1189,13 +1211,15 @@ function insertDeleted(root, at, text, newText, gap = { before: true, after: tru
   let ref = null;
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) {
     const end = pos + n.data.length;
-    if (at >= pos && at < end) { ref = at > pos ? n.splitText(at - pos) : n; break; }
+    const host = n.parentElement.closest('.math');
+    if (at >= pos && at < end) { ref = host && root.contains(host) ? host : at > pos ? n.splitText(at - pos) : n; break; } // (before a formula, never inside its source)
     pos = end;
   }
   let anchor = ref;
   while (anchor && anchor.parentNode !== root && !anchor.previousSibling && anchor.parentNode.classList.contains('wa')) anchor = anchor.parentNode; // before the insertion, not inside it
   const insHere = !!(anchor && anchor.classList && anchor.classList.contains('wa'));
-  const d = el('del', 'wdel', text);
+  const d = el('del', 'wdel', typeof text === 'string' ? text : null);
+  if (typeof text !== 'string') d.append(text); // (words and formulas: see slicePieces)
   const frag = document.createDocumentFragment();
   // the space that parted the struck words from their neighbour is the old file's too (.wpad): the new file reads without it
   if (at > 0 && !/\s/.test(newText[at - 1]) && gap.before) frag.append(el('span', 'wpad', ' '));
@@ -1443,7 +1467,8 @@ document.addEventListener('toggle', placeLinkPop, true); // a <details> closed o
 // Wrap the words that differ between a removed block and its new counterpart (text nodes only: the text and data-l stay the same).
 function markWords(oldEl, newEl) {
   if (oldEl.tagName !== newEl.tagName || /^(PRE|FIGURE|TABLE|UL|OL)$/.test(oldEl.tagName)) return;
-  const d = wordDiff(oldEl.textContent, newEl.textContent);
+  if (oldEl.classList.contains('math-block')) return; // a display formula changed: the red one above the green one says it
+  const d = wordDiff(diffText(oldEl), diffText(newEl)); // (a formula is one word: changed, it is marked whole)
   if (!d.same || (!d.del.length && !d.add.length)) return; // nothing in common: it is a rewrite, keep the whole-block marks
   wrapRanges(oldEl, d.del, 'wd');
   wrapRanges(newEl, d.add, 'wa');
@@ -1456,6 +1481,11 @@ function wrapRanges(root, ranges, cls) {
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) { nodes.push({ n, s: pos }); pos += n.data.length; }
   for (const { n, s } of nodes.reverse()) { // back to front, so splitting a node never shifts the ones still to do
     const e = s + n.data.length;
+    const host = n.parentElement.closest('.math');
+    if (host && root.contains(host) && host !== root) { // a formula's text is its source, not drawn: mark the formula, whole
+      if (ranges.some(([a, z]) => a < e && z > s) && !host.parentElement.classList.contains(cls)) { const span = el('span', cls); host.replaceWith(span); span.append(host); }
+      continue;
+    }
     for (const [a, z] of [...ranges].reverse()) {
       const from = Math.max(a, s) - s;
       const to = Math.min(z, e) - s;
@@ -3202,7 +3232,22 @@ function onSelect(pt) {
 // a button, etc. must not re-show it at the click point just because an old selection is still active.
 let downInDoc = false;
 $('#cards').addEventListener('mousedown', (e) => { downInDoc = !!(e.target.closest && e.target.closest('.rico-doc')); }, true);
-$('#cards').addEventListener('mouseup', (e) => { if (!downInDoc) return; const pt = { x: e.clientX, y: e.clientY }; setTimeout(() => onSelect(pt), 0); });
+$('#cards').addEventListener('mouseup', (e) => {
+  if (!downInDoc) return;
+  const pt = { x: e.clientX, y: e.clientY };
+  const host = e.target.closest && e.target.closest('.rico-doc .math'); // (a press let go on a formula)
+  setTimeout(() => { if (host) selectFormula(host); onSelect(pt); }, 0);
+});
+// MathJax draws a formula in a shadow root, which the page's selection cannot reach into: a click, or a drag that stays inside the
+// formula, leaves an empty selection. It selects the whole formula, whose text is its source, as a click on a diagram does.
+function selectFormula(host) {
+  const s = window.getSelection();
+  if (!s || (s.rangeCount && !s.isCollapsed)) return; // a selection that runs into the formula from outside: keep it
+  if (!host.isConnected || host.closest('.away')) return;
+  const r = document.createRange();
+  r.selectNode(host);
+  putSelection(r);
+}
 $('#cards').addEventListener('keyup', (e) => { if (e.shiftKey || e.key === 'Shift') setTimeout(onSelect, 0); });
 
 // Unsent text in the comment box survives a reload (or a sign-in round trip): everything but the live Range is saved.
@@ -4073,7 +4118,7 @@ function decorateSpec(v) {
   if (!flowOn()) return;
   v.markers = findMarkers(v.lines);
   const SRC = specSrc();
-  const skip = 'pre, code, .away, .rm, .wdel, .sdel, figure.dia, .load-more';
+  const skip = 'pre, code, .away, .rm, .wdel, .sdel, figure.dia, .math, .load-more';
   const w = document.createTreeWalker(v.doc, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && !n.parentElement.closest(skip) && new RegExp(SRC).test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
   const nodes = [];
   for (let n = w.nextNode(); n; n = w.nextNode()) nodes.push(n);
@@ -4298,7 +4343,7 @@ function paintSinceWith(v, old) {
 function mergeSince(oldEl, newEl) {
   if (oldEl.tagName !== newEl.tagName || !/^(P|H[1-6]|LI)$/.test(newEl.tagName) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.classList.contains('wmerge') || newEl.querySelector('.wdel')) return;
   const oldText = oldEl.textContent;
-  const { groups, same } = diffGroups(oldText, newEl.textContent, 3);
+  const { groups, same } = diffGroups(diffText(oldEl), diffText(newEl), 3); // (a formula is one word)
   if (!same || !groups.length) return; // rewritten: the whole block is marked, which says it
   wrapRanges(newEl, groups.filter((g) => g.ins).map((g) => g.ins), 'sa');
   for (const g of groups.filter((x) => x.del)) ghostWords(newEl, g.at, oldText.slice(g.del[0], g.del[1]).replace(/\s+/g, ' '));
@@ -4308,7 +4353,8 @@ function ghostWords(root, at, text) {
   let ref = null;
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) {
     const end = pos + n.data.length;
-    if (at >= pos && at < end) { ref = at > pos ? n.splitText(at - pos) : n; break; }
+    const host = n.parentElement.closest('.math');
+    if (at >= pos && at < end) { ref = host && root.contains(host) ? host : at > pos ? n.splitText(at - pos) : n; break; } // (before a formula, never inside its source)
     pos = end;
   }
   let anchor = ref;
@@ -4539,6 +4585,7 @@ labelMargin();
 
 // ---------- boot ----------
 $('#load').addEventListener('submit', (e) => { e.preventDefault(); $('#pr').blur(); loadPr($('#pr').value, null, '', true); });
+watchMath(document.body); // formulas are drawn wherever they appear: the file, removed blocks, threads, the phone's screens
 initSuggest({ input: $('#pr'), list: $('#pr-list'), onPick: (ref) => { $('#pr').blur(); loadPr(ref, null, '', true); } });
 // Back / Forward to another PR (or to the start page): load what the address bar now names. A fragment change within
 // the same PR is not a new page.

@@ -1,6 +1,7 @@
 // Third-party browser files Rico serves under /vendor/*, from node_modules. Used by the local
 // server (served directly) and by scripts/build.mjs (copied into dist/ for Cloudflare).
 // Mermaid and Graphviz are optional (D2 is the JavaScript port in public/d2/) dependencies: a missing file just means that renderer is unavailable.
+import fs from 'node:fs';
 import path from 'node:path';
 
 export function vendorFiles(NM) {
@@ -12,5 +13,16 @@ export function vendorFiles(NM) {
     '/vendor/purify.js': path.join(NM, 'dompurify', 'dist', 'purify.min.js'),
     '/vendor/viz.js': path.join(NM, '@viz-js', 'viz', 'dist', 'viz.js'),
     '/vendor/mermaid.js': path.join(NM, 'mermaid', 'dist', 'mermaid.min.js'),
+    // MathJax 3 draws $math$ (public/math.js), as GitHub does: loaded on the first formula; the TeX extensions it loads by itself
+    // when a formula uses them (\ce, \cancel, \bbox…), and the filter on what TeX may put in the page (ui/safe), are served too
+    '/vendor/mathjax/tex-svg.js': path.join(NM, 'mathjax', 'es5', 'tex-svg.js'),
+    '/vendor/mathjax/ui/safe.js': path.join(NM, 'mathjax', 'es5', 'ui', 'safe.js'),
+    ...dirFiles(path.join(NM, 'mathjax', 'es5', 'input', 'tex', 'extensions'), '/vendor/mathjax/input/tex/extensions/', '.js'),
   };
+}
+
+function dirFiles(dir, url, ext) {
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => f.endsWith(ext)); } catch { /* not installed */ }
+  return Object.fromEntries(names.map((f) => [url + f, path.join(dir, f)]));
 }

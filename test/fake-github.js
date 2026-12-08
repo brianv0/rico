@@ -96,6 +96,12 @@ const FIXPRS = {
   ] },
   13: { title: 'Many long pages', sha: SHA13, base: BASE13, files: Array.from({ length: 14 }, (_, i) => { const n = String(i + 1).padStart(2, '0'); return { filename: `docs/p${n}.md`, status: 'added', new: pageText(n) }; }) },
 };
+// PR 14: math
+export const SHA14 = 'a14a14a14a14a1';
+export const BASE14 = 'b14b14b14b14b1';
+export const MATH_OLD = fx('math.old.md');
+export const MATH_NEW = fx('math.new.md');
+export const MATH_PATCH = fx('math.patch');
 export const FILES9 = { '.cursor/rules/docs.mdc': RULE9, 'REVIEW.md': REVIEW9, 'docs/notes.md': NOTES9 };
 const lines8 = (t) => t.replace(/\n$/, '').split('\n');
 const add8 = (t) => `@@ -0,0 +1,${lines8(t).length} @@\n` + lines8(t).map((l) => '+' + l).join('\n');
@@ -150,6 +156,7 @@ export async function startFake() {
     reviews: [], // submitted reviews on PR 7, as GitHub lists them
     reviews10: [], // and on PR 10
     comments11: [], // review comments on PR 11
+    comments14: [], // review comments on PR 14
     viewedFiles: null, // {path: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'}; null = GraphQL has no viewed state (the field is missing)
     pending: null, // {id, databaseId}
     resolved: new Set(),
@@ -205,7 +212,7 @@ export async function startFake() {
         bump();
         return data({ [on ? 'markFileAsViewed' : 'unmarkFileAsViewed']: { clientMutationId: null } });
       }
-      if (q.includes('reviewThreads') && (v.number === 8 || v.number === 9 || v.number === 10 || v.number === 11 || FIXPRS[v.number])) return data({ viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_8', reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
+      if (q.includes('reviewThreads') && (v.number === 8 || v.number === 9 || v.number === 10 || v.number === 11 || v.number === 14 || FIXPRS[v.number])) return data({ viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_8', reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
       if (q.includes('reviewThreads')) {
         const roots = state.comments.filter((c) => !c.in_reply_to_id);
         const nodes = roots.map((r) => {
@@ -419,6 +426,17 @@ export async function startFake() {
       if (u.pathname === '/repos/acme/docs/contents/docs/code.md' && !state.contents.has(`${u.searchParams.get('ref')}:docs/code.md`)) {
         if (u.searchParams.get('ref') === SHA11) return text(CODE_NEW);
         if (u.searchParams.get('ref') === BASE11) return text(CODE_OLD);
+      }
+      if (u.pathname === '/repos/acme/docs/pulls/14' && req.method === 'GET') return cached('pull14', () => ({ title: 'Elasticity per channel', state: 'open', draft: false, merged: false, commits: 1, changed_files: 1, additions: 3, deletions: 3, comments: 0, review_comments: 0, created_at: '2026-12-06T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/14', body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: SHA14, ref: 'math', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE14 } }));
+      if (u.pathname === `/repos/acme/docs/compare/${BASE14}...${SHA14}`) return json({ merge_base_commit: { sha: BASE14 } });
+      if (u.pathname === '/repos/acme/docs/pulls/14/files') return json([{ filename: 'docs/math.md', status: 'modified', additions: 3, deletions: 3, patch: MATH_PATCH }]);
+      if (u.pathname === '/repos/acme/docs/pulls/14/commits') return json([{ sha: 'c14c14c14c', author: { login: 'bob', type: 'User' }, commit: { message: 'Elasticity per channel' } }]);
+      if (u.pathname === '/repos/acme/docs/pulls/14/reviews' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/pulls/14/comments' && req.method === 'GET') return json(state.comments14);
+      if (u.pathname === '/repos/acme/docs/issues/14/comments' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/contents/docs/math.md') {
+        if (u.searchParams.get('ref') === SHA14) return text(MATH_NEW);
+        if (u.searchParams.get('ref') === BASE14) return text(MATH_OLD);
       }
       if (u.pathname === `/repos/acme/docs/compare/${BASE9}...${SHA9}`) return json({ merge_base_commit: { sha: BASE9 } });
       if (u.pathname === '/repos/acme/docs/pulls/9/files') return json([...Object.entries(FILES9).map(([filename, t]) => ({ filename, status: 'added', additions: lines8(t).length, deletions: 0, patch: add8(t) })), { filename: 'src/x.ts', status: 'added', additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+export {}' }]);

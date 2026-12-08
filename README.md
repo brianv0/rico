@@ -49,6 +49,17 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   and dark. It also does what GitHub's renderer does: task lists, `> [!NOTE]` alerts, heading permalinks, aligned
   tables, `<details>` and other raw HTML (sanitized with DOMPurify), relative links to the file on GitHub at the
   PR's head commit, relative images served from it.
+- **Math**, as GitHub writes it: `$inline$`, `` $`inline`$ `` (for TeX that markdown would otherwise read), `$$display$$` in a
+  paragraph or on lines of its own, and ` ```math ` fences. `$5 and $10` stays text (a closing `$` is never followed by a digit),
+  as does `\$`. MathJax 3 draws them in the browser, as on GitHub, so the same commands work and the same ones fail: `\ce{H2O}`
+  and `\eqref` draw, `\bm` and `\argmax` (KaTeX's) show in red, a broken formula shows MathJax's error in place. It is loaded
+  the first time a page has a formula, from Rico's own server (`/vendor/mathjax/`, with the TeX extensions it loads by itself), and
+  with MathJax's `ui/safe` filter, so TeX cannot link to `javascript:` or style anything outside its formula. Without MathJax the
+  source shows, as on GitHub. A formula's text in the page is its source: MathJax draws into a shadow root on it, so word diffs, selections and quotes read the
+  TeX the file has. A formula that changed in a paragraph is marked whole, like a changed word (the old one struck through, the new
+  one underlined); a changed display formula is drawn old (red) above new (green). Selecting across a formula quotes it as
+  `$…$`, which GitHub renders as math again; a click on a formula (or a drag inside one) selects the whole formula. Comments render
+  math too.
 - **Removed sections, like GitHub's rich diff.** Deleted paragraphs, list items, table rows and code blocks are drawn in
   red, in place, from the PR's *merge-base* version (what GitHub actually diffs against), above their green replacements.
   Where they go follows the rendered page, not the line diff's order: a removed block sits by the block that replaced it
@@ -365,6 +376,8 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 - The Conversation, Commits and Checks tabs open on GitHub; Rico only reviews files.
 - No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes or footnotes.
 - Mermaid element mapping covers flowcharts and sequence diagrams; other types comment on the whole block.
+- Math: a changed formula is marked whole, not the part of it that changed, and a changed display formula is drawn twice (old
+  above new). A comment's highlight on words inside a formula is not drawn (the formula's block is).
 - A PR gets one *base* flow (plus layers), found from paths at the repository root. A monorepo that runs several flows in different
   project directories (`packages/a/specs/…`, `services/b/openspec/…`) is not handled yet: those paths get no base flow, and a PR that
   mixes flows follows the one with the most files and lists the rest under *Other files*. A declared flow file and per-project

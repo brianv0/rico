@@ -929,3 +929,15 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 .lpop .lp-row a { color: var(--accent); }
 .lpop .lp-row.was a, .lpop .lp-row.then a { color: var(--fg-muted); }
 .lpop .lp-go { font-size: 12px; color: var(--fg-muted); }
+
+/* ---------- math (public/math.js) ---------- */
+/* A formula's own text is its source; MathJax draws it in a shadow root. Until it does (or if MathJax cannot load) the source shows,
+   as GitHub shows it when it cannot render. */
+.markdown-body .math-block { margin: 0 0 16px; }
+.markdown-body .math-block > .math { display: block; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 85%; }
+/* a formula inserted or removed in a paragraph: an SVG takes no text-decoration, so the line through a removed one and
+   under an inserted one are drawn on the formula itself (not colour alone, like the words around it) */
+.markdown-body .wa > .math, .markdown-body .wdel > .math, .markdown-body .wd > .math { position: relative; padding: 0 1px; }
+.markdown-body .wdel > .math::after, .markdown-body .wd > .math::after { content: ''; position: absolute; left: 0; right: 0; top: 55%; border-top: 1px solid currentColor; pointer-events: none; }
+.markdown-body .wa > .math::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; border-top: 1px solid currentColor; pointer-events: none; }
+.file-card.clean .markdown-body .math::after { display: none; }
