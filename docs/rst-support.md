@@ -66,7 +66,7 @@ and as placed if it also starts on the same line. Sphinx role names were normali
 | `rst-compiler` 0.5.9 (MIT, TypeScript) | 93.7 % of paragraphs found, 93.0 % placed; 7 of 1,077 files crash | Start and end line on every node | 390 KB plus `katex` and `shiki` imports; 1.3 s for all 1,077 files | No: see below |
 | docutils in Pyodide | Exact: the code GitHub runs | One line per node, often missing | 12.8 MB self-hosted, ~2 s start, ~70 ms per file | No: no usable line map |
 | GitHub's HTML (contents API, `application/vnd.github.html`) | Exact | None | 2 extra API calls per file per version | No: no line map |
-| pandoc, with line markers planted in the source | 94.3 % of paragraphs found without markers, 90.7 % with them | 77.5 % of paragraphs on the right start line | `pandoc.wasm` 58.6 MB (16 MB gzipped) | No: see below |
+| pandoc, with line markers planted in the source | 94.3 % of paragraphs found without markers, 90.7 % with them | 77.5 % of paragraphs on the right start line | `pandoc.wasm` 58.6 MB (16 MB gzipped) | No: not pursued (see below) |
 | Rico's own parser | As close as the harness shows | Exact by construction | New code to write and maintain | **Yes** |
 
 **`rst-compiler`.** It is the only maintained JavaScript RST parser (last release 2026-03). The others on npm are
@@ -98,7 +98,7 @@ line is the underline. Across the corpus **table rows and cells never have a lin
 (mostly directive bodies) have none either. Rico would need its own block scanner to get ranges, and then most of the
 remaining work is rendering.
 
-**pandoc.** Pandoc 3.1.3 refuses `rst+sourcepos` ("The extension sourcepos is not supported for rst"). I couldn't check
+**pandoc (not pursued).** Decided 2026-12-08 not to take this route further. Pandoc 3.1.3 refuses `rst+sourcepos` ("The extension sourcepos is not supported for rst"). I couldn't check
 whether 3.9 still refuses it: pandoc.org is not reachable from this session, and running the downloaded `pandoc-wasm`
 package was blocked. Its RST reader is good: alone, it finds 94.3 % of docutils' paragraphs, and 2 files fail.
 To get lines without `sourcepos`, I planted a marker in each source line: one Unicode private-use character per line,
