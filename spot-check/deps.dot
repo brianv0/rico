@@ -1,0 +1,4 @@
+digraph deps {
+  app -> lib;
+  lib -> util;
+}
