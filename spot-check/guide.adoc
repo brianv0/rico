@@ -2,20 +2,18 @@
 :toc-placement: preamble
 ifndef::env-site[:imagesdir: img]
 
-This guide explains how to install the tool on a fresh machine
-with the default settings.
+This guide explains how to install the tool on a clean machine
+with the recommended settings.
 
 // TODO: ask ops whether the mirror is still needed
 
 == Requirements
 
 * A supported operating system
-* Python 3.10 or newer
+* Python 3.11 or newer
 * [x] Network access to the package index
 
-NOTE: The installer needs about 200 MB of disk space.
-
-A paragraph that this pull request removes entirely.
+NOTE: The installer needs about 250 MB of disk space.
 
 == Steps
 
@@ -23,7 +21,7 @@ A paragraph that this pull request removes entirely.
 [source,bash]
 ----
 pip install tool
-tool init --defaults
+tool init --profile default
 ----
 
 |===
@@ -33,11 +31,14 @@ tool init --defaults
 | off
 
 | `--mirror`
-| none
+| the nearest mirror
 |===
 
 [source,mermaid]
 ----
 graph LR
-  A[Download] --> B[Install]
+  A[Download] --> B[Install] --> C[Verify]
 ----
+
+Term:: a defined term
+Another term:: its description
