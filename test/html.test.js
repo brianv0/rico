@@ -44,7 +44,7 @@ test('blocks carry their lines; an element closed by the next tag ends where its
   assert.match(r.html, /<p data-l="5-6">three/);
   assert.match(r.html, /<li data-l="6-7">a/);
   assert.match(r.html, /<code data-l="8-10" data-k="fence">x\ny/);
-  assert.match(r.html, /<img src="a.png" data-l="11-12">/); // a picture on its own is a block
+  assert.match(r.html, /<div data-l="11-12"><img src="a.png"><\/div>/); // on the lines of its box, the box is the block
   assert.match(r.html, /<p data-l="12-13"><img src="b.png"><\/p>/); // inside a paragraph, the paragraph is
 });
 
@@ -131,4 +131,10 @@ test('an app\'s page, a template, or a page with no text is not drawn', () => {
   assert.match(notADocument('<html><body>{% block a %}{% endblock %} {{ title }} and a lot of words that make the text long enough to count as a page of text</body></html>'), /template/);
   assert.match(notADocument('<p>hi</p>'), /no text/);
   assert.equal(notADocument(REPORT), '');
+});
+
+test('a box written on one line is one block: what is inside it on the same lines is not stamped again, and blocks that touch are two words', async () => {
+  const r = await renderHtml('<!DOCTYPE html><body>\n<div class="tiles">\n  <div class="tile"><div class="n">254</div><div class="l">commits</div></div>\n  <div class="tile">\n    <div class="n">12</div>\n  </div>\n</div>\n</body>');
+  assert.match(r.html, /<div class="u-tile" data-l="2-3"><div class="u-n">254<\/div> <div class="u-l">commits<\/div><\/div>/);
+  assert.match(r.html, /<div class="u-tile" data-l="3-6">\s*<div class="u-n" data-l="4-5">12<\/div>/); // on lines of its own, it is a block
 });

@@ -1183,7 +1183,9 @@ function drawRemoved(v, paired) {
 // In an HTML page, text often sits straight in a box (a card's <div>, a <dd>, a <figcaption>): such a box, with no block inside it,
 // is merged like a paragraph.
 const HTML_TEXT_BOX = /^(DIV|DD|DT|FIGCAPTION|SUMMARY|BLOCKQUOTE|CAPTION|HEADER|FOOTER|SECTION|ARTICLE|ASIDE|ADDRESS|MAIN|NAV)$/;
-const htmlTextBlock = (e) => HTML_TEXT_BOX.test(e.tagName) && !!e.closest('.hdoc') && !e.querySelector('[data-l], p, div, ul, ol, dl, table, pre, figure, h1, h2, h3, h4, h5, h6, blockquote, img, svg');
+// a box of words in an HTML page: nothing inside it has lines of its own. A <div> or <p> inside it with no stamp is on the box's
+// own lines (a tile written on one line), so its words merge with the box's.
+const htmlTextBlock = (e) => HTML_TEXT_BOX.test(e.tagName) && !!e.closest('.hdoc') && !e.querySelector('[data-l], ul, ol, dl, table, pre, figure, img, svg');
 let mergeWordsOn = (() => { try { return localStorage.getItem('rico:merge') !== 'off'; } catch { return true; } })();
 function mergeWords(oldEl, newEl, links = 0) {
   const tag = oldEl.tagName;

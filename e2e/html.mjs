@@ -121,11 +121,12 @@ try {
     const got = await R((sel) => {
       const d = document.querySelector(sel + ' .rico-doc');
       const live = (q) => [...d.querySelectorAll(q)].filter((e) => !e.closest('.rm, .away')).map((e) => e.dataset.l);
-      return { h1: live('h1[data-l]'), summary: live('[data-slug="summary"]'), cards: live('.u-card > p[data-l]'), items: live('li[data-l]'), code: live('code[data-k="fence"]'), ph: live('.hdoc-ph') };
+      return { h1: live('h1[data-l]'), summary: live('[data-slug="summary"]'), cards: live('.u-card[data-l]'), inner: d.querySelectorAll('.u-card [data-l]').length, items: live('li[data-l]'), code: live('code[data-k="fence"]'), ph: live('.hdoc-ph') };
     }, card('docs/report.html'));
     assert.deepEqual(got.h1, ['29-30']);
     assert.deepEqual(got.summary, ['30-32']);
-    assert.deepEqual(got.cards, ['33-34', '34-35', '35-36']);
+    assert.deepEqual(got.cards, ['33-34', '34-35', '35-36']); // a card on one line is one block: its <h3> and <p> are part of it
+    assert.equal(got.inner, 0);
     assert.deepEqual(got.items, ['40-41', '41-42']);
     assert.deepEqual(got.code, ['43-46']); // its text's lines, 44 to 46: "pool:" to "retries: 2"
     assert.deepEqual(got.ph, ['37-38']);
@@ -139,7 +140,7 @@ try {
       return {
         h1: merged('h1'),
         summary: merged('[data-slug="summary"]'),
-        card: merged('.u-card p'),
+        card: merged('.u-card'),
         removed: [...d.querySelectorAll('.rm:not(.away)')].map((r) => r.textContent.trim()),
         removedPlace: [...d.querySelectorAll('div.rm:not(.away)')].map((r) => r.parentElement.tagName + '>' + (r.nextElementSibling?.tagName || '')),
         code: [...d.querySelectorAll('code.cmerge .cdel, code.cmerge .cadd')].map((x) => x.className.split(' ')[0] + ' ' + x.textContent.trim()),
@@ -156,6 +157,26 @@ try {
     assert.equal(got.struck, 'line-through', 'del { text-decoration: none !important } in the page does not reach Rico\'s marks');
     await page.waitForTimeout(600); // (the page's own fade-in, 0.3 s)
     await page.locator(card('docs/report.html')).screenshot({ path: path.join(root, 'e2e', 'html-report.png') });
+  });
+
+  await step('tiles written one to a line: each tile is one block, its words merge in place, and the old tile takes no cell of the grid', async () => {
+    const got = await R((sel) => {
+      const d = document.querySelector(sel + ' .rico-doc');
+      const tiles = [...d.querySelectorAll('.u-tiles > .u-tile')];
+      return {
+        stamped: tiles.map((t) => [t.dataset.l, t.querySelectorAll('[data-l]').length]),
+        words: tiles.map((t) => [[...t.querySelectorAll('.wdel')].map((x) => x.textContent), [...t.querySelectorAll('.wa')].map((x) => x.textContent)]),
+        tops: tiles.map((t) => Math.round(t.getBoundingClientRect().top)),
+        shown: [...d.querySelectorAll('.u-tiles .rm:not(.away)')].length,
+      };
+    }, card('docs/report.html'));
+    assert.deepEqual(got.stamped, [['55-56', 0], ['56-57', 0], ['57-58', 0]]);
+    assert.deepEqual(got.words, [[['254', '47'], ['262', '49']], [[], []], [['3'], ['4']]]); // not "254commits": the two boxes are two words
+    assert.equal(new Set(got.tops).size, 1, 'the three tiles in one row: ' + got.tops); // a merged-away old tile used to take a cell
+    assert.equal(got.shown, 0);
+    const s = await drag('commits in the last', '(49 merges)');
+    assert.deepEqual([s.start, s.end, s.side], [56, 56, 'RIGHT']);
+    await clearSel();
   });
 
   await step('a selection anchors to its lines, in prose and in code', async () => {

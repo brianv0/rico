@@ -6,7 +6,7 @@
    @keyframes pop { from { opacity: 0 } to { opacity: 1 } }
    @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
    del { text-decoration: none !important; }
-@@ -26,28 +27,29 @@
+@@ -26,34 +27,35 @@
  <body class="report">
  <header>Q3 latency report</header>
  <main style="padding: 72px 24px 24px">
@@ -41,5 +41,13 @@
 +<!-- TODO: add the Q4 forecast -->
  </main>
 +<script>document.body.innerHTML = 'pwned'</script>
+ <style>.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .tile .n { font-size: 24px; }</style>
+ <div class="tiles">
+-  <div class="tile"><div class="n">254</div><div class="l">commits in the last 19 days (47 merges)</div></div>
++  <div class="tile"><div class="n">262</div><div class="l">commits in the last 19 days (49 merges)</div></div>
+   <div class="tile"><div class="n">12</div><div class="l">open issues</div></div>
+-  <div class="tile"><div class="n">3</div><div class="l">releases</div></div>
++  <div class="tile"><div class="n">4</div><div class="l">releases</div></div>
+ </div>
  </body>
  </html>

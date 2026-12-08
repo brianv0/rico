@@ -123,6 +123,7 @@ export async function renderHtml(text, opts = {}) {
     ends.set(n, e);
     return e;
   };
+  const own = (st, outer) => (st && st !== outer ? st : '');
   const stamp = (n) => { const s = n.sourceCodeLocation?.startLine; const e = contentEnd(n); return s && e >= s ? ` data-l="${s - 1}-${e}"` : ''; };
 
   // the styles of the head, and of <style> anywhere (also inside an <svg>)
@@ -159,17 +160,19 @@ export async function renderHtml(text, opts = {}) {
     return out + extra;
   };
 
-  const walk = (n, parent) => {
+  // outer: the stamp of the nearest stamped ancestor. A block on exactly its lines is not stamped again: it is part of that
+  // block (a card written on one line, <div class=tile><div>254</div><div>commits</div></div>), not a block of its own.
+  const walk = (n, parent, outer = '') => {
     if (n.nodeName === '#text') return esc(n.value);
     if (n.nodeName === '#comment' || n.nodeName === '#documentType') return '';
     const tag = n.tagName;
-    if (!tag) return (n.childNodes || []).map((c) => walk(c, parent)).join('');
+    if (!tag) return (n.childNodes || []).map((c) => walk(c, parent, outer)).join('');
     if (tag === 'style') { collect(n); return ''; }
     if (DROP.has(tag)) {
       if (tag === 'script') drop('script', n, hostOf(attr(n, 'src')));
       else if (['iframe', 'frame', 'object', 'embed', 'applet', 'portal', 'fencedframe'].includes(tag)) drop('embed', n, hostOf(attr(n, 'src') || attr(n, 'data')));
       else if (tag === 'link' && /\bstylesheet\b/i.test(attr(n, 'rel'))) drop('stylesheet', n, hostOf(attr(n, 'href')));
-      else if (tag === 'dialog' || tag === 'template') return (n.childNodes || []).concat(n.content ? [n.content] : []).length ? `<div${attrs(n)}${stamp(n)}>${(n.content ? n.content.childNodes : n.childNodes).map((c) => walk(c, n)).join('')}</div>` : '';
+      else if (tag === 'dialog' || tag === 'template') { const st = own(stamp(n), outer); return (n.childNodes || []).concat(n.content ? [n.content] : []).length ? `<div${attrs(n)}${st}>${(n.content ? n.content.childNodes : n.childNodes).map((c) => walk(c, n, st || outer)).join('')}</div>` : ''; }
       return '';
     }
     if (PLACEHOLDER[tag]) {
@@ -184,9 +187,17 @@ export async function renderHtml(text, opts = {}) {
     }
     if (tag === 'source' && parent?.tagName === 'picture') return ''; // the <img> inside is the picture
     const stamped = BLOCK.has(tag) || (MEDIA.has(tag) && !TEXTY.has(parent?.tagName) && !(parent && parent.tagName && parent.tagName !== 'body' && !BLOCK.has(parent.tagName)));
-    const open = `<${tag}${attrs(n)}${stamped ? stamp(n) : ''}>`;
+    const st = stamped ? own(stamp(n), outer) : '';
+    const open = `<${tag}${attrs(n)}${st}>`;
     if (VOID.has(tag)) return open;
-    const kids = (tag === 'template' && n.content ? n.content.childNodes : n.childNodes || []).map((c) => walk(c, n)).join('');
+    // blocks that touch in the source (<div>254</div><div>commits</div>) are two words, not "254commits": a space between them,
+    // which a page never draws between blocks, and which htmlWords counts the same way
+    let prev = null;
+    const kids = (tag === 'template' && n.content ? n.content.childNodes : n.childNodes || []).map((c) => {
+      const gap = prev && BLOCK.has(prev.tagName) && BLOCK.has(c.tagName) ? ' ' : '';
+      prev = c;
+      return gap + walk(c, n, st || outer);
+    }).join('');
     return `${open}${kids}</${tag}>`;
   };
 
