@@ -66,6 +66,7 @@ and as placed if it also starts on the same line. Sphinx role names were normali
 | `rst-compiler` 0.5.9 (MIT, TypeScript) | 93.7 % of paragraphs found, 93.0 % placed; 7 of 1,077 files crash | Start and end line on every node | 390 KB plus `katex` and `shiki` imports; 1.3 s for all 1,077 files | No: see below |
 | docutils in Pyodide | Exact: the code GitHub runs | One line per node, often missing | 12.8 MB self-hosted, ~2 s start, ~70 ms per file | No: no usable line map |
 | GitHub's HTML (contents API, `application/vnd.github.html`) | Exact | None | 2 extra API calls per file per version | No: no line map |
+| pandoc, with line markers planted in the source | 94.3 % of paragraphs found without markers, 90.7 % with them | 77.5 % of paragraphs on the right start line | `pandoc.wasm` 58.6 MB (16 MB gzipped) | No: see below |
 | Rico's own parser | As close as the harness shows | Exact by construction | New code to write and maintain | **Yes** |
 
 **`rst-compiler`.** It is the only maintained JavaScript RST parser (last release 2026-03). The others on npm are
@@ -96,6 +97,25 @@ head). The decisive problem is the line map. Docutils keeps one line per node, n
 line is the underline. Across the corpus **table rows and cells never have a line (100 %)**, and 55 % of literal blocks
 (mostly directive bodies) have none either. Rico would need its own block scanner to get ranges, and then most of the
 remaining work is rendering.
+
+**pandoc.** Pandoc 3.1.3 refuses `rst+sourcepos` ("The extension sourcepos is not supported for rst"). I couldn't check
+whether 3.9 still refuses it: pandoc.org is not reachable from this session, and running the downloaded `pandoc-wasm`
+package was blocked. Its RST reader is good: alone, it finds 94.3 % of docutils' paragraphs, and 2 files fail.
+To get lines without `sourcepos`, I planted a marker in each source line: one Unicode private-use character per line,
+encoding the line number, placed after a word. Pandoc parsed the file as usual, and the markers that came out inside
+each block gave its lines. The results:
+- 1,426 paragraphs (3.6 %) were broken by the markers, so 90.7 % were still found.
+- 77.5 % started on the right line.
+- Most misplaced blocks had no marker at all. RST's inline markup depends on the characters around it: a closing
+  ``` `` ``` must be followed by a space or punctuation, so ``` ``x``MARK ``` is no longer a literal. A line made only of
+  literals, references or table cells has no safe place for a marker.
+- Snapping each block's start back to the line after the previous blank line made placement worse (47.5 %), because
+  list items and definitions have no blank line before them. Getting exact ranges would take a structural pass over the
+  source, which is the block scanner again.
+
+Zero-width characters that RST counts as spaces or punctuation might pass the inline rules (untested). They would still
+leave a 16 MB download and pandoc's own HTML, which is not GitHub's. The wasm file is also over Cloudflare's per-file
+limit for static assets, so it would need splitting or another host, and the page CSP would have to change.
 
 **GitHub's rendered HTML.** The contents API returns GitHub's own HTML for markup files. It has no source positions, so
 the blocks would have to be matched to lines by text, which again means a block scanner. It also costs 2 more requests
@@ -151,5 +171,6 @@ The harness used here (not committed), with the corpus taken from PyPI sdists
 - `cmp.mjs` parses each file with a new `RstToHtmlCompiler` (one instance keeps a global name registry and crashes more)
   and counts found and placed paragraphs.
 - `lines.py` counts nodes with `line=None`.
+- `mark.py` plants the line markers, runs `pandoc -f rst -t json` and reads them back.
 - `bench.mjs` loads Pyodide, unpacks the docutils wheel from a `Uint8Array` (a Node `Buffer` is refused) and times
   `publish_parts`.
