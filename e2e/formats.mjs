@@ -95,8 +95,9 @@ try {
         rows: [...d.querySelectorAll('table tr[data-l]')].filter((tr) => !tr.closest('.rm, .away')).map((tr) => tr.dataset.l),
         terms: [...d.querySelectorAll('dt[data-l], dd[data-l]')].map((x) => x.tagName + x.dataset.l),
         diagram: [...d.querySelectorAll('figure.dia')].filter((f) => !f.closest('.rm')).map((f) => `${f.dataset.lang}:${f.dataset.l}`),
-        alert: d.querySelector('.markdown-alert-note')?.dataset.l,
-        box: !!d.querySelector('li.task-list-item input[type=checkbox][disabled][checked]'),
+        // as GitHub draws them: NOTE: as a table, its caption beside the text; [x] as Asciidoctor's ✓, not a checkbox
+        note: (() => { const t = [...d.querySelectorAll('.admonitionblock.note table')].find((x) => !x.closest('.rm')); return t && [t.querySelector('td.icon')?.textContent.trim(), t.querySelector('td.content > p')?.dataset.l]; })(),
+        box: [...d.querySelectorAll('ul.checklist li')].map((li) => li.textContent.trim().slice(0, 9)).filter((t) => /^[✓❏]/.test(t)).concat(d.querySelectorAll('input[type=checkbox]').length),
       };
     }, card('docs/guide.adoc'));
     assert.equal(got.title, '0-1');
@@ -107,8 +108,8 @@ try {
     assert.deepEqual(got.rows, ['27-28', '29-31', '32-34']); // the header row, then each two-line row
     assert.deepEqual(got.terms, ['DT42-43', 'DD42-43', 'DT43-44', 'DD43-44']);
     assert.deepEqual(got.diagram, ['mermaid:37-41']);
-    assert.equal(got.alert, '15-16');
-    assert.equal(got.box, true);
+    assert.deepEqual(got.note, ['Note', '15-16']);
+    assert.deepEqual(got.box, ['✓ Network', 0]);
   });
 
   await step('AsciiDoc diff, the markdown way: changed words in place, the edited code block once, the removed paragraph in red', async () => {

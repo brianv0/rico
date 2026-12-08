@@ -176,7 +176,6 @@ export async function renderAsciidoc(text, opts = {}) {
   return stamp(html, infos, lines, opts);
 }
 
-const ALERT = { note: ['Note', 'info'], tip: ['Tip', 'light-bulb'], important: ['Important', 'report'], warning: ['Warning', 'alert'], caution: ['Caution', 'stop'] };
 const setL = (el, s, e) => { if (el && s != null && e != null) el.dataset.l = `${s - 1}-${e}`; };
 const kids = (el, tags) => (el ? [...el.children].filter((c) => tags.includes(c.tagName)) : []);
 
@@ -231,54 +230,29 @@ function stamp(html, infos, lines, opts) {
   // the document title (showtitle): its line is the first "= Title" of the header
   const h1 = [...root.children].find((c) => c.tagName === 'H1'); // (`:scope` matches nothing in a fragment)
   if (h1 && !h1.dataset.l) { const i = lines.findIndex((l) => /^=\s+\S/.test(l)); if (i >= 0 && i < 40) setL(h1, i + 1, i + 1); }
-  for (const el of admonitions) alert(el);
-  checklists(root);
+  for (const el of admonitions) admonition(el);
   codeBlocks(root, opts);
   anchors(root);
   return tpl.innerHTML;
 }
 
-// An admonition (NOTE:, [TIP] ====…====) is drawn as GitHub draws a markdown alert, which is what a reader of GitHub knows.
-function alert(el) {
-  const name = (/\badmonitionblock\s+(\w+)/.exec(el.className) || [])[1] || 'note';
-  const [label, ic] = ALERT[name] || ALERT.note;
+// An admonition (NOTE:, [TIP] ====…====) stays what GitHub shows: a two-cell table, its caption ("Note", or the document's
+// own :note-caption:) beside its text. Text written on the NOTE: line goes in a paragraph of its own, so an edit to it is
+// changed words in place, as in any paragraph.
+function admonition(el) {
   const content = el.querySelector('td.content');
-  const box = document.createElement('div');
-  box.className = `markdown-alert markdown-alert-${ALERT[name] ? name : 'note'}`;
-  if (el.dataset.l) box.dataset.l = el.dataset.l;
-  const title = document.createElement('p');
-  title.className = 'markdown-alert-title';
-  title.innerHTML = `${icon(ic)}${label}`;
-  box.append(title);
-  if (content) {
-    const nodes = [...content.childNodes];
-    if (nodes.some((n) => n.nodeType === 1 && (n.dataset?.l || n.querySelector?.('[data-l]')))) box.append(...nodes);
-    else { const p = document.createElement('p'); p.append(...nodes); if (el.dataset.l) p.dataset.l = el.dataset.l; box.append(p); trimText(p); }
-  }
-  el.replaceWith(box);
+  if (!content || !el.dataset.l) return;
+  const nodes = [...content.childNodes];
+  if (nodes.some((n) => n.nodeType === 1 && (n.dataset?.l || n.querySelector?.('[data-l]')))) return; // its blocks carry their own lines
+  const para = document.createElement('p');
+  para.append(...nodes);
+  para.dataset.l = el.dataset.l;
+  content.append(para);
+  trimText(para);
 }
 const trimText = (p) => { const f = p.firstChild; const l = p.lastChild; if (f?.nodeType === 3) f.data = f.data.replace(/^\s+/, ''); if (l?.nodeType === 3) l.data = l.data.replace(/\s+$/, ''); };
 
-// * [x] items: Asciidoctor writes ✓ / ❏; markdown task lists (and GitHub) draw a disabled checkbox
-function checklists(root) {
-  for (const ul of root.querySelectorAll('ul.checklist')) {
-    ul.classList.add('contains-task-list');
-    for (const li of kids(ul, ['LI'])) {
-      const p = kids(li, ['P'])[0];
-      const t = p && p.firstChild;
-      const m = t && t.nodeType === 3 && /^\s*([✓❏])\s?/.exec(t.data);
-      if (!m) continue;
-      t.data = t.data.slice(m[0].length);
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.className = 'task-list-item-checkbox';
-      box.disabled = true;
-      if (m[1] === '✓') box.setAttribute('checked', ''); // (an attribute: the HTML is serialised)
-      p.prepend(box, ' ');
-      li.classList.add('task-list-item');
-    }
-  }
-}
+// (* [x] items stay as GitHub shows them: Asciidoctor's ✓ and ❏ characters, not checkboxes.)
 
 // [source,lang] blocks: coloured as markdown's fences are, and a diagram language drawn as a diagram
 function codeBlocks(root, opts) {

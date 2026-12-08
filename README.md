@@ -294,7 +294,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   text outside the diff). Long selections keep their head and tail with an ellipsis.
 - **Documents other than markdown** (`public/formats.js`; see `docs/formats-research.md`):
   - **AsciiDoc** (`.adoc`, `.asciidoc`, `.asc`), rendered by Asciidoctor.js with GitHub's attributes and secure mode (no
-    includes), drawn with GitHub's CSS: `NOTE:` and the other admonitions as alerts, checklists as task lists, `[source,mermaid]`
+    includes), drawn with GitHub's CSS and looking as GitHub draws it (`NOTE:` as a two-cell table, `[x]` as ✓), `[source,mermaid]`
     (d2, dot) blocks as diagrams. Every block knows its source lines (Asciidoctor's own source map, with its end lines added
     and its one-line-late report after a one-line `ifdef::…[…]` corrected), so selecting, commenting and the rich diff work as
     in markdown: changed words in place, an edited listing once, a removed block in red where it was. AsciiDoc comments
