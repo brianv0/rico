@@ -4,10 +4,15 @@ on:
     branches: [main, stage]
   pull_request:
 
+# A new push to a pull request cancels the run for the push before it.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,15 +22,38 @@ jobs:
       - run: npm ci
       - name: Unit + server integration tests
         run: npm test
-        timeout-minutes: 3
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+
+  # The browser suites, split over runners by how long they take (run.mjs ~1 min, mobile.mjs ~45 s, the rest ~45 s together).
+  # Each runner runs its suites one at a time: they are timing-sensitive, and sharing a CPU makes them flaky.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: main
+            suites: run
+          - group: mobile
+            suites: mobile
+          - group: rest
+            suites: "--except run mobile" # every other suite, new ones included
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium (headless shell only)
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Browser end-to-end tests
-        run: npm run e2e
-        timeout-minutes: 8
+        run: node e2e/all.mjs ${{ matrix.suites }}
+        env:
+          E2E_JOBS: 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: e2e-screenshots
+          name: e2e-screenshots-${{ matrix.group }}
           path: e2e/*.png
           if-no-files-found: ignore

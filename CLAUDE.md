@@ -1,6 +1,6 @@
 # Notes for working on Rico
 
-`npm test` runs the unit tests, `npm run e2e` the browser suites (they use the fake GitHub in `test/fake-github.js`).
+`npm test` runs the unit tests, `npm run e2e` the browser suites side by side (they use the fake GitHub in `test/fake-github.js`; `node e2e/all.mjs <name>` runs one, `E2E_JOBS=1` runs them one at a time, which is the run to trust if a step fails only when they run together).
 Pushing to `stage` deploys https://stage.ricorico.dev; `main` is production.
 
 ## How a rendered diff is drawn

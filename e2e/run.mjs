@@ -14,9 +14,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fake = await startFake();
 const apiPort = fake.port;
 
-const PORT = 4400 + Math.floor(Math.random() * 400);
-const srv = spawn('node', ['server.js'], { cwd: root, env: { ...process.env, PORT, GITHUB_TOKEN: 't', GITHUB_API_URL: `http://127.0.0.1:${apiPort}` } });
-await new Promise((r) => srv.stdout.on('data', (d) => String(d).includes('running') && r()));
+const srv = spawn('node', ['server.js'], { cwd: root, env: { ...process.env, PORT: 0, GITHUB_TOKEN: 't', GITHUB_API_URL: `http://127.0.0.1:${apiPort}` } });
+const PORT = await new Promise((r) => srv.stdout.on('data', (d) => { const m = /running at http:\/\/localhost:(\d+)/.exec(String(d)); if (m) r(Number(m[1])); })); // port 0: a free one, so suites can run at once
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 });
@@ -62,8 +61,20 @@ const settle = async (from, to) => {
 
 // Drag from the start of `from` to the end of `to` with the real mouse (both must fit on screen).
 async function drag(from, to) { await dragRaw(from, to); await settle(from, to); }
+// The page can still be moving when a step starts (a reload, files above still loading and growing), more so on a busy
+// machine: measure only once `t` has stayed put for 100 ms.
+async function steadyBox(t, scroll) {
+  let was = await textBox(t, scroll);
+  for (const t0 = Date.now(); Date.now() - t0 < 5000;) {
+    await new Promise((r) => setTimeout(r, 100));
+    const now = await textBox(t, false);
+    if (now.l === was.l && now.y === was.y) return now;
+    was = now;
+  }
+  return was;
+}
 async function dragRaw(from, to) {
-  const A = await textBox(from, true), B = await textBox(to, false);
+  const A = await steadyBox(from, true), B = await textBox(to, false);
   await page.mouse.move(A.l + 1, A.y);
   await page.mouse.down();
   await page.mouse.move((A.l + B.r) / 2, (A.y + B.y) / 2, { steps: 5 });
@@ -72,9 +83,9 @@ async function dragRaw(from, to) {
 }
 // For ranges taller than the window: click the start, scroll, then shift+click the end.
 async function shiftSelect(from, to) {
-  const A = await textBox(from, true);
+  const A = await steadyBox(from, true);
   await page.mouse.click(A.l + 1, A.y);
-  const B = await textBox(to, true);
+  const B = await steadyBox(to, true);
   await page.keyboard.down('Shift');
   await page.mouse.click(B.r - 0.5, B.y);
   await page.keyboard.up('Shift');
@@ -1249,7 +1260,20 @@ await step('GitHub markdown: line mapping stays exact in the presence of boxes, 
 });
 
 // ---------- Google-Docs-style commenting: single comments, thread actions, drafts ----------
-const reload = async () => { await page.reload(); await page.waitForSelector('#doc h1'); await page.waitForFunction(() => document.querySelector('#margin .thread')); };
+// The text shows before the files around it have loaded; once they have, the page scrolls to the open file. Wait for that, or
+// the next drag measures the text in one place and lands in another.
+const reload = async () => {
+  await page.reload(); await page.waitForSelector('#doc h1'); await page.waitForFunction(() => document.querySelector('#margin .thread'));
+  await page.evaluate(async () => {
+    const read = () => `${scrollY},${document.documentElement.scrollHeight}`;
+    let was = read();
+    for (let since = performance.now(), t0 = since; performance.now() - t0 < 10000;) {
+      await new Promise((r) => setTimeout(r, 50));
+      const now = read();
+      if (now !== was) { was = now; since = performance.now(); } else if (performance.now() - since >= 400) return;
+    }
+  });
+};
 const gotoPlan = async () => { await page.locator('#files button[data-path="docs/plan.md"]').click(); await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/plan.md' && document.querySelector('#doc h1')); };
 await step('Comment posts at once: it shows as "posting…" and is then replaced by GitHub\'s comment with a permalink', async () => {
   await gotoPlan();
