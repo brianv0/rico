@@ -1799,7 +1799,7 @@ const DOCS = {
     render: async (text) => {
       const why = notADocument(text);
       if (why) return sourceOnly(text, `This HTML file is not drawn: ${why}. Its source is below; Source diff shows the changes.`);
-      const r = await renderHtml(text, { highlight, diagram: diagramOf, url: cssImage });
+      const r = await renderHtml(text, { highlight, diagram: diagramOf, url: cssImage, scheme: themeNow() }); // (a pinned theme pins the page's too)
       useDocCss(r.scope, r.css);
       return r.html;
     },

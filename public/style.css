@@ -1004,14 +1004,22 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 /* What Rico draws in the page (the changed words, removed blocks, the box's walls) outranks anything the page's CSS says, also
    with !important: an important declaration in a layer beats every unlayered one. A page could otherwise hide what it removed
    (del { display: none }), dress its removals as unchanged text, or draw a button of its own over Rico's. */
+/* Rico's diff colours inside a page are tints, not its light theme's opaque pastels, so a changed block reads on the page's
+   own background, dark or light (the marks themselves are pinned in rico-guard below) */
+.html-doc .hdoc { --diff-add-bg: rgba(46, 160, 67, .15); --diff-add-num: rgba(46, 160, 67, .3); --diff-del-bg: rgba(248, 81, 73, .15); --diff-del-block: rgba(248, 81, 73, .1); }
 @layer rico-guard {
   .html-doc .hdoc { display: block !important; position: relative !important; contain: layout paint !important; isolation: isolate !important; overflow-x: auto !important; overflow-y: hidden !important; container-type: inline-size !important; }
   .html-doc .hdoc :is(del.wdel, .wa, .wpad, .rm, .cdel, .cadd, .cmix) { visibility: visible !important; opacity: 1 !important; content-visibility: visible !important; filter: none !important; clip-path: none !important; transform: none !important; font-size: inherit; }
   /* an old block whose words were merged into the new one is only an anchor: out of the page's grid or flex, or it takes a cell */
   .html-doc .hdoc .rm.away { position: absolute !important; visibility: hidden !important; height: 0 !important; overflow: hidden !important; }
-  .html-doc .hdoc del.wdel { display: inline !important; text-decoration: line-through !important; background: var(--diff-del-bg) !important; color: inherit !important; }
-  .html-doc .hdoc .wa { display: inline !important; text-decoration: underline !important; background: var(--diff-add-bg) !important; }
-  .html-doc .hdoc div.rm { display: block !important; background: var(--diff-del-block) !important; }
+  /* a page has its own colours, dark or light, whatever Rico's theme: the marks are tints over them, and keep the page's text
+     colour, so they read on both (Rico's own light-theme colours are opaque pastels: under a dark page's light text, unreadable) */
+  .html-doc .hdoc del.wdel { display: inline !important; text-decoration: line-through !important; background: rgba(248, 81, 73, .22) !important; color: inherit !important; }
+  .html-doc .hdoc .wa { display: inline !important; text-decoration: underline !important; background: rgba(46, 160, 67, .25) !important; color: inherit !important; }
+  .html-doc .hdoc div.rm, .html-doc .hdoc :is(tr.rm td, tr.rm th) { background: rgba(248, 81, 73, .1) !important; }
+  .html-doc .hdoc div.rm { display: block !important; }
+  .html-doc .hdoc .cmerge .cdel { background: rgba(248, 81, 73, .22) !important; }
+  .html-doc .hdoc .cmerge .cadd { background: rgba(46, 160, 67, .25) !important; }
   .html-doc .hdoc :is(li.rm, tr.rm) { visibility: visible !important; }
   .html-doc .hdoc .cmerge :is(.cdel, .cadd, .cmix) { display: block !important; }
 }

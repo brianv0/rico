@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as parse5 from 'parse5';
 import * as csstree from 'css-tree';
-import { useHtmlLibs, renderHtml, htmlWords, htmlHidden, notADocument } from '../public/html.js';
+import { useHtmlLibs, renderHtml, htmlWords, htmlHidden, notADocument, pinScheme } from '../public/html.js';
 import { hiddenConstructs } from '../public/hidden.js';
 import { formatOf } from '../public/formats.js';
 
@@ -137,4 +137,18 @@ test('a box written on one line is one block: what is inside it on the same line
   const r = await renderHtml('<!DOCTYPE html><body>\n<div class="tiles">\n  <div class="tile"><div class="n">254</div><div class="l">commits</div></div>\n  <div class="tile">\n    <div class="n">12</div>\n  </div>\n</div>\n</body>');
   assert.match(r.html, /<div class="u-tile" data-l="2-3"><div class="u-n">254<\/div> <div class="u-l">commits<\/div><\/div>/);
   assert.match(r.html, /<div class="u-tile" data-l="3-6">\s*<div class="u-n" data-l="4-5">12<\/div>/); // on lines of its own, it is a block
+});
+
+test('a theme pinned in Rico pins the page\'s colour scheme: its prefers-color-scheme queries and color-scheme: light dark', async () => {
+  assert.equal(pinScheme('@media (prefers-color-scheme: dark) { a {} }', 'light'), '@media (max-width: -1px) { a {} }');
+  assert.equal(pinScheme('@media screen and (prefers-color-scheme:DARK) { a {} }', 'dark'), '@media screen and (min-width: 0px) { a {} }');
+  assert.equal(pinScheme('@media (prefers-color-scheme: dark) {}', 'auto'), '@media (prefers-color-scheme: dark) {}'); // auto: the system decides, for Rico too
+  const page = '<!DOCTYPE html><html><head><style>:root { color-scheme: light dark; } @media (prefers-color-scheme: dark) { body { background: #000; } }</style></head><body><p>x</p></body></html>';
+  const light = await renderHtml(page, { scheme: 'light' });
+  assert.doesNotMatch(light.css, /prefers-color-scheme/);
+  assert.match(light.css, /max-width:\s*-1px/);
+  assert.match(light.css, /color-scheme:\s*light\b(?!\s*dark)/);
+  const auto = await renderHtml(page, {});
+  assert.match(auto.css, /prefers-color-scheme:\s*dark/);
+  assert.match(auto.css, /color-scheme:\s*light dark/);
 });
