@@ -5,7 +5,7 @@
 // Rico comments on source lines, so every block of the HTML must say which lines it came from, as markdown-it's blocks do
 // (data-l="start0-end0"). Asciidoctor records where each block starts (`sourcemap`); where it ends is taken from its reader
 // (patched below), and for what has no end of its own (a list item, a section, a table row) from where the next one starts.
-// The converter is wrapped so that each block's HTML follows a marker comment naming the block (`<!--rico:N-->`); the page
+// The converter is wrapped so that each block's HTML follows a marker comment naming the block (`<!--rico:NONCE:N-->`); the page
 // turns the markers into data-l on the right element (the <p> of a paragraph, the <code> of a listing, the <li> of an item).
 //
 // The pure helpers (words of a source line, where a code block's code sits, comments) also run in the tests and in hidden.js.
@@ -40,7 +40,10 @@ function patch(lib) {
       const out = base.call(this, node, transform, opts);
       const i = node && node.ricoIndex;
       if (i == null || transform) return out;
-      return Promise.resolve(out).then((s) => (s == null ? s : `<!--rico:${i}-->${s}`));
+      let d = node.getDocument?.(); // (the nonce is on the file's document, not on the one of an AsciiDoc table cell: a| )
+      while (d && d.ricoNonce == null && d.getParentDocument?.()) d = d.getParentDocument();
+      const nonce = d?.ricoNonce; // (a marker the file writes itself, in a passthrough block, does not have it)
+      return Promise.resolve(out).then((s) => (s == null ? s : `<!--rico:${nonce}:${i}-->${s}`));
     };
     H.ricoMarks = true;
   }
@@ -171,21 +174,23 @@ export async function renderAsciidoc(text, opts = {}) {
   const lines = String(text).split(/\r?\n/);
   const doc = await lib.load(String(text), { safe: 'secure', sourcemap: true, attributes: { ...GITHUB_ATTRS } });
   const infos = blockInfos(doc, lines);
+  doc.ricoNonce = Math.random().toString(36).slice(2, 10); // this render's markers, told from any the file writes
   const html = await doc.convert();
   if (typeof document === 'undefined') return html;
-  return stamp(html, infos, lines, opts);
+  return stamp(html, infos, lines, opts, doc.ricoNonce);
 }
 
 const setL = (el, s, e) => { if (el && s != null && e != null) el.dataset.l = `${s - 1}-${e}`; };
 const kids = (el, tags) => (el ? [...el.children].filter((c) => tags.includes(c.tagName)) : []);
 
-function stamp(html, infos, lines, opts) {
+function stamp(html, infos, lines, opts, nonce) {
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
   const root = tpl.content;
   const marks = [];
   const w = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
-  for (let c = w.nextNode(); c; c = w.nextNode()) { const m = /^rico:(\d+)$/.exec(c.data); if (m) marks.push([c, infos[Number(m[1])]]); }
+  const MARK = new RegExp(`^rico:${nonce}:(\\d+)$`);
+  for (let c = w.nextNode(); c; c = w.nextNode()) { const m = MARK.exec(c.data); if (m) marks.push([c, infos[Number(m[1])]]); }
   const admonitions = [];
   for (const [c, info] of marks) {
     let el = c.nextSibling;

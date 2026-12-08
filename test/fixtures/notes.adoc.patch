@@ -1,0 +1,13 @@
+@@ -1,8 +1,8 @@
+-# Release notes
++= Release notes
+ 
+-## Install
++== Install
+ 
+-Run `npm install` and start the server with **npm start**.
++Run `npm install` and start the server with *npm start*.
+ 
+-* Works on Linux and macOS
++* Works on Linux, macOS and Windows
+ * Needs Node 22

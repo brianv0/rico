@@ -152,3 +152,10 @@ test('a theme pinned in Rico pins the page\'s colour scheme: its prefers-color-s
   assert.match(auto.css, /prefers-color-scheme:\s*dark/);
   assert.match(auto.css, /color-scheme:\s*light dark/);
 });
+
+test('an animation in one <style> finds keyframes defined in a later one: both are renamed', async () => {
+  const words = 'Enough words on this page for it to count as a document and be drawn as one by html.js.';
+  const { css, scope } = await renderHtml(`<html><head><style>.spin { animation: rot 1s }</style></head><body><p class="spin">${words}</p><style>@keyframes rot { to { opacity: 0 } }</style></body></html>`, {});
+  assert.match(css, new RegExp(`@keyframes ${scope}-rot`));
+  assert.match(css, new RegExp(`animation:\\s*${scope}-rot`));
+});

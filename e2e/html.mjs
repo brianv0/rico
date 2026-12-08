@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startFake } from '../test/fake-github.js';
+import { startFake, SHA17, BASE17 } from '../test/fake-github.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -31,13 +31,13 @@ const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name)
 const R = (fn, arg) => page.evaluate(fn, arg);
 const pr = (n, q = '') => `http://127.0.0.1:${PORT}/github.com/acme/docs/pull/${n}/changes${q}`;
 
-async function open(url) {
+async function open(url, merge = 'on') {
   await page?.close();
   page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()} ${r.request().postData() || ''}`); });
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.addInitScript(() => { try { localStorage.setItem('rico:merge', 'on'); localStorage.setItem('rico:code', 'lines'); localStorage.setItem('rico:margin', 'aligned'); } catch { /* ignore */ } });
+  await page.addInitScript((merge) => { try { localStorage.setItem('rico:merge', merge); localStorage.setItem('rico:code', 'lines'); localStorage.setItem('rico:margin', 'aligned'); } catch { /* ignore */ } }, merge);
   await page.goto(url);
 }
 const waitLoaded = (p, timeout = 15000) => page.waitForFunction((p) => window.__rico?.views.get(p)?.loaded, p, { timeout });
@@ -78,8 +78,8 @@ try {
   await step('the report and the app page get cards; the template is a link to GitHub', async () => {
     await open(pr(17, '?file=docs/report.html'));
     await waitLoaded('docs/report.html');
-    assert.deepEqual(await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.dataset.path)), ['docs/report.html', 'web/app.html']);
-    assert.match(await R(() => document.getElementById('viewed-count').textContent), /^0 \/ 2 (documents|files) viewed$/); // not the template
+    assert.deepEqual(await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.dataset.path)), ['docs/report.html', 'reports/q3.html', 'web/app.html']);
+    assert.match(await R(() => document.getElementById('viewed-count').textContent), /^0 \/ 3 (documents|files) viewed$/); // not the template
   });
 
   await step('nothing in the page runs, loads from elsewhere or escapes its box', async () => {
@@ -233,6 +233,39 @@ try {
     assert.match(got.note || '', /not drawn: it is the page of an app/);
     assert.equal(got.code, '0-7');
     assert.equal(got.frames, 0);
+  });
+
+  await step('an image in a page\'s CSS is read from that page\'s folder (not the active file\'s), at the commit of the text', async () => {
+    await R(() => document.querySelector('.file-card[data-path="reports/q3.html"]').scrollIntoView());
+    await waitLoaded('reports/q3.html');
+    const got = await R(() => {
+      const urls = document.adoptedStyleSheets.flatMap((s) => [...s.cssRules].map((r) => r.cssText)).join('\n').match(/\/api\/raw\?[^)"']*bg\.png/g) || [];
+      const p = (u) => { const q = new URLSearchParams(u.split('?')[1]); return `${q.get('ref')}:${q.get('path')}`; };
+      const hero = document.querySelector('.file-card[data-path="reports/q3.html"] .u-hero');
+      return { urls: [...new Set(urls.map(p))].sort(), drawn: p(/url\("?([^")]*)/.exec(getComputedStyle(hero).backgroundImage)[1]) };
+    });
+    assert.deepEqual(got, { urls: [`${SHA17}:reports/img/bg.png`, `${BASE17}:reports/img/bg.png`], drawn: `${SHA17}:reports/img/bg.png` });
+  });
+
+  await step('since a commit (changed words only off): a tile that changed has its changed words marked, not the whole tile', async () => {
+    await open(pr(17, `?since=${BASE17}&file=docs/report.html`), 'off'); // (on, the tile is merged with the base, which says it already)
+    await waitLoaded('docs/report.html');
+    await page.waitForFunction((sel) => document.querySelector(sel + ' .rico-doc .u-tile.since'), card('docs/report.html'), { timeout: 10000 });
+    const tile = await R((sel) => { const t = document.querySelector(sel + ' .rico-doc .u-tile.since'); return { text: t.textContent.trim(), sa: [...t.querySelectorAll('.sa')].map((x) => x.textContent) }; }, card('docs/report.html'));
+    assert.deepEqual(tile.sa, ['262', '49'], JSON.stringify(tile));
+    await page.locator(`${card('docs/report.html')} .u-tiles`).screenshot({ path: path.join(root, 'e2e', 'html-since-tiles.png') });
+    // (the file added by the PR was not there at that commit: GitHub's 404 is how the since view learns it, and it is expected)
+    await R(() => document.querySelector('.file-card[data-path="web/app.html"]').scrollIntoView());
+    await page.waitForFunction(() => window.__rico.views.get('web/app.html')?.sinceLines, null, { timeout: 10000 });
+    for (let i = errors.length - 1; i >= 0; i--) if (/web%2Fapp\.html&ref=b17|status of 404/.test(errors[i])) errors.splice(i, 1);
+  });
+
+  await step('another PR loaded in the same tab drops the pages\' stylesheets of the one before', async () => {
+    assert.ok(await R(() => document.adoptedStyleSheets.length) > 0);
+    await page.fill('#pr', 'https://github.com/acme/docs/pull/16');
+    await page.press('#pr', 'Enter');
+    await waitLoaded('docs/guide.adoc');
+    assert.equal(await R(() => document.adoptedStyleSheets.length), 0);
   });
 
   await step('no page errors', async () => { assert.deepEqual(errors, []); });
