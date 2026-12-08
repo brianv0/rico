@@ -59,6 +59,7 @@ test('--dry-run lists what would be made and pushes nothing', () => {
   const out = execFileSync(process.execPath, [path.join(import.meta.dirname, '../scripts/seed-examples.mjs'), 'o/r', '--dry-run'], { encoding: 'utf8' });
   assert.match(out, /openspec: branch openspec\/base \(\+2 files from main\), openspec\/pr \(\+5 files\)/);
   assert.match(out, /spec-kit: .*PR "Spec Kit: plan/);
-  assert.match(out, /multi-round: .*then a review of 1 comment and \+1 files in a second commit/);
+  assert.match(out, /multi-round: .*, a review of 1 comment, then \+1 files in a second commit\)/);
+  assert.match(out, /html-report: .*html-report\/pr \(\+1 files, a review of 7 comments\)/); // a review with no second round
   assert.match(out, /dry run: nothing was pushed to o\/r/);
 });

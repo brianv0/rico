@@ -3,8 +3,8 @@
 //
 //   node scripts/seed-examples.mjs owner/repo [--only name]... [--dry-run] [--dir path] [--force] [--trailer "text"]
 //
-// An example can have a second round: files in head2/ are committed to <name>/pr after the pull request is opened and after the
-// review in comments.json ([{path, line, body}], posted as the token's user) is posted, so there is "changes since your review".
+// An example can have a review: comments.json ([{path, line, start_line?, body}]) is posted as the token's user once the pull request
+// is opened. And a second round: files in head2/ are committed to <name>/pr after that review, so there is "changes since your review".
 // remove.txt (one path a line) lists files of the base that the pull request deletes (with a file of the same bytes in head/,
 // GitHub reads it as a rename).
 //
@@ -77,7 +77,7 @@ async function main() {
   const a = parseArgs(process.argv.slice(2));
   const examples = plan(EXAMPLES, a.only);
   if (a.dryRun) {
-    for (const e of examples) console.log(`${e.name}: branch ${e.name}/base (+${e.base.length} files from main), ${e.name}/pr (+${e.head.length} files${e.remove.length ? `, -${e.remove.length}` : ''}${e.head2.length ? `, then a review of ${e.comments.length} comment${e.comments.length === 1 ? '' : 's'} and +${e.head2.length} files in a second commit` : ''}), PR "${e.title}"`);
+    for (const e of examples) console.log(`${e.name}: branch ${e.name}/base (+${e.base.length} files from main), ${e.name}/pr (+${e.head.length} files${e.remove.length ? `, -${e.remove.length}` : ''}${e.comments.length ? `, a review of ${e.comments.length} comment${e.comments.length === 1 ? '' : 's'}` : ''}${e.head2.length ? `, then +${e.head2.length} files in a second commit` : ''}), PR "${e.title}"`);
     console.log(`(dry run: nothing was pushed to ${a.owner}/${a.repo})`);
     return;
   }
@@ -127,11 +127,12 @@ async function main() {
     push(`${e.name}/pr`);
     const pr = open[0] || await api('POST', `/repos/${a.owner}/${a.repo}/pulls`, { title: e.title, head: `${e.name}/pr`, base: `${e.name}/base`, body: e.body });
     console.log(`${e.name}: #${pr.number} ${pr.html_url}`);
-    if (e.head2.length && !open.length) { // a second round: a review on the first commit, then a commit that answers it (and does a little more)
-      if (e.comments.length) {
-        const sha = git('rev-parse', 'HEAD');
-        await api('POST', `/repos/${a.owner}/${a.repo}/pulls/${pr.number}/reviews`, { commit_id: sha, event: 'COMMENT', body: 'A first look.', comments: e.comments.map((c) => ({ path: c.path, line: c.line, side: 'RIGHT', body: c.body })) });
-      }
+    if (e.comments.length && !open.length) { // a review on the pull request as opened (with a second round: before it)
+      const sha = git('rev-parse', 'HEAD');
+      await api('POST', `/repos/${a.owner}/${a.repo}/pulls/${pr.number}/reviews`, { commit_id: sha, event: 'COMMENT', body: 'A first look.', comments: e.comments.map((c) => ({ path: c.path, line: c.line, ...(c.start_line ? { start_line: c.start_line, start_side: 'RIGHT' } : {}), side: 'RIGHT', body: c.body })) });
+      console.log(`${e.name}: a review of ${e.comments.length} comment${e.comments.length === 1 ? '' : 's'} posted`);
+    }
+    if (e.head2.length && !open.length) { // a second round: a commit that answers the review (and does a little more)
       put(e.head2, path.join(EXAMPLES, e.name, 'head2'));
       git('add', '-A');
       git('commit', '-q', '-m', msg(`Example: ${e.name} (the second round)`));

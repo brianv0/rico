@@ -1,0 +1,38 @@
+[
+  {
+    "path": "reports/rico-status.html",
+    "line": 105,
+    "body": "> There are 262 commits in 19 days\n\nDoes 262 include the merges? The tile below says 49 of them are merges. Say \"262 commits, 49 of them merges\" here, so the two numbers read the same."
+  },
+  {
+    "path": "reports/rico-status.html",
+    "line": 118,
+    "body": "> commits on this branch not yet in production\n\n\"This branch\" only means something while the report is read beside PR #46. Name the commit or say \"on stage\", so the tile still makes sense once that merges."
+  },
+  {
+    "path": "reports/rico-status.html",
+    "line": 131,
+    "body": "> Correction to the earlier report: stage was 6 commits ahead of production and 1 behind\n\nGood catch, but it reads as news here. Move it to a short \"Corrections\" note at the end, so this list is only what is new."
+  },
+  {
+    "path": "reports/rico-status.html",
+    "line": 246,
+    "body": "68% is low for a file added this week. The caption explains it (the DOM part needs a browser), but readers skim tables: put \"(the rest runs in e2e/formats.mjs)\" in the row itself."
+  },
+  {
+    "path": "reports/rico-status.html",
+    "start_line": 316,
+    "line": 317,
+    "body": "This one is out of date already: brianv0/rico#46 dropped `'unsafe-eval'` and `blob:` workers from the CSP, and Rico now shows a file as its source when DOMPurify does not load. Mark it as fixed in the next version rather than deleting it, so the history is visible."
+  },
+  {
+    "path": "reports/rico-status.html",
+    "line": 339,
+    "body": "> The list of document formats is growing, and each one is another renderer to keep exact\n\nI would rate this Low, not Medium. The line-number patch has tests, and how many formats to support is a product decision rather than a risk."
+  },
+  {
+    "path": "reports/rico-status.html",
+    "line": 426,
+    "body": "The two charts are drawn by this script, and Rico (like most review tools) does not run a page's scripts, so in review they are empty boxes. The *Show as a table* rows are filled by the script too. Could the numbers be in the HTML, with the script only adding the bars?"
+  }
+]
