@@ -347,9 +347,10 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   from the margin. Outdated threads are labelled. Your unposted drafts appear there too, dashed.
 - Comments live on GitHub (single or pending); only the review summary, "viewed" marks and unsent text are kept in `localStorage`.
 - **Backstop headers on every response:** a `Content-Security-Policy` (script stays same-origin; Graphviz's WASM
-  renderer is the only eval-shaped exception in use; `'unsafe-eval'` and `blob:` workers are still allowed from the old WASM D2 build), `X-Frame-Options: DENY` and
+  renderer is the only eval-shaped exception: no `'unsafe-eval'`, no `blob:` workers), `X-Frame-Options: DENY` and
   `X-Content-Type-Options: nosniff`. A sanitizer regression cannot run script in the page, and a remote
-  site cannot frame the app to clickjack a review. `.` and `..` are never accepted as owner/repo, since
+  site cannot frame the app to clickjack a review. If the sanitizer (DOMPurify) does not load, Rico fails closed: each
+  document is shown as its source, and each comment as its text. `.` and `..` are never accepted as owner/repo, since
   fetch would collapse them out of the `/repos/{owner}/{repo}/` API path.
 
 ## Tests

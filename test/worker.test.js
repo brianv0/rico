@@ -232,6 +232,7 @@ test('split sessions: signing out deletes the server half, so a copied cookie st
 test('every response, including the static app and errors, carries CSP and framing headers; /api/raw keeps its stricter CSP', async () => {
   for (const res of [await worker.fetch(req('/github.com/o/r/1'), env), await worker.fetch(req('/api/me'), { ...env, GITHUB_CLIENT_SECRET: '' }), await worker.fetch(req('/auth/login'), env)]) {
     assert.match(res.headers.get('Content-Security-Policy'), /frame-ancestors 'self'/);
+    assert.doesNotMatch(res.headers.get('Content-Security-Policy'), /'unsafe-eval'|blob:/); // no string-to-code, no blob: workers ('wasm-unsafe-eval' is Graphviz)
     assert.equal(res.headers.get('X-Frame-Options'), 'DENY');
     assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
   }

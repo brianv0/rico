@@ -214,6 +214,32 @@ try {
   });
 
   await step('no page errors', async () => { assert.deepEqual(errors, []); });
+
+  // (after "no page errors": the blocked file is an error of its own)
+  await step('with no sanitizer (DOMPurify did not load), nothing from the PR goes into the page as HTML: documents are their source, comments their text', async () => {
+    await page?.close();
+    page = await ctx.newPage();
+    await page.route('**/vendor/purify.js', (r) => r.abort());
+    await page.goto(pr(17));
+    const report = card('docs/report.html');
+    await page.waitForSelector(`${report} .render-err`, { timeout: 15000 });
+    const got = await R((sel) => {
+      const c = document.querySelector(sel);
+      const now = () => [...c.querySelectorAll('.rico-doc pre')].find((p) => !p.closest('.rm')); // (the old file's source is drawn as removed)
+      return { msg: c.querySelector('.render-err').textContent, hdoc: document.querySelectorAll('.hdoc, [class^="u-"], iframe, .rico-doc script').length, src: now()?.textContent || '', l: now()?.dataset.l };
+    }, report);
+    assert.match(got.msg, /could not load its HTML sanitizer/);
+    assert.equal(got.hdoc, 0, 'none of the page\'s own markup');
+    assert.ok(got.src.includes("<script>document.body.innerHTML = 'pwned'</script>"), 'the source, as text: ' + got.src.slice(-300));
+    assert.equal(got.l, '0-61');
+    await page.locator(report).screenshot({ path: path.join(root, 'e2e', 'no-sanitizer.png') });
+    // a comment is its text: no markdown drawn from it
+    await page.goto(pr(7));
+    await page.waitForSelector('.thread .msg .text.plain', { timeout: 15000 });
+    const c = await R(() => [...document.querySelectorAll('.thread .msg .text')].map((t) => [t.textContent, t.querySelectorAll('*').length]));
+    assert.ok(c.some(([t, n]) => t === 'Is this **too long**?' && n === 0), JSON.stringify(c));
+    await page.locator('.thread', { hasText: 'too long' }).first().screenshot({ path: path.join(root, 'e2e', 'no-sanitizer-comment.png') });
+  });
 } finally {
   await browser.close();
   srv.kill();

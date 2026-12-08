@@ -200,7 +200,10 @@ if (window.DOMPurify) {
   });
 }
 const SANITIZE = { FORBID_TAGS: ['style', 'form', 'textarea', 'select', 'button', 'link', 'meta', 'base', 'iframe', 'object', 'embed'], FORBID_ATTR: ['style'], ADD_ATTR: ['target'] };
-const safeHtml = (html) => (window.DOMPurify ? window.DOMPurify.sanitize(html, SANITIZE) : html);
+// Fail closed: with no DOMPurify (it did not load), nothing a pull request wrote goes into the page as HTML. A document is
+// shown as its source (docHtml), still commentable; a comment as its text. safeHtml itself refuses rather than pass HTML on.
+const safeHtml = (html) => { if (!window.DOMPurify) throw new Error('no HTML sanitizer'); return window.DOMPurify.sanitize(html, SANITIZE); };
+const NO_SANITIZER = 'Rico could not load its HTML sanitizer, so it shows this file as its source, not drawn. Reload the page to try again.';
 
 // ```d2, ```mermaid and ```dot (graphviz) fences render as diagrams (client-side, optional dependencies loaded on demand);
 // the source stays one click away.
@@ -1126,7 +1129,7 @@ function drawRemoved(v, paired) {
   if (!v.oldText) return;
   if (!v.rows.some((r) => r.type === 'del' || r.type === 'add')) return; // additions alone can move a block (new <details> around it)
   const old = el('div');
-  old.innerHTML = withRawRef(state.pr.baseSha, v.file.previous || v.file.filename, () => safeHtml(htmlOf(v, v.oldText, v.file.previous || v.file.filename)));
+  old.innerHTML = withRawRef(state.pr.baseSha, v.file.previous || v.file.filename, () => docHtml(v, v.oldText, v.file.previous || v.file.filename));
   const oldLeaves = leafBlocks(old).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(v.oldLines, a, z) }; });
   const newLeaves = leafBlocks(v.doc).map((e) => ({ e, b: blockLines(e) }));
   // which blocks went and where they are shown follows GitHub's rich diff, not the line diff's order (see removalPlan)
@@ -1847,11 +1850,13 @@ function htmlOf(v, text, path = v.file.filename) {
 // A file whose renderer failed (it did not load, or threw) is still readable and commentable: as one block of its source.
 const sourceOnly = (text, message) => `<p class="render-err">${esc(message)}</p>\n`
   + `<pre data-l="0-${lineCount(text)}" data-k="fence"><code>${esc(text)}</code></pre>\n`;
+/** A document's HTML for the page: sanitized, or with no sanitizer its source, escaped. */
+const docHtml = (v, text, path) => (window.DOMPurify ? safeHtml(htmlOf(v, text, path)) : sourceOnly(text, NO_SANITIZER));
 const renderFailed = (text, e) => sourceOnly(text, `This file could not be rendered (${String(e?.message || e)}). Its source is below; Source diff shows the changes.`);
 
 function renderDoc(text) {
   closeLinkPop();
-  doc.innerHTML = safeHtml(htmlOf(cur, text));
+  doc.innerHTML = docHtml(cur, text);
   renderRemoved(cur);
   decorateSpec(cur);
   paintBlocks();
@@ -2087,7 +2092,8 @@ function msgEl(c, th, rerender) {
   if (ASSOC[c.assoc]) who.append(el('span', 'badge', ASSOC[c.assoc]));
   if (c.pending) who.append(tipped(el('span', 'badge', 'Pending'), 'Part of your pending review: only you see it until you submit'));
   const text = el('div', 'text markdown-body');
-  text.innerHTML = safeHtml(mdc.render(c.body));
+  if (window.DOMPurify) text.innerHTML = safeHtml(mdc.render(c.body));
+  else { text.classList.add('plain'); text.textContent = c.body; }
   showSuggestions(text, th, c);
   const err = el('div', 'err');
   const rx = !c.posting && !c.failed ? reactionsRow(c, th, rerender, d) : { row: null, add: null };
@@ -4639,7 +4645,7 @@ function paintSinceWith(v, old) {
     }
     if (runs.length) {
       const oldRoot = el('div');
-      oldRoot.innerHTML = safeHtml(htmlOf(v, old.join('\n')));
+      oldRoot.innerHTML = docHtml(v, old.join('\n'));
       const oldLeaves = leafBlocks(oldRoot).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(old, a, z) }; });
       // every old block the diff touched, against every new block it touched: one paragraph can show up as a removal in one
       // stretch and an addition in another, so the pairing is by what the blocks say

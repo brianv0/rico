@@ -116,7 +116,7 @@ async function composeOnAddedParagraph(body, button) {
   await selectText('Rico lets a reviewer read the rendered markdown', 1);
   await page.locator('#selbar button').first().click();
   await page.waitForSelector('#composer:not([hidden])');
-  await page.evaluate(([setSrc, body]) => { const ta = document.getElementById('c-body'); new Function('el', 'v', setSrc)(ta, body); }, [`(${setValue.toString()})(el, v)`, body]);
+  await page.locator('#c-body').evaluate(setValue, body); // (Playwright sends the function itself: no eval in the page, which its CSP refuses)
   await clickText(button);
 }
 const threadWith = (text) => page.waitForFunction((t) => [...document.querySelectorAll('.thread')].some((x) => x.textContent.includes(t)), text, { timeout: 30000 });

@@ -385,6 +385,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 .thread .edited { font-style: italic; }
 .thread.local { opacity: .75; }
 .thread .msg.failed { background: color-mix(in srgb, var(--danger) 6%, transparent); }
+.thread .msg .text.plain { white-space: pre-wrap; } /* a comment shown as its text: no sanitizer loaded (app.js safeHtml) */
 .thread .msg.failed .row { display: flex; gap: 6px; padding: 0 12px 8px; }
 .thread .msg > .err { padding: 0 12px 6px; }
 .thread.outdated { opacity: .6; }
