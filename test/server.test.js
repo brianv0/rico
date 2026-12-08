@@ -54,6 +54,12 @@ test('GET /api/pr lists only non-removed markdown files, with patches', async ()
   assert.match(j.files[0].patch, /^@@ -1,8 \+1,10 @@/);
 });
 
+test('GET /api/pr lists AsciiDoc and diagram files as documents; a code file only in the file tree', async () => {
+  const j = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#14'))).body);
+  assert.deepEqual(j.files.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot']);
+  assert.deepEqual(j.allFiles.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot', 'src/x.ts']);
+});
+
 test('GET /api/pr carries the description, who opened it, where it came from and its commits with their trailers', async () => {
   const j = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#7'))).body);
   assert.match(j.body, /^Rewrites the plan\./);

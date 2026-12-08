@@ -243,7 +243,8 @@ export function trimBlock(lines, start0, end0) {
  * Locate the source line for one end of a selection inside a block.
  *  block: {s, e} 1-based inclusive; lines: all source lines
  *  info: {fence, renderedTotal, wordsBefore (words fully/partly before the point),
- *         newlinesBefore (code blocks), midWord, which: 'start'|'end'}
+ *         newlinesBefore (code blocks), midWord, which: 'start'|'end',
+ *         words: the words a source line shows (srcWords for markdown; each format has its own markers)}
  * Falls back to the block's own bounds whenever the rendered text and the source disagree.
  */
 export function locateLine(lines, block, info) {
@@ -254,7 +255,7 @@ export function locateLine(lines, block, info) {
     const body = Math.max(0, info.newlinesBefore);
     return Math.min(e, Math.max(s, s + 1 + body));
   }
-  const counts = lines.slice(s - 1, e).map(srcWords);
+  const counts = lines.slice(s - 1, e).map(info.words || srcWords);
   const total = counts.reduce((a, b) => a + b, 0);
   if (!total || total !== info.renderedTotal) return fallback;
   const idx =
@@ -336,9 +337,9 @@ export function formatQuote(segments, { max = 700, maxCodeLines = 12 } = {}) {
 /** The selection as plain text (code is raw), for previews and the sidebar. */
 export const plainQuote = (segments) => (segments || []).map((x) => String(x.text).trim()).filter(Boolean).join('\n\n');
 
-/** Does the selection cover its anchored source lines entirely? (then a quote adds nothing) */
-export function coversWholeLines(selectedText, srcLines) {
-  const total = srcLines.reduce((n, l) => n + srcWords(l), 0);
+/** Does the selection cover its anchored source lines entirely? (then a quote adds nothing) `words`: as for locateLine. */
+export function coversWholeLines(selectedText, srcLines, words = srcWords) {
+  const total = srcLines.reduce((n, l) => n + words(l), 0);
   return total > 0 && wordCount(selectedText) === total;
 }
 
@@ -1513,7 +1514,7 @@ const NOT_REVIEWED = 'not reviewed';
  *   - Files viewed: 3 of 5
  *   - Never opened: Research, Tasks
  *   - Open questions: 3 answered, 1 open
- *   - Not shown in Rico: 2 non-markdown files (contracts/api.yaml, src/x.ts)
+ *   - Not shown in Rico: 2 other files (contracts/api.yaml, src/x.ts)
  * steps: the flow's steps; verdicts: {stepId: 'ok' | 'changes'}; viewed: Set of paths; questions: [{state: 'open' | 'answered' | 'settled'}];
  * allFiles: every changed file ({filename, status}); meta: {head, flowName, opened: Set of step ids, reviewable: Set of paths shown in Rico}.
  * Returns '' when there is nothing true to say (no steps).
@@ -1544,7 +1545,7 @@ export function buildReceipt(steps, verdicts = {}, viewed = new Set(), questions
   }
   const shownPaths = meta.reviewable || new Set((steps || []).map((s) => s.path).filter(Boolean));
   const outside = (allFiles || []).filter((f) => f.status !== 'removed' && !shownPaths.has(f.filename)).map((f) => f.filename);
-  if (outside.length) lines.push(`- Not shown in Rico: ${outside.length} non-markdown file${outside.length === 1 ? '' : 's'} (${outside.slice(0, 3).join(', ')}${outside.length > 3 ? ', …' : ''})`);
+  if (outside.length) lines.push(`- Not shown in Rico: ${outside.length} other file${outside.length === 1 ? '' : 's'} (${outside.slice(0, 3).join(', ')}${outside.length > 3 ? ', …' : ''})`);
   return lines.join('\n');
 }
 

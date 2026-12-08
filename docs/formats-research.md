@@ -187,9 +187,10 @@ to load as well is a separate decision.
 
 ## Order of work
 
-1. **Per-format interface** (above), markdown first; no behaviour change.
-2. **Diagram files**: everything exists; mostly the file filter and a one-block document.
+1. **Per-format interface** (above), markdown first; no behaviour change. *Built:* `public/formats.js`, `DOCS` in `app.js`.
+2. **Diagram files**: everything exists; mostly the file filter and a one-block document. *Built.*
 3. **AsciiDoc**: the library is ready and faithful; the work is the line patch, stamping, `srcWords`, hidden content, tests.
+   *Built:* `public/asciidoc.js`. Not yet: a corpus harness against Ruby Asciidoctor; pass blocks are stamped as one block.
 4. **HTML**: most wanted, but the shadow-root selection change touches much of `app.js`; do it once the interface settles.
 5. **reStructuredText**: the most new code (WASM build, writer, GitHub's changes, reference harness) on the youngest dependencies.
 

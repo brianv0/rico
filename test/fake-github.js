@@ -87,6 +87,9 @@ export const BASE12 = 'b12b12b12b12b1';
 // 13: fourteen long new pages, more than are loaded up front.
 export const SHA13 = 'a13a13a13a13a1';
 export const BASE13 = 'b13b13b13b13b1';
+// 14 (e2e/formats.mjs): documents that are not markdown: an AsciiDoc file edited, diagram files added and edited, a code file.
+export const SHA14 = 'a14a14a14a14a1';
+export const BASE14 = 'b14b14b14b14b1';
 const pageText = (n) => `# Page ${n}\n\n` + Array.from({ length: 40 }, (_, k) => `Page ${n}, paragraph ${k + 1}: enough words here to fill a line of the rendered page.`).join('\n\n') + '\n';
 const FIXPRS = {
   12: { title: 'Grow, reorder and move', sha: SHA12, base: BASE12, files: [
@@ -95,6 +98,13 @@ const FIXPRS = {
     { filename: 'docs/guide.md', previous: 'docs/old/guide.md', status: 'renamed', old: fx('guide.old.md'), new: fx('guide.new.md'), patch: fx('guide.patch') },
   ] },
   13: { title: 'Many long pages', sha: SHA13, base: BASE13, files: Array.from({ length: 14 }, (_, i) => { const n = String(i + 1).padStart(2, '0'); return { filename: `docs/p${n}.md`, status: 'added', new: pageText(n) }; }) },
+  14: { title: 'Other formats', sha: SHA14, base: BASE14, files: [
+    { filename: 'docs/guide.adoc', status: 'modified', old: fx('guide.old.adoc'), new: fx('guide.new.adoc'), patch: fx('guide.adoc.patch') },
+    { filename: 'docs/flow.mmd', status: 'added', new: fx('flow.mmd') },
+    { filename: 'docs/arch.d2', status: 'added', new: fx('arch.d2') },
+    { filename: 'docs/deps.dot', status: 'modified', old: fx('deps.old.dot'), new: fx('deps.new.dot'), patch: fx('deps.dot.patch') },
+    { filename: 'src/x.ts', status: 'added', new: 'export const x = 1;\n' },
+  ] },
 };
 export const FILES9 = { '.cursor/rules/docs.mdc': RULE9, 'REVIEW.md': REVIEW9, 'docs/notes.md': NOTES9 };
 const lines8 = (t) => t.replace(/\n$/, '').split('\n');
@@ -386,8 +396,8 @@ export async function startFake() {
         if (u.searchParams.get('ref') === SHA10) return text(LINKS_NEW);
         if (u.searchParams.get('ref') === BASE10) return text(LINKS_OLD);
       }
-      { // PRs 12 and 13: one table, the same routes
-        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[23])(\/[a-z]+)?$/.exec(u.pathname);
+      { // PRs 12 to 14: one table, the same routes
+        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[234])(\/[a-z]+)?$/.exec(u.pathname);
         const fp = m && FIXPRS[m[2]];
         if (fp && req.method === 'GET') {
           const rest = m[3] || '';

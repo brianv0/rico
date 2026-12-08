@@ -1,7 +1,9 @@
 import {
   parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
-  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals,
+  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
 } from './lib.js';
+import { formatOf, isDocument, diagramFileLang } from './formats.js';
+import { renderAsciidoc, adocWords, adocCode } from './asciidoc.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
@@ -16,7 +18,7 @@ import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
 
 const $ = (s) => document.querySelector(s);
-// The page shows every changed markdown file as a card (like GitHub). All the selection / anchoring /
+// The page shows every changed document (markdown, AsciiDoc, diagram files: see formats.js) as a card (like GitHub). All the selection / anchoring /
 // quote code works on "the active file": `doc`, `margin` and `state.file/lines/diff` follow use(view).
 let doc = null;
 let margin = null;
@@ -199,14 +201,14 @@ const safeHtml = (html) => (window.DOMPurify ? window.DOMPurify.sanitize(html, S
 // ```d2, ```mermaid and ```dot (graphviz) fences render as diagrams (client-side, optional dependencies loaded on demand);
 // the source stays one click away.
 const LANG_NAME = { d2: 'D2', mermaid: 'Mermaid', dot: 'Graphviz' };
+/** A diagram block: drawn by renderDiagrams, its source one click away. `lines`: its data-l ("start0-end0"). */
+const diagramFigure = (lang, lines, source) => `<figure class="dia" data-l="${lines}" data-k="diagram" data-lang="${lang}"><div class="dia-out" title="Click the diagram to comment on it, or a node or edge to comment on its line"><span class="dia-wait">Rendering diagram…</span></div>`
+  + `<details class="dia-src"><summary>${LANG_NAME[lang]} source</summary><pre><code>${md.utils.escapeHtml(source)}</code></pre></details></figure>\n`;
 const defaultFence = md.renderer.rules.fence;
 md.renderer.rules.fence = (tokens, i, o, e, self) => {
   const t = tokens[i];
   const lang = diagramLang(t.info);
-  if (lang) {
-    return `<figure class="dia" data-l="${t.attrGet('data-l')}" data-k="diagram" data-lang="${lang}"><div class="dia-out" title="Click the diagram to comment on it, or a node or edge to comment on its line"><span class="dia-wait">Rendering diagram…</span></div>`
-      + `<details class="dia-src"><summary>${LANG_NAME[lang]} source</summary><pre><code>${md.utils.escapeHtml(t.content)}</code></pre></details></figure>\n`;
-  }
+  if (lang) return diagramFigure(lang, t.attrGet('data-l'), t.content);
   return defaultFence(tokens, i, o, e, self);
 };
 
@@ -279,7 +281,6 @@ const apiPost = (path, body) => api(path, { method: 'POST', headers: { 'Content-
   return out;
 });
 const isCommit = () => state.pr?.kind === 'commit';
-const MD_FILE = /\.(md|markdown|mdown|mdx|mdc)$/i; // the files a page is about (as MD_RE in src/github.js)
 // GitHub's "Apply suggestion" belongs to pull requests: on a commit a ```suggestion block would be dead text
 const suggestable = (sel) => {
   if (isCommit()) return { ok: false, reason: 'Suggestions need a pull request; this is a single commit.' };
@@ -405,7 +406,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     const wantLines = push || !wantFile ? null : parseLinesParam(new URLSearchParams(location.search).get('lines'));
     state.linked = wantLines ? { path: wantFile, ...wantLines } : null;
     // the linked file as it was at this commit, also when the commit did not touch it (a comment is made on the head of the day)
-    if (state.linked && pr.kind === 'commit' && MD_FILE.test(wantFile) && !pr.files.some((f) => f.filename === wantFile)) {
+    if (state.linked && pr.kind === 'commit' && isDocument(wantFile) && !pr.files.some((f) => f.filename === wantFile)) {
       pr.files = [...pr.files, { filename: wantFile, status: 'unchanged', additions: 0, deletions: 0, previous: null, patch: null, ref: true }];
     }
     state.pr = pr;
@@ -434,7 +435,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     renderSinceBar();
     if (!pr.files.length) {
       syncUrl('', push);
-      $('#cards').innerHTML = `<p class="empty">This ${pr.kind === 'commit' ? 'commit' : 'PR'} changes no markdown files.</p>`;
+      $('#cards').innerHTML = `<p class="empty">This ${pr.kind === 'commit' ? 'commit' : 'PR'} changes no files Rico can show (markdown, AsciiDoc, diagrams).</p>`;
       status('');
       return;
     }
@@ -630,7 +631,7 @@ function renderFiles() {
   const filter = $('#tree-filter').value.trim().toLowerCase();
   const matches = (n) => (n.type === 'file' ? n.path.toLowerCase().includes(filter) : n.children.some(matches));
   const viewedN = p.files.filter((f) => state.viewed.has(f.filename)).length;
-  $('#viewed-count').textContent = p.files.length ? `${viewedN} / ${p.files.length} markdown files viewed` : '';
+  $('#viewed-count').textContent = p.files.length ? `${viewedN} / ${p.files.length} documents viewed` : '';
   const walk = (nodes, depth) => {
     for (const n of nodes) {
       if (filter && !matches(n)) continue;
@@ -663,7 +664,7 @@ function renderFiles() {
         row.dataset.path = n.path;
         if (cur && cur.file.filename === n.path) row.setAttribute('aria-current', 'true');
         row.addEventListener('click', () => openFile(n.path));
-      } else { // not markdown (or deleted): GitHub is the place to review it
+      } else { // not a document Rico draws (or deleted): GitHub is the place to review it
         row = el('a', 'tree-file dim');
         const filesUrl = p.kind === 'commit' ? p.url : `${p.url}/files`;
         row.href = filesUrl;
@@ -740,7 +741,7 @@ function makeView(f) {
   head.append(chev, name, copy, stat, seg, viewed, fc);
 
   const v = {
-    file: f, card, lines: [], diff: { hunks: [], added: new Set() }, rows: [], loaded: false, loading: null, mode: 'rendered', marginItems: [],
+    file: f, fmt: formatOf(f.filename) || 'markdown', card, lines: [], diff: { hunks: [], added: new Set() }, rows: [], loaded: false, loading: null, mode: 'rendered', marginItems: [],
     doc: el('div', 'rico-doc markdown-body'), margin: el('div', 'rico-margin'), src: el('div', 'rico-src'),
   };
   v.track = el('div', 'rico-track'); // the cards; in synced mode this slides inside the sticky margin
@@ -852,6 +853,7 @@ async function loadView(v) {
       v.lines = text.split(/\r?\n/);
       v.oldText = await oldP;
       v.oldLines = v.oldText == null ? null : v.oldText.split(/\r?\n/);
+      await Promise.all([prepareHtml(v, text, v.file.filename), prepareHtml(v, v.oldText, v.file.previous || v.file.filename)]);
       v.doc.textContent = '';
       v.text = text;
       v.loaded = true;
@@ -967,8 +969,9 @@ function setMode(v, mode) {
   v.cameFrom = here ? { mode: from, at: here, y: scrollY } : null;
 }
 // ----- source diff view -----
-const mdLine = (text) => {
-  try { if (window.hljs) return window.hljs.highlight(text, { language: 'markdown', ignoreIllegals: true }).value; } catch { /* plain */ }
+// One source line, coloured as its format's source (a diagram file's language highlight.js may not know: plain)
+const srcLine = (text, lang) => {
+  try { if (window.hljs && lang && window.hljs.getLanguage(lang)) return window.hljs.highlight(text, { language: lang, ignoreIllegals: true }).value; } catch { /* plain */ }
   return esc(text);
 };
 
@@ -1028,7 +1031,7 @@ function renderSource(v) {
       tr.dataset.new = r.new ?? '';
       const mark = el('td', 'd-mark', r.type === 'add' ? '+' : r.type === 'del' ? '−' : '');
       const code = el('td', 'd-code');
-      code.innerHTML = mdLine(r.text);
+      code.innerHTML = srcLine(r.text, docOf(v).srcLang);
       tr.append(numCell('LEFT', r.old, r.type === 'del'), numCell('RIGHT', r.new, r.type !== 'del'), mark, code);
       tb.append(tr);
       v.srcRows.push(tr);
@@ -1118,7 +1121,7 @@ function drawRemoved(v, paired) {
   if (!v.oldText) return;
   if (!v.rows.some((r) => r.type === 'del' || r.type === 'add')) return; // additions alone can move a block (new <details> around it)
   const old = el('div');
-  old.innerHTML = withRawRef(state.pr.baseSha, v.file.previous || v.file.filename, () => safeHtml(md.render(v.oldText)));
+  old.innerHTML = withRawRef(state.pr.baseSha, v.file.previous || v.file.filename, () => safeHtml(htmlOf(v, v.oldText, v.file.previous || v.file.filename)));
   const oldLeaves = leafBlocks(old).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(v.oldLines, a, z) }; });
   const newLeaves = leafBlocks(v.doc).map((e) => ({ e, b: blockLines(e) }));
   // which blocks went and where they are shown follows GitHub's rich diff, not the line diff's order (see removalPlan)
@@ -1469,6 +1472,9 @@ function wrapRanges(root, ranges, cls) {
   }
 }
 
+// A container whose children are the document's blocks, as the document's own are: an AsciiDoc section (its body, and a
+// subsection). A removed block goes back among them, by the block that took its place, not before the whole section.
+const isFlow = (e) => e.nodeType === 1 && /^(sect[1-6]|sectionbody)$/.test(e.classList[0] || '');
 function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
   const isDia = L.matches('figure.dia');
   let clone;
@@ -1489,19 +1495,68 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
     if (prev && prev.e.tagName === kind && prev.b.e === afterNew && prev.e.parentNode) { prev.e.parentNode.insertBefore(clone, prev.e.nextSibling); return clone; }
   }
   let inner = clone; // otherwise a standalone block, wrapped in clones of its old ancestors (list, table, blockquote…)
-  if (!isDia) for (let a = L.parentElement; a && a !== oldRoot; a = a.parentElement) { const c = a.cloneNode(false); c.append(inner); inner = c; }
+  if (!isDia) for (let a = L.parentElement; a && a !== oldRoot && !isFlow(a); a = a.parentElement) { const c = a.cloneNode(false); c.append(inner); inner = c; }
   const wrap = el('div', 'rm');
   wrap.title = 'Removed in this PR';
   wrap.append(inner);
   let top = target && target.e;
-  while (top && top.parentNode !== v.doc) top = top.parentNode;
-  v.doc.insertBefore(wrap, top || null);
+  // (before a section's heading is before the section: between it and the one above, not inside it)
+  while (top && top.parentNode !== v.doc && (!isFlow(top.parentNode) || top === top.parentNode.firstElementChild)) top = top.parentNode;
+  (top ? top.parentNode : v.doc).insertBefore(wrap, top || null);
   return clone;
 }
 
+// ----- document formats (see formats.js) -----
+// What differs between the kinds of document: how a text becomes HTML with every block stamped with its source lines (data-l,
+// and data-k for its kind), the words a source line shows (to find the line inside a block, see locateLine), where the code of
+// a code block sits between its delimiters, and the language of its source lines (Source diff).
+//   async: the renderer returns a promise (AsciiDoc). Its HTML is made ahead by the code that fetched the text (prepareHtml)
+//   and only read when drawing, which stays synchronous.
+const DOCS = {
+  markdown: { render: (text) => md.render(text), words: srcWords, code: fenceInfo, srcLang: 'markdown' },
+  diagram: {
+    render: (text, path) => diagramFigure(diagramFileLang(path) || 'mermaid', `0-${lineCount(text)}`, text),
+    words: srcWords,
+    code: (b) => ({ lang: diagramFileLang(state.file?.filename), a: b.s, b: b.e }), // the whole file is the diagram's source
+    srcLang: '',
+  },
+  asciidoc: {
+    async: true,
+    // [source,mermaid] (d2, dot) blocks are diagrams, as ```mermaid fences are in markdown
+    render: (text) => renderAsciidoc(text, { highlight, diagram: (lang, lines, src) => { const l = diagramLang(lang); return l ? diagramFigure(l, lines, src) : ''; } }),
+    words: adocWords,
+    code: adocCode,
+    srcLang: 'asciidoc',
+  },
+};
+// The file's lines, not counting the empty one after its last newline.
+const lineCount = (text) => String(text).replace(/\r?\n$/, '').split(/\r?\n/).length;
+const docOf = (v) => DOCS[v?.fmt] || DOCS.markdown;
+/** The code block's language and the source lines of its code, in the active file's format. */
+const codeInfo = (b, lines = state.lines) => docOf(cur).code(b, lines);
+/** Render `text` (the file at `path`, at some commit) ahead of drawing it, for a format that renders asynchronously. */
+async function prepareHtml(v, text, path) {
+  const d = docOf(v);
+  if (!d.async || text == null) return;
+  v.html = v.html || new Map();
+  if (v.html.has(text)) return;
+  let html;
+  try { html = await d.render(text, path); } catch (e) { html = renderFailed(text, e); }
+  v.html.set(text, html);
+}
+/** The HTML of `text` in the view's format: drawn now, or as prepareHtml made it. */
+function htmlOf(v, text, path = v.file.filename) {
+  const d = docOf(v);
+  if (!d.async) return d.render(text, path);
+  return v.html?.get(text) ?? renderFailed(text, new Error('not rendered yet'));
+}
+// A file whose renderer failed (it did not load, or threw) is still readable and commentable: as one block of its source.
+const renderFailed = (text, e) => `<p class="render-err">This file could not be rendered (${esc(String(e?.message || e))}). Its source is below; Source diff shows the changes.</p>\n`
+  + `<pre data-l="0-${lineCount(text)}" data-k="fence"><code>${esc(text)}</code></pre>\n`;
+
 function renderDoc(text) {
   closeLinkPop();
-  doc.innerHTML = safeHtml(md.render(text));
+  doc.innerHTML = safeHtml(htmlOf(cur, text));
   renderRemoved(cur);
   decorateSpec(cur);
   paintBlocks();
@@ -2577,9 +2632,14 @@ function wireFrame(fig, frame, res) {
   const d = frame.contentDocument;
   const svg = d && d.querySelector('svg');
   if (!svg) return;
-  const fit = () => { frame.style.height = Math.ceil(svg.getBoundingClientRect().height) + 4 + 'px'; layoutFor(fig); };
+  const fit = () => {
+    const h = Math.ceil(svg.getBoundingClientRect().height) + 4 + 'px';
+    if (frame.style.height !== h) { frame.style.height = h; layoutFor(fig); }
+  };
   fit();
-  new ResizeObserver(() => fit()).observe(frame);
+  // (in the next frame: resizing the frame it observes inside the callback is a ResizeObserver loop, reported as an error)
+  let raf = 0;
+  new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fit); }).observe(frame);
   const hit = (t) => { try { return res.resolve(t); } catch { return null; } };
   d.addEventListener('mouseover', (e) => {
     const h = hit(e.target);
@@ -2621,7 +2681,7 @@ function onDiagramClick(fig, hit, frame) {
   if (!state.file) return;
   if (state.pending && $('#c-body').value.trim()) return;
   const b = blockLines(fig);
-  const fi = fenceInfo(b);
+  const fi = codeInfo(b);
   let start = b.s;
   let end = b.e;
   let about = '';
@@ -2706,7 +2766,7 @@ function lineAt(node, offset, which) {
     const skip = old ? NOT_OLD : NOT_NEW;
     const before = kindText(block, node, offset, skip);
     return locateLine(lines, trimBlock(lines, a, z), {
-      which, fence: false, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
+      which, fence: false, words: docOf(cur).words, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
       midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''), newlinesBefore: 0,
     });
   }
@@ -2717,7 +2777,7 @@ function lineAt(node, offset, which) {
     const skip = old ? '.cadd, .wa' : '.cdel, .wdel'; // (an edited line drawn as one: its new words, or its old ones)
     const before = kindText(block, node, offset, skip);
     return locateLine(lines, trimBlock(lines, a, z), {
-      which, fence: block.dataset.k === 'fence', renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
+      which, fence: block.dataset.k === 'fence', words: docOf(cur).words, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
       midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''),
       newlinesBefore: (which === 'end' ? before.replace(/\n$/, '') : before).split('\n').length - 1,
     });
@@ -2735,6 +2795,7 @@ function lineAt(node, offset, which) {
   const before = r.toString();
   return locateLine(lines, bounds, {
     which,
+    words: docOf(cur).words,
     fence: block.dataset.k === 'fence' || block.dataset.k === 'diagram',
     renderedTotal: wordCount(block.textContent),
     wordsBefore: wordCount(before),
@@ -2743,7 +2804,7 @@ function lineAt(node, offset, which) {
   });
 }
 
-// Fenced code: language and the source lines between the fences.
+// Fenced code (markdown): language and the source lines between the fences.
 function fenceInfo(b, lines = state.lines) {
   const open = lines[b.s - 1] || '';
   const m = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/.exec(open);
@@ -2786,7 +2847,7 @@ function segmentsFor(range, opts = {}) {
         if (!xs.length) return null;
         const src = gone ? (cur.oldLines || []) : lines;
         const [s0, e0] = (gone ? el.dataset.lo : el.dataset.l).split('-').map(Number);
-        const fi = fenceInfo(trimBlock(src, s0, e0), src);
+        const fi = codeInfo(trimBlock(src, s0, e0), src);
         const la = lineAt(xs[0].node, xs[0].s, 'start');
         const lz = lineAt(xs[xs.length - 1].node, xs[xs.length - 1].e, 'end');
         if (la == null || lz == null) return null;
@@ -2806,7 +2867,7 @@ function segmentsFor(range, opts = {}) {
       continue;
     }
     if (k === 'fence' || k === 'diagram' || el.tagName === 'PRE') {
-      const fi = fenceInfo(blockLines(el), lines);
+      const fi = codeInfo(blockLines(el), lines);
       let a = fi.a;
       let z = fi.b;
       const span = textSpan(r);
@@ -2838,7 +2899,7 @@ function finishSelection(start, end, segments, range, opts = {}) {
   const ranges = side === 'LEFT' ? patchHunkRanges(cur.rows).map((h) => h.left).filter(Boolean) : state.diff.hunks;
   const anchor = clampRange(start, end, ranges);
   // fence markers are not content: compare against the lines a reader would actually see
-  const whole = coversWholeLines(quote, lines.slice(start - 1, end).filter((l) => !/^\s*(`{3,}|~{3,})/.test(l)));
+  const whole = coversWholeLines(quote, lines.slice(start - 1, end).filter((l) => !/^\s*(`{3,}|~{3,})/.test(l)), docOf(cur).words);
   const touchesRemoved = !!opts.touchesRemoved;
   return {
     start, end, side, quote, segments, quoteMd: formatQuote(segments), anchor, range: range.cloneRange(), touchesRemoved,
@@ -3708,7 +3769,7 @@ function flowCtx() {
       if (v.baseLines === null) lines = null; // wait for it
       else base = v.baseLines || null;
     }
-    return { path: f.filename, ref: !!f.ref, status: f.status, lines, base, added: f.status === 'added' ? null : v?.diff?.added || null };
+    return { path: f.filename, format: formatOf(f.filename), ref: !!f.ref, status: f.status, lines, base, added: f.status === 'added' ? null : v?.diff?.added || null };
   });
   let since = null;
   if (state.since && state.since.kind === 'review') {
@@ -4230,6 +4291,8 @@ async function paintSince(v) {
     return;
   }
   if (state.since !== since) return;
+  if (old) await prepareHtml(v, old.join('\n'), v.file.filename);
+  if (state.since !== since) return;
   v.sinceLines = { sha: since.sha, lines: old };
   paintSinceWith(v, old);
   scheduleFlow();
@@ -4263,7 +4326,7 @@ function paintSinceWith(v, old) {
     }
     if (runs.length) {
       const oldRoot = el('div');
-      oldRoot.innerHTML = safeHtml(md.render(old.join('\n')));
+      oldRoot.innerHTML = safeHtml(htmlOf(v, old.join('\n')));
       const oldLeaves = leafBlocks(oldRoot).map((e) => { const [a, z] = e.dataset.l.split('-').map(Number); return { e, b: trimBlock(old, a, z) }; });
       // every old block the diff touched, against every new block it touched: one paragraph can show up as a removal in one
       // stretch and an addition in another, so the pairing is by what the blocks say

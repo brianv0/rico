@@ -8,14 +8,14 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test --test-timeout=30000 test/lib.test.js test/server.test.js test/worker.test.js test/comments.test.js test/frame.test.js test/icon.test.js test/anchor.test.js test/spec.test.js test/flow.test.js test/frontmatter.test.js test/hidden.test.js test/instructions.test.js test/overlays.test.js test/seed.test.js test/parallel.test.js test/mobile.test.js",
+    "test": "node --test --test-timeout=30000 test/lib.test.js test/server.test.js test/worker.test.js test/comments.test.js test/frame.test.js test/icon.test.js test/anchor.test.js test/spec.test.js test/flow.test.js test/frontmatter.test.js test/hidden.test.js test/instructions.test.js test/overlays.test.js test/seed.test.js test/parallel.test.js test/mobile.test.js test/formats.test.js test/asciidoc.test.js",
     "test:d2": "node --test --test-timeout=120000 test/d2lib.test.js test/d2svg.test.js test/tala-*.test.js",
     "build": "node scripts/build.mjs",
     "usage": "node scripts/usage.mjs",
     "dev:cf": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy",
     "deploy:stage": "npm run build && wrangler deploy --env stage",
-    "e2e": "node e2e/run.mjs && node e2e/commit.mjs && node e2e/spec.mjs && node e2e/flows.mjs && node e2e/mobile.mjs && node e2e/links.mjs && node e2e/code.mjs && node e2e/clean.mjs && node e2e/fixes.mjs",
+    "e2e": "node e2e/run.mjs && node e2e/commit.mjs && node e2e/spec.mjs && node e2e/flows.mjs && node e2e/mobile.mjs && node e2e/links.mjs && node e2e/code.mjs && node e2e/clean.mjs && node e2e/fixes.mjs && node e2e/formats.mjs",
     "deploy:embed": "npm run build && node scripts/build-embed.mjs && wrangler deploy -c wrangler.embed.toml",
     "deploy:stage:embed": "npm run build && node scripts/build-embed.mjs && wrangler deploy -c wrangler.embed.toml --env stage"
   },
@@ -23,6 +23,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@asciidoctor/core": "^4.4.0",
     "@highlightjs/cdn-assets": "^11.12.0",
     "dompurify": "^3.4.18",
     "github-markdown-css": "^5.9.0",

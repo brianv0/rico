@@ -13,5 +13,7 @@ export function vendorFiles(NM) {
     '/vendor/d2.js': path.join(NM, '@terrastruct', 'd2', 'dist', 'browser', 'index.js'),
     '/vendor/viz.js': path.join(NM, '@viz-js', 'viz', 'dist', 'viz.js'),
     '/vendor/mermaid.js': path.join(NM, 'mermaid', 'dist', 'mermaid.min.js'),
+    // AsciiDoc files (public/asciidoc.js): Asciidoctor.js's browser build, one ES module with no imports, loaded on first use
+    '/vendor/asciidoctor.js': path.join(NM, '@asciidoctor', 'core', 'build', 'browser', 'index.js'),
   };
 }
