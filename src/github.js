@@ -461,7 +461,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       pulls: (Array.isArray(prs) ? prs : []).map((p) => ({ number: p.number, title: p.title, state: p.merged_at ? 'merged' : p.state, url: p.html_url })),
       headSha: sha,
       baseSha: commit.parents?.[0]?.sha || null, // what GitHub's commit page diffs against: the first parent
-      allFiles: files.map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions })),
+      allFiles: files.map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, previous: f.previous_filename || null })),
       files: files
         .filter((f) => MD_RE.test(f.filename) && f.status !== 'removed')
         .map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, previous: f.previous_filename || null, patch: f.patch ?? null })),
@@ -550,7 +550,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       headRef: pull.head.ref,
       baseRef: pull.base.ref,
       // every changed file, for the file tree (GitHub shows them all); only markdown gets reviewed here
-      allFiles: files.map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions })),
+      allFiles: files.map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, previous: f.previous_filename || null })),
       files: files
         .filter((f) => MD_RE.test(f.filename) && f.status !== 'removed')
         .map((f) => ({

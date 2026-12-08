@@ -10,6 +10,7 @@ words in a paragraph, heading or list item; changed lines in a code block (what 
 as an option. Draw the old block in red above the new one only when that cannot be done (a rewrite with nothing left in
 common, a block moved into another container).
 Table rows, list items holding a nested list, diagrams and display formulas still draw twice: those are gaps, not the rule.
+A picture has no words: a merged paragraph that lost one would lose it silently, so that paragraph draws twice (`mergeWords`).
 
 ## Bugs we have already had: check for these before calling UI work done
 

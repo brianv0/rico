@@ -90,6 +90,13 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   there, or a `[label]: url` definition that changed far from the paragraph using it) are marked like a changed word. Click,
   tap or press Enter on one for a small box with the URL's own diff (only the changed segments marked) and the old and new
   targets as links. The same goes for links that changed since your review. A ⌘/Ctrl-click still opens the link itself.
+- **Pictures that changed.** The page shows each picture as it is now; one this PR changed has a green outline and a badge:
+  *Changed* (a new address, or a new file at the same address), *New image*, *Moved* (the file was renamed, the picture is the
+  same) or, for a picture that is a link going somewhere new, *Link changed*. Click, tap or press Enter on it for a box with the
+  picture as it was and is, four ways (remembered): side by side, a swipe, an onion skin, and *Difference*, the pixels that
+  differ in magenta with the share of them that do; then the old and new address, and where the picture links (old and new, when
+  that changed too). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
+  twice (old above new), so the picture that went is still seen.
 - **Source diff view:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
   existing threads inline under their lines (left-side ones under the removed line, outdated ones grouped), a hover
   **+** to comment on a line and shift-click to extend a range within the hunk. Comments on removed lines are posted on
@@ -378,6 +385,8 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 - Mermaid element mapping covers flowcharts and sequence diagrams; other types comment on the whole block.
 - Math: a changed formula is marked whole, not the part of it that changed, and a changed display formula is drawn twice (old
   above new). A comment's highlight on words inside a formula is not drawn (the formula's block is).
+- Pictures: *Difference* only for pictures in the repository (another site's pixels cannot be read); a picture whose file
+  changed since your review is not marked as such (only its markdown is compared).
 - A PR gets one *base* flow (plus layers), found from paths at the repository root. A monorepo that runs several flows in different
   project directories (`packages/a/specs/…`, `services/b/openspec/…`) is not handled yet: those paths get no base flow, and a PR that
   mixes flows follows the one with the most files and lists the rest under *Other files*. A declared flow file and per-project

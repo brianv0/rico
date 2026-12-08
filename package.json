@@ -15,7 +15,7 @@
     "dev:cf": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy",
     "deploy:stage": "npm run build && wrangler deploy --env stage",
-    "e2e": "node e2e/run.mjs && node e2e/commit.mjs && node e2e/spec.mjs && node e2e/flows.mjs && node e2e/mobile.mjs && node e2e/links.mjs && node e2e/code.mjs && node e2e/clean.mjs && node e2e/fixes.mjs && node e2e/math.mjs",
+    "e2e": "node e2e/run.mjs && node e2e/commit.mjs && node e2e/spec.mjs && node e2e/flows.mjs && node e2e/mobile.mjs && node e2e/links.mjs && node e2e/code.mjs && node e2e/clean.mjs && node e2e/fixes.mjs && node e2e/math.mjs && node e2e/images.mjs",
     "e2e:live": "node e2e/real/stage.cjs",
     "deploy:embed": "npm run build && node scripts/build-embed.mjs && wrangler deploy -c wrangler.embed.toml",
     "deploy:stage:embed": "npm run build && node scripts/build-embed.mjs && wrangler deploy -c wrangler.embed.toml --env stage"

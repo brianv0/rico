@@ -1,5 +1,6 @@
 // A tiny fake of the GitHub REST endpoints Rico uses. Shared by the server tests and the e2e run.
 import http from 'node:http';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 
 export const COMPLEX = fs.readFileSync(new URL('./fixtures/complex.md', import.meta.url), 'utf8');
@@ -79,6 +80,41 @@ export const BASE11 = 'b11b11b11b11b1';
 export const CODE_OLD = fx('code.old.md');
 export const CODE_NEW = fx('code.new.md');
 export const CODE_PATCH = fx('code.patch');
+// PR 15: images that changed (img/chart.png is redrawn at the same address; others change address, or move)
+export const SHA15 = 'a15a15a15a15a1';
+export const BASE15 = 'b15b15b15b15b1';
+export const IMAGES_OLD = fx('images.old.md');
+export const IMAGES_NEW = fx('images.new.md');
+export const IMAGES_PATCH = fx('images.patch');
+const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+/** A PNG of w x h pixels, px(x, y) -> [r, g, b]: small pictures for the image tests, made here rather than checked in. */
+export function png(w, h, px) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b] = px(x, y); const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; }
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td)); return Buffer.concat([len, td, crc]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const WHITE = [255, 255, 255];
+const bars = (hs) => (x, y) => { const i = Math.floor(x / 40); const top = 80 - hs[i]; return x % 40 >= 8 && x % 40 < 32 && y >= top ? [9, 105, 218] : WHITE; };
+const disc = (rgb, cx = 60, cy = 40, r = 30) => (x, y) => ((x - cx) ** 2 + (y - cy) ** 2 < r * r ? rgb : WHITE);
+const flat = (rgb) => () => rgb;
+const LOGO = png(60, 40, disc([130, 80, 223], 30, 20, 16));
+const ARCH = png(120, 80, (x, y) => (Math.abs(x - y) < 6 ? [26, 127, 55] : WHITE));
+export const IMAGES15 = { // `${ref}:${path}` -> PNG
+  [`${BASE15}:docs/img/chart.png`]: png(120, 80, bars([30, 50, 40])),
+  [`${SHA15}:docs/img/chart.png`]: png(120, 80, bars([30, 70, 40])),
+  [`${BASE15}:docs/img/flow-v1.png`]: png(120, 80, disc([209, 36, 47])),
+  [`${SHA15}:docs/img/flow-v2.png`]: png(120, 80, disc([26, 127, 55])),
+  [`${BASE15}:docs/img/badge.png`]: png(90, 20, flat([209, 36, 47])),
+  [`${SHA15}:docs/img/badge-green.png`]: png(90, 20, flat([26, 127, 55])),
+  [`${BASE15}:docs/img/logo.png`]: LOGO,
+  [`${BASE15}:docs/img/menu.png`]: png(120, 80, flat([154, 103, 0])),
+  [`${SHA15}:docs/img/logo.png`]: LOGO,
+  [`${BASE15}:docs/img/old-name.png`]: ARCH,
+  [`${SHA15}:docs/img/new-name.png`]: ARCH,
+};
 // PRs 12 and 13 (e2e/fixes.mjs): fixtures for fixes found in review.
 // 12: a file whose only change is two lines added to a code block; a paragraph removed right above an edited code block; a file
 // moved to another folder that dropped an image (the old text's image is in the old folder, at the base commit).
@@ -212,7 +248,7 @@ export async function startFake() {
         bump();
         return data({ [on ? 'markFileAsViewed' : 'unmarkFileAsViewed']: { clientMutationId: null } });
       }
-      if (q.includes('reviewThreads') && (v.number === 8 || v.number === 9 || v.number === 10 || v.number === 11 || v.number === 14 || FIXPRS[v.number])) return data({ viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_8', reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
+      if (q.includes('reviewThreads') && (v.number === 8 || v.number === 9 || v.number === 10 || v.number === 11 || v.number === 14 || v.number === 15 || FIXPRS[v.number])) return data({ viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_8', reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
       if (q.includes('reviewThreads')) {
         const roots = state.comments.filter((c) => !c.in_reply_to_id);
         const nodes = roots.map((r) => {
@@ -438,6 +474,24 @@ export async function startFake() {
         if (u.searchParams.get('ref') === SHA14) return text(MATH_NEW);
         if (u.searchParams.get('ref') === BASE14) return text(MATH_OLD);
       }
+      if (u.pathname === '/repos/acme/docs/pulls/15' && req.method === 'GET') return cached('pull15', () => ({ title: 'New screenshots', state: 'open', draft: false, merged: false, commits: 1, changed_files: 5, additions: 5, deletions: 5, comments: 0, review_comments: 0, created_at: '2026-12-07T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/15', body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: SHA15, ref: 'images', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE15 } }));
+      if (u.pathname === `/repos/acme/docs/compare/${BASE15}...${SHA15}`) return json({ merge_base_commit: { sha: BASE15 } });
+      if (u.pathname === '/repos/acme/docs/pulls/15/files') return json([
+        { filename: 'docs/images.md', status: 'modified', additions: 5, deletions: 5, patch: IMAGES_PATCH },
+        { filename: 'docs/img/chart.png', status: 'modified', additions: 0, deletions: 0 }, // (GitHub counts no lines in a binary file)
+        { filename: 'docs/img/flow-v2.png', status: 'added', additions: 0, deletions: 0 },
+        { filename: 'docs/img/badge-green.png', status: 'added', additions: 0, deletions: 0 },
+        { filename: 'docs/img/new-name.png', status: 'renamed', previous_filename: 'docs/img/old-name.png', additions: 0, deletions: 0 },
+      ]);
+      if (u.pathname === '/repos/acme/docs/pulls/15/commits') return json([{ sha: 'c15c15c15c', author: { login: 'bob', type: 'User' }, commit: { message: 'New screenshots' } }]);
+      if (u.pathname === '/repos/acme/docs/pulls/15/reviews' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/pulls/15/comments' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/issues/15/comments' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/contents/docs/images.md') {
+        if (u.searchParams.get('ref') === SHA15) return text(IMAGES_NEW);
+        if (u.searchParams.get('ref') === BASE15) return text(IMAGES_OLD);
+      }
+      { const k = `${u.searchParams.get('ref')}:${decodeURIComponent(u.pathname.replace('/repos/acme/docs/contents/', ''))}`; if (IMAGES15[k]) { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return res.end(IMAGES15[k]); } }
       if (u.pathname === `/repos/acme/docs/compare/${BASE9}...${SHA9}`) return json({ merge_base_commit: { sha: BASE9 } });
       if (u.pathname === '/repos/acme/docs/pulls/9/files') return json([...Object.entries(FILES9).map(([filename, t]) => ({ filename, status: 'added', additions: lines8(t).length, deletions: 0, patch: add8(t) })), { filename: 'src/x.ts', status: 'added', additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+export {}' }]);
       if (u.pathname === '/repos/acme/docs/pulls/9/commits') return json([{ sha: 'c9c9c9c9c9', author: { login: 'brian', type: 'User' }, commit: { message: 'Add docs rules\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_x9' } }]);
