@@ -5,6 +5,8 @@
 //
 // An example can have a second round: files in head2/ are committed to <name>/pr after the pull request is opened and after the
 // review in comments.json ([{path, line, body}], posted as the token's user) is posted, so there is "changes since your review".
+// remove.txt (one path a line) lists files of the base that the pull request deletes (with a file of the same bytes in head/,
+// GitHub reads it as a rename).
 //
 // For each example <name> it makes two branches, <name>/base (from main, plus examples/<name>/base) and <name>/pr (from that,
 // plus examples/<name>/head), pushes them, and opens a pull request <name>/pr -> <name>/base with the text in pr.md. An example whose
@@ -41,13 +43,14 @@ export function filesIn(dir) {
   return out.sort();
 }
 
-/** The examples under `dir`: [{name, title, body, base: [paths], head: [paths], head2: [paths], comments}], optionally only some. */
+/** The examples under `dir`: [{name, title, body, base: [paths], head: [paths], head2: [paths], remove: [paths], comments}], optionally only some. */
 export function plan(dir = EXAMPLES, only = []) {
   const names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'pr.md'))).map((e) => e.name).sort();
   for (const o of only) if (!names.includes(o)) throw new Error(`no example "${o}" (have: ${names.join(', ')})`);
   return names.filter((n) => !only.length || only.includes(n)).map((name) => ({
     name, ...parsePr(fs.readFileSync(path.join(dir, name, 'pr.md'), 'utf8')),
     base: filesIn(path.join(dir, name, 'base')), head: filesIn(path.join(dir, name, 'head')), head2: filesIn(path.join(dir, name, 'head2')),
+    remove: fs.existsSync(path.join(dir, name, 'remove.txt')) ? fs.readFileSync(path.join(dir, name, 'remove.txt'), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) : [],
     comments: fs.existsSync(path.join(dir, name, 'comments.json')) ? JSON.parse(fs.readFileSync(path.join(dir, name, 'comments.json'), 'utf8')) : [],
   }));
 }
@@ -74,7 +77,7 @@ async function main() {
   const a = parseArgs(process.argv.slice(2));
   const examples = plan(EXAMPLES, a.only);
   if (a.dryRun) {
-    for (const e of examples) console.log(`${e.name}: branch ${e.name}/base (+${e.base.length} files from main), ${e.name}/pr (+${e.head.length} files${e.head2.length ? `, then a review of ${e.comments.length} comment${e.comments.length === 1 ? '' : 's'} and +${e.head2.length} files in a second commit` : ''}), PR "${e.title}"`);
+    for (const e of examples) console.log(`${e.name}: branch ${e.name}/base (+${e.base.length} files from main), ${e.name}/pr (+${e.head.length} files${e.remove.length ? `, -${e.remove.length}` : ''}${e.head2.length ? `, then a review of ${e.comments.length} comment${e.comments.length === 1 ? '' : 's'} and +${e.head2.length} files in a second commit` : ''}), PR "${e.title}"`);
     console.log(`(dry run: nothing was pushed to ${a.owner}/${a.repo})`);
     return;
   }
@@ -118,6 +121,7 @@ async function main() {
     push(`${e.name}/base`);
     git('checkout', '-q', '-B', `${e.name}/pr`, `${e.name}/base`);
     put(e.head, path.join(EXAMPLES, e.name, 'head'));
+    for (const f of e.remove) git('rm', '-q', '--', f);
     git('add', '-A');
     git('commit', '-q', '-m', msg(`Example: ${e.name} (the pull request)`));
     push(`${e.name}/pr`);
