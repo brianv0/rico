@@ -134,7 +134,7 @@ try {
     assert.match(text, /Open questions: 1 answered, 1 open/);
     assert.match(text, /\n- Open questions: looks right\n/); // one line per step
     assert.match(text, /\n- docs\/notes\.md: not reviewed\n/);
-    assert.match(text, /Not shown in Rico: 1 non-markdown file \(src\/x\.ts\)/);
+    assert.match(text, /Not shown in Rico: 1 other file \(src\/x\.ts\)/);
     assert.match(text, /\*\*Open questions and my answers\*\*\n- Should exports be async\? \(notes\.md:5\): “Yes, async\.” \(\[thread\]/);
     assert.equal(await page.isDisabled('#submit'), false); // the receipt alone is a review body
     await page.fill('#summary', 'Two things to settle.');

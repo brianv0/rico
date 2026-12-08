@@ -9,9 +9,15 @@
 //   layout   content that is merely not inline (closed details, alt text, tooltips, aria/data attributes)
 // Pure functions only (no DOM, no network), so the same code runs in the browser and in the tests.
 //
+// Other documents (formats.js) get the scan that applies to them: invisible characters everywhere, comments in AsciiDoc, and in
+// an HTML page what Rico does not run or load (html.js: htmlHidden).
+//
 // Everything is a scan of text, not a parse: when a markdown-it instance is passed it only tells us which lines are code (fences,
 // indented code, inline code spans), because constructs inside code are shown to the reader as code. The one exception is invisible
 // characters: they stay invisible inside code too (that is how "Trojan Source" works), so they are reported everywhere.
+
+import { adocComments } from './asciidoc.js';
+import { htmlHidden } from './html.js';
 
 /** Short human titles for the rows of the overlay. */
 export const HIDDEN_KINDS = {
@@ -28,7 +34,21 @@ export const HIDDEN_KINDS = {
   'link-title': 'Tooltip (title)',
   'aria-data': 'aria-label / data attribute',
   'link-mismatch': 'Link text names a different site',
+  'adoc-comment': 'AsciiDoc comment',
+  // an HTML page (html.js): what Rico does not run or load, and text its CSS writes
+  script: 'Script (not run)',
+  embed: 'Embedded page or object (not loaded)',
+  stylesheet: 'Stylesheet from a link (not loaded)',
+  'css-import': 'CSS @import (not loaded)',
+  'css-content': 'Text written by CSS (content:)',
+  'css-url': 'File from another site in CSS (not loaded)',
+  template: 'Template (never shown)',
+  refresh: 'Page refresh or redirect (not followed)',
+  canvas: 'Canvas (drawn by a script)',
+  video: 'Video (not played)',
+  audio: 'Audio (not played)',
 };
+const HTML_LAYOUT = new Set(['stylesheet', 'css-import', 'css-url', 'canvas', 'video', 'audio']);
 
 const LAYOUT = new Set(['details-closed', 'alt-text', 'link-title', 'aria-data']);
 
@@ -225,9 +245,11 @@ function targetHost(dest) {
 /**
  * Everything in `lines` (the markdown source, line N is lines[N-1]) that the rendered page does not show or shows differently.
  * `changed`: a Set of 1-based line numbers; only constructs that start on or span one are returned (null: all). `md`: optional
- * markdown-it instance, used to know what is code. -> [{line, kind, raw, visible, cls}] sorted by line.
+ * markdown-it instance, used to know what is code. `format` (formats.js): the markdown constructs are looked for in markdown
+ * only; any other document has its invisible characters reported, and AsciiDoc its comments. -> [{line, kind, raw, visible, cls}]
+ * sorted by line.
  */
-export function hiddenConstructs(lines, { changed = null, md = null } = {}) {
+export function hiddenConstructs(lines, { changed = null, md = null, format = 'markdown' } = {}) {
   if (!lines?.length) return [];
   const masked = maskCode(lines, md);
   const orig = lines.join('\n');
@@ -270,6 +292,23 @@ export function hiddenConstructs(lines, { changed = null, md = null } = {}) {
       emit(ms[k].kind, starts[i] + a, starts[i] + b, { raw: clip(win), visible: describeInvisible(ms[k].kind === 'tag-chars' ? win : clip(win)), line: i + 1, end: i + 1 });
       k = j + 1;
     }
+  }
+
+  if (format && format !== 'markdown') {
+    if (format === 'html') {
+      for (const h of htmlHidden(lines)) {
+        const body = h.kind === 'html-comment' ? trimWs(orig.slice(h.at + 4, h.to).replace(/-->$/, '')) : '';
+        emit(h.kind, h.at, h.to, { line: h.line, end: h.end, cls: h.kind === 'html-comment' && isToolDirective(body) ? 'tool' : HTML_LAYOUT.has(h.kind) ? 'layout' : 'unknown', ...(h.host ? { raw: clip(`${h.host}: ${trimWs(orig.slice(h.at, h.to))}`) } : {}) });
+      }
+    }
+    if (format === 'asciidoc') {
+      for (const c of adocComments(lines)) {
+        const body = trimWs(c.text);
+        if (body) emit('adoc-comment', starts[c.line - 1], starts[c.end - 1] + lines[c.end - 1].length, { line: c.line, end: c.end, cls: isToolDirective(body) || /^(tag|end)::[\w-]*\[\]$/.test(body) ? 'tool' : 'unknown' });
+      }
+    }
+    out.sort((x, y) => x.line - y.line || x.o - y.o);
+    return out.map(({ o, ...e }) => e);
   }
 
   // HTML comments; then blank them so nothing inside is reported twice

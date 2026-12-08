@@ -54,6 +54,12 @@ test('GET /api/pr lists only non-removed markdown files, with patches', async ()
   assert.match(j.files[0].patch, /^@@ -1,8 \+1,10 @@/);
 });
 
+test('GET /api/pr lists AsciiDoc and diagram files as documents; a code file only in the file tree', async () => {
+  const j = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#16'))).body);
+  assert.deepEqual(j.files.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot']);
+  assert.deepEqual(j.allFiles.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot', 'src/x.ts']);
+});
+
 test('GET /api/pr carries the description, who opened it, where it came from and its commits with their trailers', async () => {
   const j = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#7'))).body);
   assert.match(j.body, /^Rewrites the plan\./);
@@ -183,6 +189,16 @@ test('GET /api/raw serves repo images byte-for-byte, and only images', async () 
   assert.equal((await get(port, q({ path: 'docs/plan.md' }))).status, 400); // not an image: refuse to be a file proxy
   assert.equal((await get(port, q({ path: '../x.png' }))).status, 400);
   assert.equal((await get(port, q({ path: 'docs/img/missing.png' }))).status, 404);
+});
+
+test('GET /vendor/parse5/… serves parse5 with the imports a browser cannot resolve rewritten to the served entities', async () => {
+  const tok = await get(port, '/vendor/parse5/tokenizer/index.js');
+  assert.equal(tok.status, 200);
+  assert.match(tok.body, /from '\.\.\/\.\.\/entities\/decode\.js'/);
+  assert.doesNotMatch(tok.body, /from 'entities\//);
+  assert.match((await get(port, '/vendor/parse5/serializer/index.js')).body, /from '\.\.\/\.\.\/entities\/escape\.js'/);
+  assert.equal((await get(port, '/vendor/entities/decode.js')).status, 200);
+  assert.equal((await get(port, '/vendor/csstree.js')).status, 200);
 });
 
 test('other /vendor paths are not served', async () => {

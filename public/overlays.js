@@ -1,8 +1,8 @@
 // Overlays: layers of review steps that sit on top of a base flow (Spec Kit, OpenSpec, Superpowers or the plain file list).
 // Each overlay is a pure function of what the page knows, so it runs in the browser and in the tests:
 //   run(ctx) -> {groups: [{key, title, placement, steps}], count, defaultOn, ...}
-//   ctx = {allPaths (every changed path, markdown or not), files: [{path, ref, lines, base, added}], threads, me, since, info, md}
-//     files:   the changed files and the unchanged references, with their text (`lines`, null while not loaded), the text at the
+//   ctx = {allPaths (every changed path, markdown or not), files: [{path, format, ref, lines, base, added}], threads, me, since, info, md}
+//     files:   the changed files and the unchanged references, with their format (formats.js), their text (`lines`, null while not loaded), the text at the
 //              base commit when known, and the new-side lines the PR adds or changes (`added`, a Set; null = every line)
 //     threads: the review threads ({id, path, start, end, msgs: [{user}], info: {resolved}})
 //     since:   {kind, runsByPath} when the page is comparing with the viewer's last review, else null
@@ -21,7 +21,7 @@ const loaded = (ctx) => ctx.files.filter((f) => !f.ref && f.lines?.length);
 // ---------- M5: not shown on the page ----------
 function notShown(ctx) {
   const items = [];
-  for (const f of loaded(ctx)) for (const h of hiddenConstructs(f.lines, { changed: f.added || null, md: ctx.md })) items.push({ ...h, path: f.path, title: HIDDEN_KINDS[h.kind] || h.kind });
+  for (const f of loaded(ctx)) for (const h of hiddenConstructs(f.lines, { changed: f.added || null, md: ctx.md, format: f.format })) items.push({ ...h, path: f.path, title: HIDDEN_KINDS[h.kind] || h.kind });
   const sum = summarizeHidden(items);
   const touched = ctx.files.some((f) => !f.ref && instructionKind(f.path, allPaths(ctx)));
   const groups = items.length ? [{ key: 'hidden', title: 'Not shown on the page', placement: 'first', steps: [listStep({ source: 'hidden', key: 'hidden', label: 'Not shown on the page', sub: String(items.length), items, hint: 'Text this page does not render, that you would not see on GitHub’s rendered view either: comments, hidden HTML, invisible characters. Unknown ones are open; known tool directives are folded.', exit: 'none' })] }] : [];

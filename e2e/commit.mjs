@@ -162,15 +162,17 @@ try {
       // with the pointer on the card its actions are showing: none of them lies over the badge, and the badge takes the click
       // The page scrolls to the file once everything has loaded, which on a slow machine is after this point: a pointer put on
       // the card before that is left behind. So wait until the card has stayed where it is, then hover, then wait for the fade.
-      const find = `[...document.querySelectorAll('.file-card[data-path="docs/plan.md"] .rico-margin .thread')].find((t) => t.textContent.includes('what was this list about'))`;
-      await p2.evaluate(async (find) => {
-        const top = () => { const r = eval(find)?.getBoundingClientRect(); return r ? `${Math.round(r.top)}/${Math.round(scrollY)}/${document.documentElement.scrollHeight}` : ''; };
+      // (the thread is found again each time, as it may be redrawn; no eval: the page's CSP refuses it)
+      const find = ['.file-card[data-path="docs/plan.md"] .rico-margin .thread', 'what was this list about'];
+      await p2.evaluate(async ([sel, text]) => {
+        const thread = () => [...document.querySelectorAll(sel)].find((t) => t.textContent.includes(text));
+        const top = () => { const r = thread()?.getBoundingClientRect(); return r ? `${Math.round(r.top)}/${Math.round(scrollY)}/${document.documentElement.scrollHeight}` : ''; };
         let last = top(), since = performance.now();
         for (const t0 = since; performance.now() - since < 700 && performance.now() - t0 < 15000;) { await new Promise((r) => setTimeout(r, 50)); const t = top(); if (t !== last) { last = t; since = performance.now(); } }
       }, find);
       await card.scrollIntoViewIfNeeded();
       await card.hover();
-      await p2.evaluate(async (find) => { for (let i = 0; i < 100 && getComputedStyle(eval(find).querySelector('.macts')).opacity !== '1'; i++) await new Promise((r) => setTimeout(r, 50)); }, find);
+      await p2.evaluate(async ([sel, text]) => { const thread = () => [...document.querySelectorAll(sel)].find((t) => t.textContent.includes(text)); for (let i = 0; i < 100 && getComputedStyle(thread().querySelector('.macts')).opacity !== '1'; i++) await new Promise((r) => setTimeout(r, 50)); }, find);
       const g = await card.evaluate((c) => { const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; }; const acts = c.querySelector('.macts'); return { badge: r(c.querySelector('a.badge.commit')), acts: r(acts), shown: getComputedStyle(acts).opacity, n: acts.children.length }; });
       assert.ok(g.shown === '1' && g.n >= 2, 'Edit and Delete are showing: ' + JSON.stringify(g));
       assert.ok(g.acts.l >= g.badge.r || g.acts.r <= g.badge.l || g.acts.t >= g.badge.b || g.acts.b <= g.badge.t, 'the actions are beside or below the badge, not on it: ' + JSON.stringify(g));

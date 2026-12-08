@@ -184,8 +184,9 @@ textarea { resize: vertical; padding: 8px 12px; }
 .file-card.src .file-body { display: none; }
 .rico-src { display: none; }
 .file-card.src .rico-src { display: block; }
-.markdown-body { background: transparent; }
+:is(.markdown-body, .html-doc) { background: transparent; }
 .markdown-body [data-l] { position: relative; }
+:where(.html-doc [data-l]) { position: relative; } /* (no weight: an HTML page's own positions win) */
 /* change bars: drawn by layoutBars() in one gutter column at the document's left edge */
 .rico-bars { position: absolute; inset: 0 auto 0 0; width: 0; pointer-events: none; }
 .rico-bars i { position: absolute; left: -16px; width: 3px; border-radius: 2px; pointer-events: auto; }
@@ -196,60 +197,60 @@ textarea { resize: vertical; padding: 8px 12px; }
 .rico-bars i.del { background: var(--danger); } .rico-bars i.chg { background: var(--chg); } .rico-bars i.ctx { background: var(--ctx); } .rico-bars i.out { background: var(--out); }
 /* The reds and greens of the rendered diff are GitHub's own (its rich diff: danger-muted / success-muted for blocks, the
    diff's word colours for changed words), the same values the source diff uses. */
-.markdown-body [data-l].chg { background: var(--diff-add-bg); }
+:is(.markdown-body, .html-doc) [data-l].chg { background: var(--diff-add-bg); }
 /* the clean view: the file as it reads now. The bars beside the text still say where it changed; nothing in the text does */
-.file-card.clean .markdown-body [data-l].chg { background: none; }
-.file-card.clean .markdown-body .sa { text-decoration: none; }
-.file-card.clean .markdown-body .sdel, .file-card.clean .markdown-body .since-gone { display: none; }
-.file-card.clean .markdown-body a.lsince { text-decoration-color: currentColor; text-decoration-thickness: auto; text-underline-offset: auto; } /* a plain link again: its click follows it */
-.markdown-body [data-l].has-c { background: var(--mark); box-shadow: 0 0 0 3px var(--mark); border-radius: 2px; }
-.markdown-body [data-l].has-t { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
+.file-card.clean :is(.markdown-body, .html-doc) [data-l].chg { background: none; }
+.file-card.clean :is(.markdown-body, .html-doc) .sa { text-decoration: none; }
+.file-card.clean :is(.markdown-body, .html-doc) .sdel, .file-card.clean :is(.markdown-body, .html-doc) .since-gone { display: none; }
+.file-card.clean :is(.markdown-body, .html-doc) a.lsince { text-decoration-color: currentColor; text-decoration-thickness: auto; text-underline-offset: auto; } /* a plain link again: its click follows it */
+:is(.markdown-body, .html-doc) [data-l].has-c { background: var(--mark); box-shadow: 0 0 0 3px var(--mark); border-radius: 2px; }
+:is(.markdown-body, .html-doc) [data-l].has-t { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
 /* the lines a link points at (?lines=) */
-.markdown-body [data-l].linked { background: color-mix(in srgb, var(--attention) 14%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention) 14%, transparent), -7px 0 0 0 var(--attention); border-radius: 2px; }
-.markdown-body [data-l].hl, .markdown-body details[data-l] > summary.hl { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+:is(.markdown-body, .html-doc) [data-l].linked { background: color-mix(in srgb, var(--attention) 14%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention) 14%, transparent), -7px 0 0 0 var(--attention); border-radius: 2px; }
+:is(.markdown-body, .html-doc) [data-l].hl, :is(.markdown-body, .html-doc) details[data-l] > summary.hl { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 ::highlight(rico-sel) { background-color: var(--sel); }
 ::highlight(rico-thread) { background-color: color-mix(in srgb, var(--attention) 22%, transparent); }
 ::highlight(rico-hl) { background-color: color-mix(in srgb, var(--accent) 38%, transparent); }
 
 /* removed blocks, drawn from the old version like GitHub's rich diff */
 /* The text keeps the column of the surrounding text; the red tint reaches 8px past it (negative margin + equal padding). */
-.markdown-body .rm { margin: 8px -8px; padding: 4px 8px; background: var(--diff-del-block); border-radius: 4px; }
-.markdown-body .rm > :first-child { margin-top: 0; } .markdown-body .rm > :last-child { margin-bottom: 0; }
-.markdown-body li.rm { margin: 2px 0 2px -8px; padding: 0 8px; }
-.markdown-body tr.rm td, .markdown-body tr.rm th { background: var(--diff-del-block); }
-.markdown-body .rm [data-l]::before { display: none; }
+:is(.markdown-body, .html-doc) .rm { margin: 8px -8px; padding: 4px 8px; background: var(--diff-del-block); border-radius: 4px; }
+:is(.markdown-body, .html-doc) .rm > :first-child { margin-top: 0; } :is(.markdown-body, .html-doc) .rm > :last-child { margin-bottom: 0; }
+:is(.markdown-body, .html-doc) li.rm { margin: 2px 0 2px -8px; padding: 0 8px; }
+:is(.markdown-body, .html-doc) tr.rm td, :is(.markdown-body, .html-doc) tr.rm th { background: var(--diff-del-block); }
+:is(.markdown-body, .html-doc) .rm [data-l]::before { display: none; }
 /* word-level marks inside a changed paragraph: not colour alone (strikethrough / underline), like GitHub's rich diff */
-.markdown-body .wd { background: var(--diff-del-num); text-decoration: line-through; border-radius: 2px; }
-.markdown-body .wa { background: var(--diff-add-num); text-decoration: underline; border-radius: 2px; }
-.markdown-body [data-l].gone.has-t, .markdown-body [data-l].gone.has-c { box-shadow: 0 0 0 3px var(--mark); }
+:is(.markdown-body, .html-doc) .wd { background: var(--diff-del-num); text-decoration: line-through; border-radius: 2px; }
+:is(.markdown-body, .html-doc) .wa { background: var(--diff-add-num); text-decoration: underline; border-radius: 2px; }
+:is(.markdown-body, .html-doc) [data-l].gone.has-t, :is(.markdown-body, .html-doc) [data-l].gone.has-c { box-shadow: 0 0 0 3px var(--mark); }
 /* a code block edited in place, drawn once. Lines that went or came are full-width rows with a − / + in the block's own padding
    (not colour alone). An edited line is two such rows, old above new, the words that differ a shade darker; switched to changed
    words only (.cmerge:not(.clines)) it is one line, its removed words struck through next to the new ones, like a merged
    paragraph. New words are not underlined in code: an underline hides the _ it is full of. */
-.markdown-body code.cmerge.chg { background: none; } .markdown-body pre.cmerge.chg { background-color: var(--bgColor-muted); } /* its rows say what changed */
-.markdown-body pre > code.cmerge, .markdown-body pre.cmerge > code { display: block; width: max-content; min-width: 100%; scroll-margin-left: 16px; } /* (brought into view, a long line must not push the block's padding, and the marks in it, off its edge) */
-.markdown-body .cmerge .cdel, .markdown-body .cmerge .cadd, .markdown-body .cmerge .cmix { display: block; position: relative; margin: 0 -16px; padding: 0 16px; }
-.markdown-body .cmerge .cdel { background: var(--diff-del-bg); } .markdown-body .cmerge .cadd { background: var(--diff-add-bg); }
-.markdown-body .cmerge .cdel::before, .markdown-body .cmerge .cadd::before, .markdown-body .cmerge .cmix::before { position: absolute; left: 4px; color: var(--fg-muted); }
-.markdown-body .cmerge .cdel::before { content: "\2212"; } .markdown-body .cmerge .cadd::before { content: "+"; }
-.markdown-body .cmerge .cmix::before { content: "\00B1"; } /* an edited line says so at its start: the word that changed may be past the edge of a long line */
-.markdown-body .cmerge .wd, .markdown-body .cmerge .wa { text-decoration: none; }
-.markdown-body .cmerge .wdel { text-decoration: line-through; background: var(--diff-del-num); color: inherit; border-radius: 2px; }
-.markdown-body .cmerge .wdel + .wa { margin-left: .3em; }
-.markdown-body .cmode-at { position: relative; height: 0; }
+:is(.markdown-body, .html-doc) code.cmerge.chg { background: none; } :is(.markdown-body, .html-doc) pre.cmerge.chg { background-color: var(--bgColor-muted); } /* its rows say what changed */
+:is(.markdown-body, .html-doc) pre > code.cmerge, :is(.markdown-body, .html-doc) pre.cmerge > code { display: block; width: max-content; min-width: 100%; scroll-margin-left: 16px; } /* (brought into view, a long line must not push the block's padding, and the marks in it, off its edge) */
+:is(.markdown-body, .html-doc) .cmerge .cdel, :is(.markdown-body, .html-doc) .cmerge .cadd, :is(.markdown-body, .html-doc) .cmerge .cmix { display: block; position: relative; margin: 0 -16px; padding: 0 16px; }
+:is(.markdown-body, .html-doc) .cmerge .cdel { background: var(--diff-del-bg); } :is(.markdown-body, .html-doc) .cmerge .cadd { background: var(--diff-add-bg); }
+:is(.markdown-body, .html-doc) .cmerge .cdel::before, :is(.markdown-body, .html-doc) .cmerge .cadd::before, :is(.markdown-body, .html-doc) .cmerge .cmix::before { position: absolute; left: 4px; color: var(--fg-muted); }
+:is(.markdown-body, .html-doc) .cmerge .cdel::before { content: "\2212"; } :is(.markdown-body, .html-doc) .cmerge .cadd::before { content: "+"; }
+:is(.markdown-body, .html-doc) .cmerge .cmix::before { content: "\00B1"; } /* an edited line says so at its start: the word that changed may be past the edge of a long line */
+:is(.markdown-body, .html-doc) .cmerge .wd, :is(.markdown-body, .html-doc) .cmerge .wa { text-decoration: none; }
+:is(.markdown-body, .html-doc) .cmerge .wdel { text-decoration: line-through; background: var(--diff-del-num); color: inherit; border-radius: 2px; }
+:is(.markdown-body, .html-doc) .cmerge .wdel + .wa { margin-left: .3em; }
+:is(.markdown-body, .html-doc) .cmode-at { position: relative; height: 0; }
 /* astride the block's top edge, in the gap above it: over the block it would cover the end of a long first line */
-.markdown-body .cmode { position: absolute; top: -10px; right: 8px; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 22px; padding: 0; color: var(--fg-muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; opacity: .8; }
-.markdown-body .cmode:hover, .markdown-body .cmode:focus-visible { opacity: 1; color: var(--fg); }
-.markdown-body .cmode[aria-pressed="true"] { opacity: 1; color: var(--accent); border-color: var(--accent); }
-@media (pointer: coarse) { .markdown-body .cmode { top: -16px; width: 36px; height: 30px; } }
+:is(.markdown-body, .html-doc) .cmode { position: absolute; top: -10px; right: 8px; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 22px; padding: 0; color: var(--fg-muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; opacity: .8; }
+:is(.markdown-body, .html-doc) .cmode:hover, :is(.markdown-body, .html-doc) .cmode:focus-visible { opacity: 1; color: var(--fg); }
+:is(.markdown-body, .html-doc) .cmode[aria-pressed="true"] { opacity: 1; color: var(--accent); border-color: var(--accent); }
+@media (pointer: coarse) { :is(.markdown-body, .html-doc) .cmode { top: -16px; width: 36px; height: 30px; } }
 
 /* GitHub-flavoured markdown details */
 .markdown-alert-title .octicon { margin-right: 8px; }
-.markdown-body .anchor { cursor: pointer; }
+:is(.markdown-body, .html-doc) .anchor { cursor: pointer; }
 /* after the heading text, clear of the change bars in the left gutter. The longer selector matters: a forced light/dark theme appends
-   github-markdown-css as a <style> after this file, and its `.markdown-body .anchor` (float: left) would win a tie. */
-.markdown-body :is(h1, h2, h3, h4, h5, h6) > .anchor { float: none; display: inline-block; margin-left: 8px; padding: 0; }
-.markdown-body details > summary { cursor: pointer; }
+   github-markdown-css as a <style> after this file, and its `:is(.markdown-body, .html-doc) .anchor` (float: left) would win a tie. */
+:is(.markdown-body, .html-doc) :is(h1, h2, h3, h4, h5, h6) > .anchor { float: none; display: inline-block; margin-left: 8px; padding: 0; }
+:is(.markdown-body, .html-doc) details > summary { cursor: pointer; }
 
 /* review threads (margin) in GitHub's comment style */
 .thread { position: absolute; left: 0; right: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; transition: top .12s ease, box-shadow .12s, border-color .12s; }
@@ -310,11 +311,11 @@ textarea { resize: vertical; padding: 8px 12px; }
 #list .card .note:not(.warn) { display: none; }
 
 /* diagrams (D2, Mermaid) */
-.markdown-body figure.dia { margin: 1em 0; }
+:is(.markdown-body, .html-doc) figure.dia { margin: 1em 0; }
 .dia-out { padding: 8px; border: 1px solid var(--border); border-radius: 6px; text-align: center; cursor: pointer; }
 .dia-out:hover { border-color: var(--accent); }
 .dia-frame { display: block; width: 100%; border: 0; max-height: 380px; background: transparent; }
-.markdown-body figure.dia.big .dia-frame { max-height: none; }
+:is(.markdown-body, .html-doc) figure.dia.big .dia-frame { max-height: none; }
 .dia-wait { color: var(--fg-muted); font-size: 13px; }
 .dia-err { text-align: left; color: var(--danger); font-size: 13px; }
 .dia-err ul { margin: 4px 0 0; padding-left: 18px; }
@@ -384,6 +385,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 .thread .edited { font-style: italic; }
 .thread.local { opacity: .75; }
 .thread .msg.failed { background: color-mix(in srgb, var(--danger) 6%, transparent); }
+.thread .msg .text.plain { white-space: pre-wrap; } /* a comment shown as its text: no sanitizer loaded (app.js safeHtml) */
 .thread .msg.failed .row { display: flex; gap: 6px; padding: 0 12px 8px; }
 .thread .msg > .err { padding: 0 12px 6px; }
 .thread.outdated { opacity: .6; }
@@ -477,12 +479,12 @@ textarea { resize: vertical; padding: 8px 12px; }
 .rico-margin .cnt.up { top: 0; border-top: 0; } .rico-margin .cnt.down { bottom: 0; border-bottom: 0; }
 
 /* merged paragraph (GitHub-style): removed words struck through in red, inserted words underlined in green, unchanged words once */
-.markdown-body .wmerge.chg { background: none; }
-.markdown-body .wmerge .wdel { text-decoration: line-through; background: var(--diff-del-bg); color: inherit; border-radius: 2px; }
-.markdown-body .wmerge .wa { background: var(--diff-add-bg); text-decoration: underline; border-radius: 2px; }
-.markdown-body .away { height: 0 !important; min-height: 0; margin: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; border: 0; list-style: none; }
-.markdown-body li.away { counter-increment: list-item 0; } /* the old item is only an anchor here: it must not take a number from the list (1, 3, …) */
-.markdown-body .wmerge .wdel + .wa { margin-left: .2em; }
+:is(.markdown-body, .html-doc) .wmerge.chg { background: none; }
+:is(.markdown-body, .html-doc) .wmerge .wdel { text-decoration: line-through; background: var(--diff-del-bg); color: inherit; border-radius: 2px; }
+:is(.markdown-body, .html-doc) .wmerge .wa { background: var(--diff-add-bg); text-decoration: underline; border-radius: 2px; }
+:is(.markdown-body, .html-doc) .away { height: 0 !important; min-height: 0; margin: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; border: 0; list-style: none; }
+:is(.markdown-body, .html-doc) li.away { counter-increment: list-item 0; } /* the old item is only an anchor here: it must not take a number from the list (1, 3, …) */
+:is(.markdown-body, .html-doc) .wmerge .wdel + .wa { margin-left: .2em; }
 .btn[hidden], #review-btn[hidden] { display: none !important; }
 /* a single commit: say where comments go */
 .State--commit { background: var(--fg-muted, #59636e); }
@@ -599,12 +601,12 @@ a.menu-item { text-decoration: none; }
 .flow-panel .fp-folded { margin-top: 8px; }
 .flow-panel .fp-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; }
 #flow-banner .fp-files { color: var(--fg-muted); font-family: var(--mono); font-size: 12px; }
-.markdown-body table.front-matter { width: auto; font-size: 13px; border-left: 3px solid var(--border); }
-.markdown-body table.front-matter th { text-align: left; font-family: var(--mono); color: var(--fg-muted); font-weight: 600; }
-.markdown-body .hidden-block { display: none; position: relative; height: 0; margin: 12px 0; border-top: 2px dashed var(--attention); }
-.markdown-body .hidden-block::after { content: "not shown on the page"; position: absolute; right: 0; top: -9px; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--attention); background: var(--bg); }
-body.hidden-on .markdown-body .hidden-block { display: block; }
-.markdown-body .hidden-block::before { display: none; } /* the dashed bar is the marker: no change-bar dot on a block with no height */
+:is(.markdown-body, .html-doc) table.front-matter { width: auto; font-size: 13px; border-left: 3px solid var(--border); }
+:is(.markdown-body, .html-doc) table.front-matter th { text-align: left; font-family: var(--mono); color: var(--fg-muted); font-weight: 600; }
+:is(.markdown-body, .html-doc) .hidden-block { display: none; position: relative; height: 0; margin: 12px 0; border-top: 2px dashed var(--attention); }
+:is(.markdown-body, .html-doc) .hidden-block::after { content: "not shown on the page"; position: absolute; right: 0; top: -9px; padding: 0 6px; font-size: 10px; line-height: 16px; color: var(--attention); background: var(--bg); }
+body.hidden-on :is(.markdown-body, .html-doc) .hidden-block { display: block; }
+:is(.markdown-body, .html-doc) .hidden-block::before { display: none; } /* the dashed bar is the marker: no change-bar dot on a block with no height */
 #ticks .tick.hid { background: var(--attention); opacity: 1; }
 .agent-signals { font-size: 12px; color: var(--fg-muted); margin-top: 4px; }
 .agent-signals a { color: var(--accent); }
@@ -626,18 +628,18 @@ mark.spec-q.todo { background: var(--since-bg); border-bottom-color: var(--since
 /* what changed since the baseline */
 /* One clear signal: the amber column in the gutter (layoutBars) says which blocks changed, the words say how. While it is on the
    PR's own marks step back: its bars fade and its green tint goes. */
-body.since-on .markdown-body [data-l].chg { background: none; }
+body.since-on :is(.markdown-body, .html-doc) [data-l].chg { background: none; }
 body.since-on .rico-bars i:not(.since):not(.sgone) { opacity: .35; }
 .rico-bars i.since, .rico-bars i.sgone { left: -9px; }
 .rico-bars i.since { background: var(--since); }
 .rico-bars i.sgone { background: repeating-linear-gradient(to bottom, var(--danger) 0 3px, transparent 3px 5px); }
 .rico-bars i.since::before, .rico-bars i.sgone::before { content: ""; position: absolute; inset: 0 -4px; } /* a wider target for the tooltip */
 #ticks .tick.since { right: 11px; width: 4px; background: var(--since); opacity: .9; }
-.markdown-body .sa { text-decoration: underline; text-decoration-color: var(--since); text-decoration-thickness: 2px; text-underline-offset: 3px; }
-.markdown-body .sdel { user-select: none; pointer-events: none; text-decoration: none; }
-.markdown-body .sdel::before { content: attr(data-t); color: color-mix(in srgb, var(--danger) 70%, var(--fg-muted)); text-decoration: line-through; margin: 0 2px; font-size: .92em; }
-.markdown-body .since-gone { user-select: none; pointer-events: none; margin: 2px 0; font-size: 12px; font-style: italic; color: var(--fg-muted); }
-.markdown-body .since-gone::before { content: attr(data-t); }
+:is(.markdown-body, .html-doc) .sa { text-decoration: underline; text-decoration-color: var(--since); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+:is(.markdown-body, .html-doc) .sdel { user-select: none; pointer-events: none; text-decoration: none; }
+:is(.markdown-body, .html-doc) .sdel::before { content: attr(data-t); color: color-mix(in srgb, var(--danger) 70%, var(--fg-muted)); text-decoration: line-through; margin: 0 2px; font-size: .92em; }
+:is(.markdown-body, .html-doc) .since-gone { user-select: none; pointer-events: none; margin: 2px 0; font-size: 12px; font-style: italic; color: var(--fg-muted); }
+:is(.markdown-body, .html-doc) .since-gone::before { content: attr(data-t); }
 .file-card.since-new .file-header .fname::after { content: "new since then"; margin-left: 8px; font-size: 11px; color: var(--since); }
 
 /* comments that were outdated and have been found again */
@@ -914,9 +916,9 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 }
 
 /* a link whose target changed: marked like a changed word (.lchg in this PR, .lsince since your review); a click opens .lpop */
-.markdown-body a.lchg { background: var(--diff-add-num); border-radius: 2px; } /* the same green as a changed word: .wa, and .wmerge .wa below */
-.markdown-body .wmerge a.lchg { background: var(--diff-add-bg); }
-.markdown-body a.lsince { text-decoration-color: var(--since); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+:is(.markdown-body, .html-doc) a.lchg { background: var(--diff-add-num); border-radius: 2px; } /* the same green as a changed word: .wa, and .wmerge .wa below */
+:is(.markdown-body, .html-doc) .wmerge a.lchg { background: var(--diff-add-bg); }
+:is(.markdown-body, .html-doc) a.lsince { text-decoration-color: var(--since); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .lpop { position: absolute; z-index: 40; width: min(440px, calc(100vw - 16px)); box-sizing: border-box; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border);
   border-radius: 8px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.45; }
 .lpop .lp-h { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--fg-muted); }
@@ -933,38 +935,38 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 /* ---------- math (public/math.js) ---------- */
 /* A formula's own text is its source; MathJax draws it in a shadow root. Until it does (or if MathJax cannot load) the source shows,
    as GitHub shows it when it cannot render. */
-.markdown-body .math-block { margin: 0 0 16px; }
-.markdown-body .math-block > .math { display: block; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 85%; }
+:is(.markdown-body, .html-doc) .math-block { margin: 0 0 16px; }
+:is(.markdown-body, .html-doc) .math-block > .math { display: block; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 85%; }
 /* a formula inserted or removed in a paragraph: an SVG takes no text-decoration, so the line through a removed one and
    under an inserted one are drawn on the formula itself (not colour alone, like the words around it) */
-.markdown-body .wa > .math, .markdown-body .wdel > .math, .markdown-body .wd > .math { position: relative; padding: 0 1px; }
-.markdown-body .wdel > .math::after, .markdown-body .wd > .math::after { content: ''; position: absolute; left: 0; right: 0; top: 55%; border-top: 1px solid currentColor; pointer-events: none; }
-.markdown-body .wa > .math::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; border-top: 1px solid currentColor; pointer-events: none; }
-.file-card.clean .markdown-body .math::after { display: none; }
+:is(.markdown-body, .html-doc) .wa > .math, :is(.markdown-body, .html-doc) .wdel > .math, :is(.markdown-body, .html-doc) .wd > .math { position: relative; padding: 0 1px; }
+:is(.markdown-body, .html-doc) .wdel > .math::after, :is(.markdown-body, .html-doc) .wd > .math::after { content: ''; position: absolute; left: 0; right: 0; top: 55%; border-top: 1px solid currentColor; pointer-events: none; }
+:is(.markdown-body, .html-doc) .wa > .math::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; border-top: 1px solid currentColor; pointer-events: none; }
+.file-card.clean :is(.markdown-body, .html-doc) .math::after { display: none; }
 
 /* ---------- an image that changed: a badge on it, and a click compares it (openLinkPop → imageSection) ---------- */
-.markdown-body .imgchg { position: relative; display: inline-block; max-width: 100%; vertical-align: bottom; cursor: pointer; border-radius: 3px; -webkit-tap-highlight-color: transparent;
+:is(.markdown-body, .html-doc) .imgchg { position: relative; display: inline-block; max-width: 100%; vertical-align: bottom; cursor: pointer; border-radius: 3px; -webkit-tap-highlight-color: transparent;
   outline: 2px solid var(--chg); outline-offset: 2px; }
-.markdown-body .imgchg[role="button"]:focus:not(:focus-visible) { outline: 2px solid var(--chg); box-shadow: none; } /* (GitHub's markdown CSS drops the outline of a clicked [role=button]: here it is the mark) */
-.markdown-body .imgchg:focus-visible { outline: 3px solid var(--accent); }
-.markdown-body .imgchg > img { display: block; max-width: 100%; }
+:is(.markdown-body, .html-doc) .imgchg[role="button"]:focus:not(:focus-visible) { outline: 2px solid var(--chg); box-shadow: none; } /* (GitHub's markdown CSS drops the outline of a clicked [role=button]: here it is the mark) */
+:is(.markdown-body, .html-doc) .imgchg:focus-visible { outline: 3px solid var(--accent); }
+:is(.markdown-body, .html-doc) .imgchg > img { display: block; max-width: 100%; }
 /* the badge is drawn (::after), not text: the paragraph's words, and what they map to, stay the file's */
-.markdown-body .imgchg::after { content: 'Changed'; position: absolute; top: 4px; left: 4px; padding: 0 6px; font: 600 11px/18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+:is(.markdown-body, .html-doc) .imgchg::after { content: 'Changed'; position: absolute; top: 4px; left: 4px; padding: 0 6px; font: 600 11px/18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--bg); background: var(--chg); border-radius: 9px; pointer-events: none; box-shadow: 0 0 0 1px var(--bg); white-space: nowrap; }
-.markdown-body .imgchg[data-ikind="added"]::after { content: 'New image'; }
-.markdown-body .imgchg[data-ikind="renamed"]::after { content: 'Moved'; }
-.markdown-body .imgchg.small { display: inline-flex; align-items: center; gap: 4px; }
-.markdown-body .imgchg.small::after { position: static; flex: none; }
+:is(.markdown-body, .html-doc) .imgchg[data-ikind="added"]::after { content: 'New image'; }
+:is(.markdown-body, .html-doc) .imgchg[data-ikind="renamed"]::after { content: 'Moved'; }
+:is(.markdown-body, .html-doc) .imgchg.small { display: inline-flex; align-items: center; gap: 4px; }
+:is(.markdown-body, .html-doc) .imgchg.small::after { position: static; flex: none; }
 /* an image that is a link whose target changed (the picture did not): the same box, saying so on the picture */
-.markdown-body a.lchg:has(> img), .markdown-body a.lsince:has(> img) { position: relative; display: inline-block; vertical-align: bottom; background: none; border-radius: 3px;
+:is(.markdown-body, .html-doc) a.lchg:has(> img), :is(.markdown-body, .html-doc) a.lsince:has(> img) { position: relative; display: inline-block; vertical-align: bottom; background: none; border-radius: 3px;
   outline: 2px solid var(--chg); outline-offset: 2px; }
-.markdown-body a.lchg:has(> img) > img, .markdown-body a.lsince:has(> img) > img { display: block; }
-.markdown-body a.lchg:has(> img)::after, .markdown-body a.lsince:has(> img)::after { content: 'Link changed'; position: absolute; top: 4px; left: 4px; padding: 0 6px; white-space: nowrap;
+:is(.markdown-body, .html-doc) a.lchg:has(> img) > img, :is(.markdown-body, .html-doc) a.lsince:has(> img) > img { display: block; }
+:is(.markdown-body, .html-doc) a.lchg:has(> img)::after, :is(.markdown-body, .html-doc) a.lsince:has(> img)::after { content: 'Link changed'; position: absolute; top: 4px; left: 4px; padding: 0 6px; white-space: nowrap;
   font: 600 11px/18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--bg); background: var(--chg); border-radius: 9px; pointer-events: none; box-shadow: 0 0 0 1px var(--bg); }
-.markdown-body a.small:has(> img) { display: inline-flex; align-items: center; gap: 4px; } .markdown-body a.small:has(> img)::after { position: static; flex: none; }
-.markdown-body a.lsince:has(> img) { outline-color: var(--since); } .markdown-body a.lsince:has(> img)::after { background: var(--since); }
-.file-card.clean .markdown-body a:has(> img) { outline: none; } .file-card.clean .markdown-body a:has(> img)::after { display: none; }
-.file-card.clean .markdown-body .imgchg { outline: none; } .file-card.clean .markdown-body .imgchg::after { display: none; }
+:is(.markdown-body, .html-doc) a.small:has(> img) { display: inline-flex; align-items: center; gap: 4px; } :is(.markdown-body, .html-doc) a.small:has(> img)::after { position: static; flex: none; }
+:is(.markdown-body, .html-doc) a.lsince:has(> img) { outline-color: var(--since); } :is(.markdown-body, .html-doc) a.lsince:has(> img)::after { background: var(--since); }
+.file-card.clean :is(.markdown-body, .html-doc) a:has(> img) { outline: none; } .file-card.clean :is(.markdown-body, .html-doc) a:has(> img)::after { display: none; }
+.file-card.clean :is(.markdown-body, .html-doc) .imgchg { outline: none; } .file-card.clean :is(.markdown-body, .html-doc) .imgchg::after { display: none; }
 .lpop.ipop { width: min(640px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; }
 .ipop .ip-modes { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 8px; }
 .ipop .ip-mode { padding: 2px 10px; font: inherit; font-size: 12px; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
@@ -990,3 +992,26 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 .ipop .ip-note:empty { display: none; }
 .ipop .ip-sep { margin: 10px 0 8px; border: 0; border-top: 1px solid var(--border); }
 .ipop .ip-addr { margin-top: 10px; }
+
+/* ---------- an HTML document (public/html.js) ----------
+   .html-doc is the file's column (Rico's diff marks apply in it, as in .markdown-body, but not GitHub's markdown CSS); .hdoc is
+   the page itself, its body: the page's own CSS is scoped to it. It is drawn as a browser draws a page with no CSS, and kept in
+   its box: nothing in it can be drawn outside it or over Rico (a fixed bar, a huge z-index), and its layout is its own. */
+.html-doc { padding: 16px 0; }
+:where(.html-doc .hdoc) { font: 16px/normal Georgia, 'Times New Roman', serif; color: #000; background: #fff; color-scheme: light; }
+.html-doc .hdoc-ph { display: flex; align-items: center; justify-content: center; min-height: 120px; margin: 8px 0; border: 1px dashed var(--border); border-radius: 6px; color: var(--fg-muted); font: 13px var(--font); background: var(--bg-inset); }
+.html-doc .render-err { color: var(--fg-muted); }
+/* What Rico draws in the page (the changed words, removed blocks, the box's walls) outranks anything the page's CSS says, also
+   with !important: an important declaration in a layer beats every unlayered one. A page could otherwise hide what it removed
+   (del { display: none }), dress its removals as unchanged text, or draw a button of its own over Rico's. */
+@layer rico-guard {
+  .html-doc .hdoc { display: block !important; position: relative !important; contain: layout paint !important; isolation: isolate !important; overflow-x: auto !important; overflow-y: hidden !important; container-type: inline-size !important; }
+  .html-doc .hdoc :is(del.wdel, .wa, .wpad, .rm, .cdel, .cadd, .cmix) { visibility: visible !important; opacity: 1 !important; content-visibility: visible !important; filter: none !important; clip-path: none !important; transform: none !important; font-size: inherit; }
+  /* an old block whose words were merged into the new one is only an anchor: out of the page's grid or flex, or it takes a cell */
+  .html-doc .hdoc .rm.away { position: absolute !important; visibility: hidden !important; height: 0 !important; overflow: hidden !important; }
+  .html-doc .hdoc del.wdel { display: inline !important; text-decoration: line-through !important; background: var(--diff-del-bg) !important; color: inherit !important; }
+  .html-doc .hdoc .wa { display: inline !important; text-decoration: underline !important; background: var(--diff-add-bg) !important; }
+  .html-doc .hdoc div.rm { display: block !important; background: var(--diff-del-block) !important; }
+  .html-doc .hdoc :is(li.rm, tr.rm) { visibility: visible !important; }
+  .html-doc .hdoc .cmerge :is(.cdel, .cadd, .cmix) { display: block !important; }
+}

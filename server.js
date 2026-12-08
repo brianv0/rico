@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createGithub, HttpError } from './src/github.js';
-import { vendorFiles } from './src/vendor-map.js';
+import { vendorFiles, VENDOR_REWRITES, rewriteVendor } from './src/vendor-map.js';
 import { SEC, secure } from './src/security.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -55,6 +55,7 @@ function serveStatic(req, res) {
     return;
   }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ...SEC });
+  if (vendor && Object.hasOwn(VENDOR_REWRITES, rel)) { res.end(rewriteVendor(rel, fs.readFileSync(file, 'utf8'))); return; }
   stream(file);
 }
 

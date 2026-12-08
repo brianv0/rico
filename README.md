@@ -42,7 +42,7 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   summary and the verdict (Comment / Approve / Request changes; the last two are hidden on your own PR). The verdict lives only
   here: single comments never carry one. Submit sends GitHub's own pending review; *Discard review* deletes it.
 - **File tree** of *every* changed file (folders collapse and single-child chains merge like GitHub's), with
-  status icons, comment counts, a filter, and "viewed" progress. Non-markdown files link to their diff on GitHub.
+  status icons, comment counts, a filter, and "viewed" progress. Files Rico cannot render (code, data) link to their diff on GitHub.
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
   **Viewed** checkbox (collapses the file, remembered in this browser), and a **Rendered / Clean / Source diff** toggle.
 - **Rendered view** uses GitHub's own markdown CSS (`github-markdown-css`) and highlight.js's GitHub themes, light
@@ -279,7 +279,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   - Files viewed: 2 of 3
   - Never opened: Tasks
   - Open questions: 3 answered, 1 open
-  - Not shown in Rico: 2 non-markdown files (contracts/api.yaml, src/x.ts)
+  - Not shown in Rico: 2 other files (contracts/api.yaml, src/x.ts)
   ```
 
   With no verdict given on a longer flow, the step lines collapse to `- No verdicts given (N steps)` and `- Never opened: M of N steps`.
@@ -310,6 +310,22 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   person or an AI agent reading it on GitHub gets the full range. A collapsed `<details>` block under the comment holds the actual selected source lines and
   the commit they are from (each line cut to 240 characters, ranges over 40 lines to their head and tail). The quote is included only when it adds information (a partial line, a diagram, a clamped range, or
   text outside the diff). Long selections keep their head and tail with an ellipsis.
+- **Documents other than markdown** (`public/formats.js`; see `docs/formats-research.md`):
+  - **AsciiDoc** (`.adoc`, `.asciidoc`, `.asc`), rendered by Asciidoctor.js with GitHub's attributes and secure mode (no
+    includes), drawn with GitHub's CSS and looking as GitHub draws it (`NOTE:` as a two-cell table, `[x]` as ✓), `[source,mermaid]`
+    (d2, dot) blocks as diagrams. Every block knows its source lines (Asciidoctor's own source map, with its end lines added
+    and its one-line-late report after a one-line `ifdef::…[…]` corrected), so selecting, commenting and the rich diff work as
+    in markdown: changed words in place, an edited listing once, a removed block in red where it was. AsciiDoc comments
+    (`//`, `////`) are listed with the hidden content of the file.
+  - **Diagram files** (`.mmd`, `.mermaid`, `.d2`, `.dot`, `.gv`): the whole file is one diagram, commented on like a
+    diagram block (a node or edge to its line, empty space for the whole file).
+  - **HTML pages** (`.html`, `.htm`, `.xhtml`; not under `templates/`, `layouts/`, `dist/`… and not an app's empty page or a
+    template, which show as source), such as an AI-written report: drawn as a browser draws it with scripts off, with its own
+    CSS. Nothing in it runs or loads from another site except images (as in markdown): scripts, frames, handlers,
+    `javascript:` links, `@import`, web fonts and remote `url()` are dropped (and listed under *Not shown on the page*); its CSS
+    is scoped to its own box, which nothing can be drawn outside of; its classes and ids are renamed so it cannot pose as
+    Rico's parts; and Rico's diff marks outrank its CSS, `!important` included. Blocks know their lines as in markdown,
+    so a card's changed number is a changed word, and a `<canvas>` is a placeholder that can be commented on.
 - **Diagrams (D2, Mermaid and Graphviz), rendered client-side.** `d2`, `mermaid` and `dot` (also `graphviz` / `gv`) code
   blocks render in the browser: D2 with the JavaScript port in `public/d2/` (see `docs/d2-port.md`), Mermaid as plain JS, Graphviz as WASM via
   `@viz-js/viz`. Mermaid and Graphviz are *optional* dependencies loaded on demand, and without a renderer the source is
@@ -331,9 +347,10 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   from the margin. Outdated threads are labelled. Your unposted drafts appear there too, dashed.
 - Comments live on GitHub (single or pending); only the review summary, "viewed" marks and unsent text are kept in `localStorage`.
 - **Backstop headers on every response:** a `Content-Security-Policy` (script stays same-origin; Graphviz's WASM
-  renderer is the only eval-shaped exception in use; `'unsafe-eval'` and `blob:` workers are still allowed from the old WASM D2 build), `X-Frame-Options: DENY` and
+  renderer is the only eval-shaped exception: no `'unsafe-eval'`, no `blob:` workers), `X-Frame-Options: DENY` and
   `X-Content-Type-Options: nosniff`. A sanitizer regression cannot run script in the page, and a remote
-  site cannot frame the app to clickjack a review. `.` and `..` are never accepted as owner/repo, since
+  site cannot frame the app to clickjack a review. If the sanitizer (DOMPurify) does not load, Rico fails closed: each
+  document is shown as its source, and each comment as its text. `.` and `..` are never accepted as owner/repo, since
   fetch would collapse them out of the `/repos/{owner}/{repo}/` API path.
 
 ## Tests

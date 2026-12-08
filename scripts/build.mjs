@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { vendorFiles } from '../src/vendor-map.js';
+import { vendorFiles, VENDOR_REWRITES, rewriteVendor } from '../src/vendor-map.js';
 import { SEC } from '../src/security.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,7 +15,8 @@ for (const [url, file] of Object.entries(vendorFiles(path.join(root, 'node_modul
   if (!fs.existsSync(file)) { console.warn('skipped (not installed):', url); continue; }
   const to = path.join(dist, url);
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.copyFileSync(file, to);
+  if (Object.hasOwn(VENDOR_REWRITES, url)) fs.writeFileSync(to, rewriteVendor(url, fs.readFileSync(file, 'utf8')));
+  else fs.copyFileSync(file, to);
   n++;
 }
 // Workers Assets serves the static app without running the Worker, so its security headers come from a _headers file

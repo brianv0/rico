@@ -1,0 +1,44 @@
+= Install Guide
+:toc-placement: preamble
+ifndef::env-site[:imagesdir: img]
+
+This guide explains how to install the tool on a clean machine
+with the recommended settings.
+
+// TODO: ask ops whether the mirror is still needed
+
+== Requirements
+
+* A supported operating system
+* Python 3.11 or newer
+* [x] Network access to the package index
+
+NOTE: The installer needs about 250 MB of disk space.
+
+== Steps
+
+.Install the package
+[source,bash]
+----
+pip install tool
+tool init --profile default
+----
+
+|===
+| Option | Default
+
+| `--quiet`
+| off
+
+| `--mirror`
+| the nearest mirror
+|===
+
+[source,mermaid]
+----
+graph LR
+  A[Download] --> B[Install] --> C[Verify]
+----
+
+Term:: a defined term
+Another term:: its description

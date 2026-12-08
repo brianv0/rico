@@ -798,7 +798,7 @@ test('buildReceipt: counts only what is true, in fixed line formats', () => {
     '- Files viewed: 2 of 3',
     '- Never opened: Tasks',
     '- Open questions: 2 answered, 1 open',
-    '- Not shown in Rico: 1 non-markdown file (api.yaml)',
+    '- Not shown in Rico: 1 other file (api.yaml)',
   ].join('\n'));
   assert.equal(buildReceipt([], {}, new Set()), '');
   assert.equal(buildReceipt([step('a', 'Spec', 'spec.md')]).split('\n').length, 3); // title, the step, files viewed: no questions, no other files
