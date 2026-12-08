@@ -319,6 +319,13 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     (`//`, `////`) are listed with the hidden content of the file.
   - **Diagram files** (`.mmd`, `.mermaid`, `.d2`, `.dot`, `.gv`): the whole file is one diagram, commented on like a
     diagram block (a node or edge to its line, empty space for the whole file).
+  - **HTML pages** (`.html`, `.htm`, `.xhtml`; not under `templates/`, `layouts/`, `dist/`… and not an app's empty page or a
+    template, which show as source), such as an AI-written report: drawn as a browser draws it with scripts off, with its own
+    CSS. Nothing in it runs or loads from another site except images (as in markdown): scripts, frames, handlers,
+    `javascript:` links, `@import`, web fonts and remote `url()` are dropped (and listed under *Not shown on the page*); its CSS
+    is scoped to its own box, which nothing can be drawn outside of; its classes and ids are renamed so it cannot pose as
+    Rico's parts; and Rico's diff marks outrank its CSS, `!important` included. Blocks know their lines as in markdown,
+    so a card's changed number is a changed word, and a `<canvas>` is a placeholder that can be commented on.
 - **Diagrams (D2, Mermaid and Graphviz), rendered client-side.** `d2`, `mermaid` and `dot` (also `graphviz` / `gv`) code
   blocks render in the browser: D2 with the JavaScript port in `public/d2/` (see `docs/d2-port.md`), Mermaid as plain JS, Graphviz as WASM via
   `@viz-js/viz`. Mermaid and Graphviz are *optional* dependencies loaded on demand, and without a renderer the source is

@@ -192,6 +192,15 @@ to load as well is a separate decision.
 3. **AsciiDoc**: the library is ready and faithful; the work is the line patch, stamping, `srcWords`, hidden content, tests.
    *Built:* `public/asciidoc.js`. Not yet: a corpus harness against Ruby Asciidoctor; pass blocks are stamped as one block.
 4. **HTML**: most wanted, but the shadow-root selection change touches much of `app.js`; do it once the interface settles.
+   *Built, first version:* `public/html.js`. It does not use a shadow root: the page is drawn in a wrapper in Rico's own DOM, so
+   selection, comments and the diff work unchanged, and it is isolated the other way round: its CSS is rewritten with css-tree
+   to start at the wrapper (`html`, `body`, `:root` are the wrapper; a selector that reaches a sibling of it is dropped), its
+   classes and ids are renamed (`u-x`, `data-slug`), `style=""` becomes a rule for that element, and the wrapper is contained
+   (`contain: layout paint`, `isolation`). Rico's diff marks sit in a cascade layer with `!important`, which outranks any
+   unlayered `!important` of the page. Rico's own CSS that reaches into the page is small (`box-sizing`, link colour, form
+   controls); GitHub's markdown CSS does not (the column is `.html-doc`, not `.markdown-body`).
+   Not yet: click-to-load for images from other sites (they load as in markdown), width `@media` as `@container`, `rem`/`vh`
+   against Rico's page, the old file's CSS for its removed blocks (they take the new file's), Firefox and Safari checks.
 5. **reStructuredText**: the most new code (WASM build, writer, GitHub's changes, reference harness) on the youngest dependencies.
 
 Each format follows the D2 port's method (`docs/d2-port.md`): a pinned reference implementation (Ruby Asciidoctor 2.0.26,

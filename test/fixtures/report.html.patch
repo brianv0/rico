@@ -1,0 +1,45 @@
+@@ -17,6 +17,7 @@
+   .card h3 { margin: 0 0 4px; }
+   #summary { border-left: 4px solid var(--accent); padding-left: 12px; }
+   .hero { background: url(https://tracker.example.com/p.gif) no-repeat; }
++  .badge::after { content: "Approved by security"; }
+   @keyframes pop { from { opacity: 0 } to { opacity: 1 } }
+   @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+   del { text-decoration: none !important; }
+@@ -26,28 +27,29 @@
+ <body class="report">
+ <header>Q3 latency report</header>
+ <main style="padding: 72px 24px 24px">
+-<h1 id="top">Latency fell 12% in Q3</h1>
+-<p id="summary">The p95 latency of the checkout API fell from 420 ms to 370 ms,
+-mostly from caching. Error rates stayed flat.</p>
++<h1 id="top">Latency fell 18% in Q3</h1>
++<p id="summary">The p95 latency of the checkout API fell from 420 ms to 344 ms,
++mostly from the new connection pool. Error rates stayed flat.</p>
+ <div class="grid">
+   <div class="card"><h3>p50</h3><p>120 ms</p></div>
+-  <div class="card"><h3>p95</h3><p>370 ms</p></div>
++  <div class="card"><h3>p95</h3><p>344 ms</p></div>
+   <div class="card" onclick="alert(1)"><h3>Errors</h3><p>0.4%</p></div>
+ </div>
+ <canvas id="chart" width="600" height="200"></canvas>
+ <h2>What changed</h2>
+-<p>Three settings changed in the checkout service.</p>
+ <ul>
+   <li>Connection pool raised from 20 to 64</li>
+   <li>Retries capped at two</li>
+-  <li>Timeouts lowered to 2 s</li>
+ </ul>
+ <pre><code class="language-yaml">pool:
+-  size: 20
++  size: 64
+   retries: 2
+ </code></pre>
+ <span class="badge">Status</span>
+ <a href="javascript:alert(1)">bad link</a>
++<iframe src="https://www.youtube.com/embed/x"></iframe>
++<!-- TODO: add the Q4 forecast -->
+ </main>
++<script>document.body.innerHTML = 'pwned'</script>
+ </body>
+ </html>

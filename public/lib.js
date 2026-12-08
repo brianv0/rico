@@ -242,7 +242,7 @@ export function trimBlock(lines, start0, end0) {
 /**
  * Locate the source line for one end of a selection inside a block.
  *  block: {s, e} 1-based inclusive; lines: all source lines
- *  info: {fence, renderedTotal, wordsBefore (words fully/partly before the point),
+ *  info: {fence, first (the code's first line, when not the line after s), renderedTotal, wordsBefore (words fully/partly before the point),
  *         newlinesBefore (code blocks), midWord, which: 'start'|'end',
  *         words: the words a source line shows (srcWords for markdown; each format has its own markers)}
  * Falls back to the block's own bounds whenever the rendered text and the source disagree.
@@ -253,7 +253,8 @@ export function locateLine(lines, block, info) {
   if (s === e) return s;
   if (info.fence) {
     const body = Math.max(0, info.newlinesBefore);
-    return Math.min(e, Math.max(s, s + 1 + body));
+    const first = info.first ?? s + 1; // the code's first line: below the fence line, unless the block is its code alone
+    return Math.min(e, Math.max(s, first + body));
   }
   const counts = lines.slice(s - 1, e).map(info.words || srcWords);
   const total = counts.reduce((a, b) => a + b, 0);

@@ -191,6 +191,16 @@ test('GET /api/raw serves repo images byte-for-byte, and only images', async () 
   assert.equal((await get(port, q({ path: 'docs/img/missing.png' }))).status, 404);
 });
 
+test('GET /vendor/parse5/… serves parse5 with the imports a browser cannot resolve rewritten to the served entities', async () => {
+  const tok = await get(port, '/vendor/parse5/tokenizer/index.js');
+  assert.equal(tok.status, 200);
+  assert.match(tok.body, /from '\.\.\/\.\.\/entities\/decode\.js'/);
+  assert.doesNotMatch(tok.body, /from 'entities\//);
+  assert.match((await get(port, '/vendor/parse5/serializer/index.js')).body, /from '\.\.\/\.\.\/entities\/escape\.js'/);
+  assert.equal((await get(port, '/vendor/entities/decode.js')).status, 200);
+  assert.equal((await get(port, '/vendor/csstree.js')).status, 200);
+});
+
 test('other /vendor paths are not served', async () => {
   assert.equal((await get(port, '/vendor/../server.js')).status, 404);
   assert.equal((await get(port, '/vendor/secret.js')).status, 404);

@@ -4,6 +4,7 @@ import {
 } from './lib.js';
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
 import { renderAsciidoc, adocWords, adocCode } from './asciidoc.js';
+import { renderHtml, htmlWords, htmlCode, notADocument } from './html.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
@@ -746,7 +747,7 @@ function makeView(f) {
 
   const v = {
     file: f, fmt: formatOf(f.filename) || 'markdown', card, lines: [], diff: { hunks: [], added: new Set() }, rows: [], loaded: false, loading: null, mode: 'rendered', marginItems: [],
-    doc: el('div', 'rico-doc markdown-body'), margin: el('div', 'rico-margin'), src: el('div', 'rico-src'),
+    doc: el('div', formatOf(f.filename) === 'html' ? 'rico-doc html-doc' : 'rico-doc markdown-body'), margin: el('div', 'rico-margin'), src: el('div', 'rico-src'), // (an HTML page brings its own CSS: not GitHub's markdown CSS)
   };
   v.track = el('div', 'rico-track'); // the cards; in synced mode this slides inside the sticky margin
   v.margin.append(v.track);
@@ -1159,6 +1160,12 @@ function drawRemoved(v, paired) {
       last = c ? [L, c] : null;
       if (prev && c && c.previousSibling === prev.e) { prev.e = c; prev.b.e = g.afterNew; } // the next one follows it, so they keep their order
       // word-level marks, between a removed block and the one that took its place (and its links that now go elsewhere)
+      // in an HTML page several blocks can share a line: one on a changed line that is the same as before is not a change
+      if (c && g.pair !== undefined && target && target.e.closest('.hdoc') && c.tagName === target.e.tagName && c.innerHTML === target.e.innerHTML) {
+        c.closest('.rm')?.classList.add('away');
+        paired.add(target.e);
+        continue;
+      }
       if (c && g.pair !== undefined && target) {
         const links = markLinks(c, target.e, 'lold') + markImages(c, target.e);
         paired.add(target.e);
@@ -1173,10 +1180,14 @@ function drawRemoved(v, paired) {
 // through) where they used to be, next to the inserted ones (underlined). The old block stays in the document, collapsed
 // (.away), as the anchor for comments on old lines. Selection code reads three kinds of text inside such a block:
 // unchanged and inserted words are the new file (RIGHT), words inside .wdel are the old file (LEFT).
+// In an HTML page, text often sits straight in a box (a card's <div>, a <dd>, a <figcaption>): such a box, with no block inside it,
+// is merged like a paragraph.
+const HTML_TEXT_BOX = /^(DIV|DD|DT|FIGCAPTION|SUMMARY|BLOCKQUOTE|CAPTION|HEADER|FOOTER|SECTION|ARTICLE|ASIDE|ADDRESS|MAIN|NAV)$/;
+const htmlTextBlock = (e) => HTML_TEXT_BOX.test(e.tagName) && !!e.closest('.hdoc') && !e.querySelector('[data-l], p, div, ul, ol, dl, table, pre, figure, h1, h2, h3, h4, h5, h6, blockquote, img, svg');
 let mergeWordsOn = (() => { try { return localStorage.getItem('rico:merge') !== 'off'; } catch { return true; } })();
 function mergeWords(oldEl, newEl, links = 0) {
   const tag = oldEl.tagName;
-  if (tag !== newEl.tagName || !/^(P|H[1-6]|LI)$/.test(tag) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.querySelector('.wdel')) return false;
+  if (tag !== newEl.tagName || !(/^(P|H[1-6]|LI)$/.test(tag) || htmlTextBlock(newEl)) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.querySelector('.wdel')) return false;
   const oldText = oldEl.textContent;
   const newText = newEl.textContent;
   const { groups, same } = diffGroups(diffText(oldEl), diffText(newEl), 3); // (a formula is one word)
@@ -1660,7 +1671,7 @@ function placeLinkPop() {
   if (!a.isConnected || !rects.length) { closeLinkPop(); return; } // redrawn, or hidden (a closed <details>, a collapsed file)
   const first = rects[0];
   const last = rects[rects.length - 1];
-  const col = (a.closest('.markdown-body') || document.body).getBoundingClientRect();
+  const col = (a.closest('.markdown-body, .html-doc') || document.body).getBoundingClientRect();
   const lo = Math.max(col.left, 8);
   const hi = Math.min(col.right, innerWidth - 8);
   const w = box.offsetWidth;
@@ -1720,7 +1731,10 @@ function wrapRanges(root, ranges, cls) {
 
 // A container whose children are the document's blocks, as the document's own are: an AsciiDoc section (its body, and a
 // subsection). A removed block goes back among them, by the block that took its place, not before the whole section.
-const isFlow = (e) => e.nodeType === 1 && /^(sect[1-6]|sectionbody)$/.test(e.classList[0] || '');
+const isSection = (e) => e.nodeType === 1 && /^(sect[1-6]|sectionbody)$/.test(e.classList[0] || '');
+const isFlow = (e) => isSection(e) || (e.nodeType === 1 && !!e.closest('.hdoc') && !/^(UL|OL|DL|MENU|TABLE|THEAD|TBODY|TFOOT|TR|COLGROUP)$/.test(e.tagName));
+// (An HTML page's blocks sit in boxes of its own design (cards, grid cells): a removed block goes back right before the one that
+// took its place, in the same box, not wrapped in copies of the boxes it was in, which would draw a second card inside the first.)
 function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
   const isDia = L.matches('figure.dia');
   let clone;
@@ -1747,7 +1761,7 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
   wrap.append(inner);
   let top = target && target.e;
   // (before a section's heading is before the section: between it and the one above, not inside it)
-  while (top && top.parentNode !== v.doc && (!isFlow(top.parentNode) || top === top.parentNode.firstElementChild)) top = top.parentNode;
+  while (top && top.parentNode !== v.doc && (!isFlow(top.parentNode) || (isSection(top.parentNode) && top === top.parentNode.firstElementChild))) top = top.parentNode;
   (top ? top.parentNode : v.doc).insertBefore(wrap, top || null);
   return clone;
 }
@@ -1769,12 +1783,44 @@ const DOCS = {
   asciidoc: {
     async: true,
     // [source,mermaid] (d2, dot) blocks are diagrams, as ```mermaid fences are in markdown
-    render: (text) => renderAsciidoc(text, { highlight, diagram: (lang, lines, src) => { const l = diagramLang(lang); return l ? diagramFigure(l, lines, src) : ''; } }),
+    render: (text) => renderAsciidoc(text, { highlight, diagram: diagramOf }),
     words: adocWords,
     code: adocCode,
     srcLang: 'asciidoc',
   },
+  html: {
+    async: true,
+    codeFirst: true, // a <pre> is stamped with exactly the lines of its text: no delimiter line above it
+    render: async (text) => {
+      const why = notADocument(text);
+      if (why) return sourceOnly(text, `This HTML file is not drawn: ${why}. Its source is below; Source diff shows the changes.`);
+      const r = await renderHtml(text, { highlight, diagram: diagramOf, url: cssImage });
+      useDocCss(r.scope, r.css);
+      return r.html;
+    },
+    words: htmlWords,
+    code: htmlCode,
+    srcLang: 'xml',
+  },
 };
+const diagramOf = (lang, lines, src) => { const l = diagramLang(lang); return l ? diagramFigure(l, lines, src) : ''; };
+// An HTML document's CSS: one sheet per document text, its rules all under that document's wrapper (html.js)
+const docCss = new Map();
+function useDocCss(scope, css) {
+  if (docCss.has(scope) || !css) return;
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css); // (a constructed sheet ignores @import, which html.js drops anyway)
+    docCss.set(scope, sheet);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  } catch { /* a document without its styles is still readable */ }
+}
+// url() in a document's CSS: an image in the repo, read from the head commit as an <img> is; anything else is dropped (html.js)
+function cssImage(u) {
+  const path = state.pr ? resolveRepoPath(fileDir(), u) : null;
+  if (!path || !/\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(path)) return null;
+  return '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: state.pr.headSha, path });
+}
 // The file's lines, not counting the empty one after its last newline.
 const lineCount = (text) => String(text).replace(/\r?\n$/, '').split(/\r?\n/).length;
 const docOf = (v) => DOCS[v?.fmt] || DOCS.markdown;
@@ -1797,8 +1843,9 @@ function htmlOf(v, text, path = v.file.filename) {
   return v.html?.get(text) ?? renderFailed(text, new Error('not rendered yet'));
 }
 // A file whose renderer failed (it did not load, or threw) is still readable and commentable: as one block of its source.
-const renderFailed = (text, e) => `<p class="render-err">This file could not be rendered (${esc(String(e?.message || e))}). Its source is below; Source diff shows the changes.</p>\n`
+const sourceOnly = (text, message) => `<p class="render-err">${esc(message)}</p>\n`
   + `<pre data-l="0-${lineCount(text)}" data-k="fence"><code>${esc(text)}</code></pre>\n`;
+const renderFailed = (text, e) => sourceOnly(text, `This file could not be rendered (${String(e?.message || e)}). Its source is below; Source diff shows the changes.`);
 
 function renderDoc(text) {
   closeLinkPop();
@@ -3023,8 +3070,9 @@ function lineAt(node, offset, which) {
     const lines = old ? (cur.oldLines || []) : state.lines;
     const skip = old ? '.cadd, .wa' : '.cdel, .wdel'; // (an edited line drawn as one: its new words, or its old ones)
     const before = kindText(block, node, offset, skip);
-    return locateLine(lines, trimBlock(lines, a, z), {
-      which, fence: block.dataset.k === 'fence', words: docOf(cur).words, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
+    const tb = trimBlock(lines, a, z);
+    return locateLine(lines, tb, {
+      which, fence: block.dataset.k === 'fence', first: docOf(cur).codeFirst ? tb.s : undefined, words: docOf(cur).words, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
       midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''),
       newlinesBefore: (which === 'end' ? before.replace(/\n$/, '') : before).split('\n').length - 1,
     });
@@ -3044,6 +3092,7 @@ function lineAt(node, offset, which) {
     which,
     words: docOf(cur).words,
     fence: block.dataset.k === 'fence' || block.dataset.k === 'diagram',
+    first: docOf(cur).codeFirst ? bounds.s : undefined,
     renderedTotal: wordCount(block.textContent),
     wordsBefore: wordCount(before),
     midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''),
