@@ -1,4 +1,4 @@
-// End-to-end for documents that are not markdown (PR 14 of the fake GitHub): an AsciiDoc file edited, a Mermaid and a D2 file
+// End-to-end for documents that are not markdown (PR 16 of the fake GitHub): an AsciiDoc file edited, a Mermaid and a D2 file
 // added, a Graphviz file edited, and a code file that only the file tree lists.
 // - AsciiDoc renders as GitHub renders it, every block knows its source lines (also after a one-line conditional, which
 //   Asciidoctor.js reports one line late), and the diff is drawn the markdown way: changed words in place, an edited code block
@@ -75,7 +75,7 @@ const clearSel = () => page.mouse.click(5, 300);
 
 try {
   await step('only the documents get cards; the code file is a link to GitHub, and the counts say documents', async () => {
-    await open(pr(14, '?file=docs/guide.adoc'));
+    await open(pr(16, '?file=docs/guide.adoc'));
     await waitLoaded('docs/guide.adoc');
     assert.deepEqual(await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.dataset.path)), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot']);
     assert.equal(await R(() => document.querySelector('#files a.tree-file.dim')?.textContent.trim()), 'x.ts');

@@ -9,7 +9,8 @@ Pushing to `stage` deploys https://stage.ricorico.dev; `main` is production.
 words in a paragraph, heading or list item; changed lines in a code block (what GitHub shows there), with changed words only
 as an option. Draw the old block in red above the new one only when that cannot be done (a rewrite with nothing left in
 common, a block moved into another container).
-Table rows, list items holding a nested list, and diagrams still draw twice: those are gaps, not the rule.
+Table rows, list items holding a nested list, diagrams and display formulas still draw twice: those are gaps, not the rule.
+A picture has no words: a merged paragraph that lost one would lose it silently, so that paragraph draws twice (`mergeWords`).
 
 ## Bugs we have already had: check for these before calling UI work done
 
@@ -44,6 +45,11 @@ outside the diff), match the whole shape and only the first comment of a thread;
 
 **Counts shown in two places must count the same things**, including before a file has been opened (file tree, step list,
 phone chips, thread list).
+
+**A formula's text is its source.** MathJax draws `.math` into a shadow root (`public/math.js`); the element's own text is the
+TeX with its delimiters, and is not drawn. (MathJax because GitHub uses it: KaTeX accepts different commands, so a formula could
+draw in Rico and fail on GitHub.) Anything that wraps, splits or inserts at text positions must put its marks around a
+formula, never inside it (see `wrapRanges`, `insertDeleted`), and diffs compare `diffText(el)`, where a formula is one word.
 
 **A fix is a change like any other.** Re-review it: several of the bugs above were introduced by the fix for the previous one.
 For each fix, reproduce the bug with a small fixture first, then show the same fixture passing.

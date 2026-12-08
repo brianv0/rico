@@ -6,3 +6,5 @@ dist-embed/
 .claude/worktrees/
 .wrangler/
 .dev.vars
+e2e/real/.auth.json
+e2e/real/fail-*.png

@@ -7,7 +7,7 @@ import { renderAsciidoc, adocWords, adocCode } from './asciidoc.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges } from './lib.js';
+import { patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges, imageChanges, pixelDiff } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -16,6 +16,7 @@ import { createPhone, createBar, createInbox, selectionSummary, growRange, PHONE
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
+import { mathPlugin, mathBlockHtml, isMathFence, diffText, watchMath } from './math.js';
 
 const $ = (s) => document.querySelector(s);
 // The page shows every changed document (markdown, AsciiDoc, diagram files: see formats.js) as a card (like GitHub). All the selection / anchoring /
@@ -33,7 +34,7 @@ const highlight = (str, lang) => {
   try { if (window.hljs && lang && window.hljs.getLanguage(lang)) return window.hljs.highlight(str, { language: lang, ignoreIllegals: true }).value; } catch { /* plain */ }
   return '';
 };
-const md = window.markdownit({ html: !!window.DOMPurify, linkify: true, highlight });
+const md = mathPlugin(window.markdownit({ html: !!window.DOMPurify, linkify: true, highlight })); // $math$, as GitHub renders it (math.js)
 // GitHub auto-links only what starts with a scheme or "www." (and e-mail addresses). markdown-it would also link any
 // bare word that ends in a top-level domain, so `admin.py`, `settings.py` or `Railway.com` in prose became links to nowhere.
 const gfmAutolinks = (m) => {
@@ -46,9 +47,10 @@ gfmAutolinks(md);
 md.core.ruler.push('rico_lines', (state) => {
   for (const t of state.tokens) {
     if (!t.map) continue;
-    if (t.nesting === 1 || t.type === 'fence' || t.type === 'code_block' || t.type === 'hr') {
+    if (t.nesting === 1 || t.type === 'fence' || t.type === 'code_block' || t.type === 'hr' || t.type === 'math_block') {
       t.attrSet('data-l', `${t.map[0]}-${t.map[1]}`);
-      if (t.type === 'fence') t.attrSet('data-k', 'fence');
+      if (t.type === 'fence') t.attrSet('data-k', isMathFence(t.info) ? 'math' : 'fence');
+      if (t.type === 'math_block') t.attrSet('data-k', 'math');
     }
   }
 });
@@ -187,6 +189,7 @@ if (window.DOMPurify) {
       }
     }
     if (node.tagName === 'IMG' && node.hasAttribute('src')) {
+      node.dataset.src = node.getAttribute('src'); // the address as the file writes it (an image that changed is told by it)
       const path = state.pr ? resolveRepoPath(rawRef ? rawRef.dir : fileDir(), node.getAttribute('src')) : null;
       if (path && /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)) node.setAttribute('src', '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: rawRef?.ref || state.pr.headSha, path }));
       else if (path) node.removeAttribute('src'); // not an image we can serve: do not request it
@@ -207,13 +210,14 @@ const diagramFigure = (lang, lines, source) => `<figure class="dia" data-l="${li
 const defaultFence = md.renderer.rules.fence;
 md.renderer.rules.fence = (tokens, i, o, e, self) => {
   const t = tokens[i];
+  if (isMathFence(t.info)) return mathBlockHtml(t, self); // ```math: a display formula, as on GitHub
   const lang = diagramLang(t.info);
   if (lang) return diagramFigure(lang, t.attrGet('data-l'), t.content);
   return defaultFence(tokens, i, o, e, self);
 };
 
 // Separate renderer for comment bodies (no line stamping; raw HTML stays off).
-const mdc = gfmAutolinks(window.markdownit({ html: !!window.DOMPurify, linkify: true, breaks: true }));
+const mdc = gfmAutolinks(mathPlugin(window.markdownit({ html: !!window.DOMPurify, linkify: true, breaks: true })));
 mdc.renderer.rules.link_open = md.renderer.rules.link_open;
 
 const state = {
@@ -1156,7 +1160,7 @@ function drawRemoved(v, paired) {
       if (prev && c && c.previousSibling === prev.e) { prev.e = c; prev.b.e = g.afterNew; } // the next one follows it, so they keep their order
       // word-level marks, between a removed block and the one that took its place (and its links that now go elsewhere)
       if (c && g.pair !== undefined && target) {
-        const links = markLinks(c, target.e, 'lold');
+        const links = markLinks(c, target.e, 'lold') + markImages(c, target.e);
         paired.add(target.e);
         if (!(mergeWordsOn && (mergeWords(c, target.e, links) || mergeCode(v, c, target.e)))) markWords(c, target.e);
       }
@@ -1175,14 +1179,35 @@ function mergeWords(oldEl, newEl, links = 0) {
   if (tag !== newEl.tagName || !/^(P|H[1-6]|LI)$/.test(tag) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.querySelector('.wdel')) return false;
   const oldText = oldEl.textContent;
   const newText = newEl.textContent;
-  const { groups, same } = diffGroups(oldText, newText, 3);
-  if (!same || (!groups.length && !links)) return false; // nothing in common: it is a rewrite, keep the two whole blocks
+  const { groups, same } = diffGroups(diffText(oldEl), diffText(newEl), 3); // (a formula is one word)
+  const sameWords = same || (!oldText.trim() && !newText.trim() && links > 0); // (an image, or a linked image, and no words)
+  if (!sameWords || (!groups.length && !links)) return false; // nothing in common: it is a rewrite, keep the two whole blocks
+  if (imageChanges(imgList(newEl), imgList(oldEl)).some((c) => c.old === null)) return false; // a picture taken out: only the old block, drawn, shows it
   wrapRanges(newEl, groups.filter((g) => g.ins).map((g) => g.ins), 'wa');
-  for (const g of groups.filter((x) => x.del).reverse()) insertDeleted(newEl, g.at, oldText.slice(g.del[0], g.del[1]).replace(/\s+/g, ' '), newText, { before: g.del[0] === 0 || /\s/.test(oldText[g.del[0] - 1]), after: g.del[1] >= oldText.length || /\s/.test(oldText[g.del[1]]) });
+  for (const g of groups.filter((x) => x.del).reverse()) insertDeleted(newEl, g.at, slicePieces(oldEl, g.del[0], g.del[1]), newText, { before: g.del[0] === 0 || /\s/.test(oldText[g.del[0] - 1]), after: g.del[1] >= oldText.length || /\s/.test(oldText[g.del[1]]) });
   newEl.classList.add('wmerge');
   newEl.dataset.lo = oldEl.dataset.l;
   oldEl.closest('.rm').classList.add('away');
   return true;
+}
+
+// What lies between two text positions of `root`, as nodes: its text (spaces collapsed), and the formulas in it whole.
+function slicePieces(root, a, z) {
+  const frag = document.createDocumentFragment();
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const done = new Set();
+  let text = '';
+  const flush = () => { if (text) frag.append(text.replace(/\s+/g, ' ')); text = ''; };
+  for (let n = w.nextNode(), pos = 0; n; pos += n.data.length, n = w.nextNode()) {
+    const s = Math.max(a, pos) - pos;
+    const e = Math.min(z, pos + n.data.length) - pos;
+    if (s >= e) continue;
+    const host = n.parentElement.closest('.math');
+    if (host && root.contains(host)) { if (!done.has(host)) { done.add(host); flush(); frag.append(host.cloneNode(true)); } continue; }
+    text += n.data.slice(s, e);
+  }
+  flush();
+  return frag;
 }
 
 // `gap` says whether the old text had a space before / after the removed words: part of a word or a path that went
@@ -1192,13 +1217,15 @@ function insertDeleted(root, at, text, newText, gap = { before: true, after: tru
   let ref = null;
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) {
     const end = pos + n.data.length;
-    if (at >= pos && at < end) { ref = at > pos ? n.splitText(at - pos) : n; break; }
+    const host = n.parentElement.closest('.math');
+    if (at >= pos && at < end) { ref = host && root.contains(host) ? host : at > pos ? n.splitText(at - pos) : n; break; } // (before a formula, never inside its source)
     pos = end;
   }
   let anchor = ref;
   while (anchor && anchor.parentNode !== root && !anchor.previousSibling && anchor.parentNode.classList.contains('wa')) anchor = anchor.parentNode; // before the insertion, not inside it
   const insHere = !!(anchor && anchor.classList && anchor.classList.contains('wa'));
-  const d = el('del', 'wdel', text);
+  const d = el('del', 'wdel', typeof text === 'string' ? text : null);
+  if (typeof text !== 'string') d.append(text); // (words and formulas: see slicePieces)
   const frag = document.createDocumentFragment();
   // the space that parted the struck words from their neighbour is the old file's too (.wpad): the new file reads without it
   if (at > 0 && !/\s/.test(newText[at - 1]) && gap.before) frag.append(el('span', 'wpad', ' '));
@@ -1352,6 +1379,8 @@ function markLinks(oldEl, newEl, attr) {
   for (const { i, old } of ch) {
     n[i].a.classList.add(attr === 'lold' ? 'lchg' : 'lsince');
     n[i].a.dataset[attr] = old ?? '';
+    const img = n[i].a.querySelector(':scope > img'); // a picture that is the link: its badge (CSS) must not hide it
+    if (img) fitBadge(n[i].a, img);
   }
   return ch.length;
 }
@@ -1365,6 +1394,197 @@ function markRefLinks(oldEls, newEls, attr, done) {
   for (const [k, e] of news) if (e && !done.has(e) && olds.get(k)) markLinks(olds.get(k), e, attr);
 }
 
+// ---------- images that changed ----------
+// An image whose address changed (a block's old self had another), or whose file this PR changed at the same address, is marked
+// on the page (.imgchg around it, with a badge: not colour alone). A click (or Enter) opens the same box as a changed link, with
+// the picture as it was and is: side by side, a swipe, an onion skin, or the pixels that differ; then the address, and for an image
+// that is a link, where the link goes. Only the box shows the old picture: the page shows the file as it is now.
+const imgList = (root) => [...root.querySelectorAll('img')].map((img) => ({ img, alt: img.getAttribute('alt') || '', src: img.dataset.src ?? img.getAttribute('src') ?? '' }));
+function wrapImage(img, info) {
+  if (img.closest('.imgchg')) return false;
+  const w = el('span', 'imgchg');
+  w.tabIndex = 0;
+  w.setAttribute('role', 'button');
+  w.dataset.ikind = info.kind;
+  w.dataset.iold = info.old || ''; // the old picture's address, to show it ('' = there was none)
+  if (info.raw != null) w.dataset.iraw = info.raw; // the old address as the file wrote it
+  if (info.path) w.dataset.ipath = info.path;
+  w.setAttribute('aria-label', `${info.old ? 'Image changed' : 'Image added'} in this ${isCommit() ? 'commit' : 'PR'}: show what it was`);
+  w.title = info.old ? 'Image changed: click to compare' : 'Image added';
+  img.replaceWith(w);
+  w.append(img);
+  fitBadge(w, img);
+  return true;
+}
+// a badge on a small picture would hide it: there it goes beside the picture instead
+function fitBadge(holder, img) {
+  const fit = () => holder.classList.toggle('small', (img.offsetHeight || img.naturalHeight) < 40 || (img.offsetWidth || img.naturalWidth) < 80);
+  if (img.complete) fit(); else img.addEventListener('load', fit, { once: true });
+}
+/** Images of a block that point somewhere new, against the block it replaced. -> how many were marked */
+function markImages(oldEl, newEl) {
+  if (!oldEl || !newEl) return 0;
+  const n = imgList(newEl);
+  if (!n.length) return 0;
+  const o = imgList(oldEl);
+  let k = 0;
+  for (const { i, old } of imageChanges(o, n)) {
+    const was = old == null ? null : o[old];
+    if (wrapImage(n[i].img, { kind: was ? 'src' : 'added', old: was ? was.img.getAttribute('src') : '', raw: was ? was.src : null })) k++;
+  }
+  return k;
+}
+/** Images at an address this PR changed the file of: the same markdown, another picture. */
+function markImageFiles(v) {
+  if (!v?.doc || v.clean || !state.pr) return;
+  const files = new Map((state.pr.allFiles || []).map((f) => [f.filename, f]));
+  const dir = v.file.filename.split('/').slice(0, -1).join('/');
+  for (const { img, src } of imgList(v.doc)) {
+    if (img.closest('.rm, .away, .imgchg')) continue;
+    const path = resolveRepoPath(dir, src);
+    const f = path && files.get(path);
+    if (!f || f.status === 'removed') continue;
+    if (f.status === 'added') { // new here: worth saying only where the text is not new too (the address was there, the file was not)
+      const b = img.closest('[data-l]');
+      if (!b || b.classList.contains('chg')) continue;
+      wrapImage(img, { kind: 'added', old: '', path });
+      continue;
+    }
+    if (f.status !== 'modified' && f.status !== 'renamed') continue;
+    const was = f.previous || path;
+    wrapImage(img, { kind: f.status === 'renamed' ? 'renamed' : 'file', old: '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: state.pr.baseSha, path: was }), path, raw: f.previous ? f.previous : null });
+  }
+  // an address that changed only because this PR renamed the file: the same picture, moved (said so, rather than "changed")
+  for (const w of v.doc.querySelectorAll('.imgchg[data-ikind="src"]')) {
+    if (w.closest('.rm, .away')) continue;
+    const f = files.get(resolveRepoPath(dir, w.querySelector('img')?.dataset.src || ''));
+    if (f?.status === 'renamed' && f.previous && f.previous === resolveRepoPath(dir, w.dataset.iraw || '')) {
+      w.dataset.ikind = 'renamed';
+      w.dataset.ipath = f.filename;
+      w.setAttribute('aria-label', `Image moved in this ${isCommit() ? 'commit' : 'PR'}: show where it was`);
+      w.title = 'Image moved: the same file at a new address. Click to compare';
+    }
+  }
+}
+
+const IMG_MODES = [['two', '2-up'], ['swipe', 'Swipe'], ['onion', 'Onion skin'], ['diff', 'Difference']];
+let imgMode = (() => { try { return localStorage.getItem('rico:imgmode') || 'two'; } catch { return 'two'; } })();
+const sameOrigin = (u) => { try { return new URL(u, location.href).origin === location.origin; } catch { return false; } };
+const loadImg = (url) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = url; });
+function imageSection(box, w) {
+  const nowImg = w.querySelector('img');
+  const now = nowImg.getAttribute('src') || '';
+  const old = w.dataset.iold || '';
+  const where = isCommit() ? 'commit' : 'PR';
+  const kind = w.dataset.ikind;
+  box.append(el('div', 'lp-h', !old ? `Image added in this ${where}` : kind === 'file' ? `Image changed in this ${where}, at the same address` : kind === 'renamed' ? `Image moved in this ${where}` : `Image changed in this ${where}`));
+  const view = el('div', 'ip-view');
+  const note = el('div', 'ip-note');
+  const fig = (label, url, cls) => {
+    const f = el('figure', 'ip-fig ' + cls);
+    const i = el('img');
+    i.alt = `${label}: ${nowImg.alt || 'image'}`;
+    i.src = url;
+    i.addEventListener('load', placeLinkPop);
+    f.append(i, el('figcaption', null, label));
+    return f;
+  };
+  if (!old) {
+    view.append(fig('Now', now, 'now'));
+    box.append(view);
+  } else {
+    const modes = el('div', 'ip-modes');
+    modes.setAttribute('role', 'group');
+    modes.setAttribute('aria-label', 'How to compare the two');
+    const canDiff = sameOrigin(old) && sameOrigin(now); // (pixels of another site's picture cannot be read)
+    const show = (k) => {
+      if (k === 'diff' && !canDiff) k = 'two';
+      imgMode = k;
+      try { localStorage.setItem('rico:imgmode', k); } catch { /* ignore */ }
+      for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === k));
+      view.textContent = '';
+      view.dataset.mode = k;
+      note.textContent = '';
+      if (k === 'two') { view.append(fig('Was', old, 'was'), fig('Now', now, 'now')); return; }
+      if (k === 'diff') { drawDifference(view, note, old, now); return; }
+      const stack = el('div', 'ip-stack');
+      const base = el('img'); base.src = now; base.alt = `Now: ${nowImg.alt || 'image'}`; base.addEventListener('load', placeLinkPop);
+      const top = el('img', 'ip-top'); top.src = old; top.alt = `Was: ${nowImg.alt || 'image'}`;
+      const bar = el('div', 'ip-bar');
+      const range = el('input');
+      range.type = 'range'; range.min = '0'; range.max = '100'; range.value = '50';
+      range.setAttribute('aria-label', k === 'swipe' ? 'How much of the old image to show, from the left' : 'How much of the old image shows through');
+      const set = () => {
+        const x = Number(range.value);
+        if (k === 'swipe') { top.style.clipPath = `inset(0 ${100 - x}% 0 0)`; bar.style.left = `${x}%`; } else top.style.opacity = String(x / 100);
+      };
+      range.addEventListener('input', set);
+      stack.append(base, top);
+      if (k === 'swipe') stack.append(bar);
+      const legend = el('div', 'ip-legend');
+      legend.append(el('span', 'was', 'Was'), range, el('span', 'now', 'Now'));
+      view.append(stack, legend);
+      set();
+    };
+    for (const [k, label] of IMG_MODES) {
+      const b = btn(label, 'ip-mode');
+      b.dataset.mode = k;
+      if (k === 'diff' && !canDiff) { b.disabled = true; b.title = 'Only for images in this repository: another site’s pictures cannot be compared pixel by pixel'; }
+      b.addEventListener('click', () => { show(k); placeLinkPop(); });
+      modes.append(b);
+    }
+    box.append(modes, view, note);
+    show(imgMode);
+  }
+  // the address: what it was and is, as the file writes it
+  const raw = w.dataset.iraw;
+  const nowRaw = nowImg.dataset.src || now;
+  if (raw != null && raw !== nowRaw) {
+    box.append(el('div', 'lp-h ip-addr', 'Address'));
+    urlRows(box, raw, nowRaw);
+  } else if (w.dataset.ipath) {
+    const r = el('div', 'lp-row now');
+    r.append(el('b', null, 'File'));
+    const t = el('span', 'lp-u', w.dataset.ipath);
+    t.title = w.dataset.ipath;
+    r.append(t);
+    box.append(r);
+  }
+}
+// The pixels that differ, magenta over a faded copy of the new picture, and how many. Both are drawn at the new one's size.
+async function drawDifference(view, note, oldUrl, nowUrl) {
+  note.textContent = 'Comparing…';
+  const [a, b] = await Promise.all([loadImg(oldUrl), loadImg(nowUrl)]);
+  if (!view.isConnected || view.dataset.mode !== 'diff') return;
+  if (!a || !b) { note.textContent = `The ${!a ? 'old' : 'new'} image could not be loaded.`; return; }
+  const W = b.naturalWidth;
+  const H = b.naturalHeight;
+  if (!W || !H || W * H > 16e6) { note.textContent = 'Too large to compare pixel by pixel.'; return; }
+  const draw = (img) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, W, H); return x.getImageData(0, 0, W, H); };
+  let pa;
+  let pb;
+  try { pa = draw(a); pb = draw(b); } catch { note.textContent = 'These images cannot be compared pixel by pixel.'; return; }
+  const { changed, total } = pixelDiff(pa.data, pb.data);
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const ctx = out.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  for (let p = 0; p < pa.data.length; p += 4) {
+    const d = Math.max(Math.abs(pa.data[p] - pb.data[p]), Math.abs(pa.data[p + 1] - pb.data[p + 1]), Math.abs(pa.data[p + 2] - pb.data[p + 2]), Math.abs(pa.data[p + 3] - pb.data[p + 3])) > 24;
+    const g = (pb.data[p] + pb.data[p + 1] + pb.data[p + 2]) / 3;
+    if (d) { img.data[p] = 230; img.data[p + 1] = 0; img.data[p + 2] = 200; img.data[p + 3] = 255; } else { const f = 255 - (255 - g) * 0.25; img.data[p] = f; img.data[p + 1] = f; img.data[p + 2] = f; img.data[p + 3] = 255; }
+  }
+  ctx.putImageData(img, 0, 0);
+  out.className = 'ip-diff';
+  out.setAttribute('role', 'img');
+  out.setAttribute('aria-label', 'The pixels that differ, in magenta');
+  view.append(out);
+  const sizes = a.naturalWidth !== W || a.naturalHeight !== H ? ` The old one was ${a.naturalWidth} × ${a.naturalHeight}, the new one is ${W} × ${H}.` : '';
+  const pct = (100 * changed) / total;
+  note.textContent = (!changed ? 'No pixel differs: the same picture.' : `${pct < 0.1 ? 'Under 0.1' : pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of the pixels differ (magenta).`) + sizes;
+  placeLinkPop();
+}
+
 let linkPop = null; // {box, a}
 function closeLinkPop(refocus = false) {
   if (!linkPop) return;
@@ -1374,50 +1594,63 @@ function closeLinkPop(refocus = false) {
   if (refocus && a.isConnected) a.focus();
 }
 const showUrl = (u) => u.replace(/^https?:\/\//, '');
-function openLinkPop(a, focus) {
+// One URL's diff (only the changed segments marked), against what it is now.
+function urlDiffEl(old, now) {
+  const d = el('div', 'lp-d');
+  const parts = urlDiff(old, now);
+  if (parts[0]?.k === '=' && /^https?:\/\//.test(parts[0].t)) parts[0] = { k: '=', t: showUrl(parts[0].t) }; // the scheme says nothing when both have it
+  for (const p of parts) d.append(p.k === '=' ? p.t : el(p.k === '-' ? 'del' : 'ins', null, p.t));
+  return d;
+}
+function urlRow(label, url, cls, from = null) {
+  const r = el('div', 'lp-row ' + cls);
+  r.append(el('b', null, label));
+  if (from && url.startsWith('#') && headingFor(viewOfNode(from), url)) { // a heading of this file: followed in the page, as the link itself would be
+    const l = el('a', null, url);
+    l.href = url;
+    l.title = url;
+    l.addEventListener('click', (e) => { e.preventDefault(); const v = viewOfNode(from); closeLinkPop(); if (v) goToFragment(v, url); });
+    r.append(l, el('span', 'lp-go', '↓'));
+  } else if (/^(https?:|mailto:)/i.test(url)) { // anything else (a relative path) means nothing from here: shown, not followed
+    const l = el('a', null, showUrl(url));
+    l.href = url;
+    l.target = '_blank';
+    l.rel = 'noopener noreferrer';
+    l.title = url;
+    r.append(l, el('span', 'lp-go', '↗'));
+  } else { const t = el('span', 'lp-u', url); t.title = url; r.append(t); }
+  return r;
+}
+const urlRows = (box, old, now) => box.append(urlDiffEl(old, now), urlRow('Was', old, 'was'), urlRow('Now', now, 'now'));
+// The box for a changed link (a.lchg / a.lsince) or a changed image (.imgchg); for an image that is a link, both.
+function openLinkPop(t, focus) {
   closeLinkPop();
-  const now = a.getAttribute('href');
   const box = el('div', 'lpop');
   box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-label', 'Where this link goes');
-  const diff = (old) => {
-    const d = el('div', 'lp-d');
-    const parts = urlDiff(old, now);
-    if (parts[0]?.k === '=' && /^https?:\/\//.test(parts[0].t)) parts[0] = { k: '=', t: showUrl(parts[0].t) }; // the scheme says nothing when both have it
-    for (const p of parts) d.append(p.k === '=' ? p.t : el(p.k === '-' ? 'del' : 'ins', null, p.t));
-    box.append(d);
-  };
-  const row = (label, url, cls) => {
-    const r = el('div', 'lp-row ' + cls);
-    r.append(el('b', null, label));
-    if (url.startsWith('#') && headingFor(viewOfNode(a), url)) { // a heading of this file: followed in the page, as the link itself would be
-      const l = el('a', null, url);
-      l.href = url;
-      l.title = url;
-      l.addEventListener('click', (e) => { e.preventDefault(); const v = viewOfNode(a); closeLinkPop(); if (v) goToFragment(v, url); });
-      r.append(l, el('span', 'lp-go', '↓'));
-    } else if (/^(https?:|mailto:)/i.test(url)) { // anything else (a relative path) means nothing from here: shown, not followed
-      const l = el('a', null, showUrl(url));
-      l.href = url;
-      l.target = '_blank';
-      l.rel = 'noopener noreferrer';
-      l.title = url;
-      r.append(l, el('span', 'lp-go', '↗'));
-    } else { const t = el('span', 'lp-u', url); t.title = url; r.append(t); }
-    box.append(r);
-  };
-  const pr = a.classList.contains('lchg') ? a.dataset.lold : undefined;
-  const since = a.classList.contains('lsince') ? a.dataset.lsold : undefined;
-  const sinceWhen = state.since?.kind === 'review' ? 'your review' : 'then';
-  if (pr !== undefined) { box.append(el('div', 'lp-h', `Link ${pr ? 'changed' : 'added'} in this ${isCommit() ? 'commit' : 'PR'}`)); if (pr) diff(pr); }
-  if (since !== undefined && since !== pr) { box.append(el('div', 'lp-h', `Link ${since ? 'changed' : 'added'} since ${sinceWhen}`)); if (since) diff(since); }
-  if (pr) row('Was', pr, 'was');
-  if (since && since !== pr) row(state.since?.kind === 'review' ? 'Review' : 'Then', since, 'then');
-  row('Now', now, 'now');
+  box.tabIndex = -1;
+  const img = t.classList.contains('imgchg') ? t : null;
+  const a = img ? img.closest('a.lchg, a.lsince') : t;
+  box.setAttribute('aria-label', img ? 'How this image changed' : 'Where this link goes');
+  if (img) { box.classList.add('ipop'); imageSection(box, img); }
+  if (a) {
+    if (img) box.append(el('hr', 'ip-sep'));
+    const now = a.getAttribute('href');
+    const pr = a.classList.contains('lchg') ? a.dataset.lold : undefined;
+    const since = a.classList.contains('lsince') ? a.dataset.lsold : undefined;
+    const sinceWhen = state.since?.kind === 'review' ? 'your review' : 'then';
+    const what = img ? 'The image links somewhere new' : 'Link';
+    if (pr !== undefined) { box.append(el('div', 'lp-h', img ? (pr ? `${what} in this ${isCommit() ? 'commit' : 'PR'}` : `The image became a link in this ${isCommit() ? 'commit' : 'PR'}`) : `Link ${pr ? 'changed' : 'added'} in this ${isCommit() ? 'commit' : 'PR'}`)); if (pr) box.append(urlDiffEl(pr, now)); }
+    if (since !== undefined && since !== pr) { box.append(el('div', 'lp-h', `Link ${since ? 'changed' : 'added'} since ${sinceWhen}`)); if (since) box.append(urlDiffEl(since, now)); }
+    if (pr) box.append(urlRow('Was', pr, 'was', a));
+    if (since && since !== pr) box.append(urlRow(state.since?.kind === 'review' ? 'Review' : 'Then', since, 'then', a));
+    box.append(urlRow('Now', now, 'now', a));
+  } else if (img && img.closest('a[href]')) { // a link that did not change: the click that opened this did not follow it, so it is here
+    box.append(el('hr', 'ip-sep'), el('div', 'lp-h', 'The image links to'), urlRow('Now', img.closest('a[href]').getAttribute('href'), 'now', img));
+  }
   document.body.append(box);
-  linkPop = { box, a };
+  linkPop = { box, a: t };
   placeLinkPop();
-  if (focus) box.querySelector('a')?.focus();
+  if (focus) (box.querySelector('button:not([disabled]), a') || box).focus();
 }
 // Under the last line the link is on (a link can wrap), inside the text column; above it only when there is no room below.
 function placeLinkPop() {
@@ -1438,7 +1671,14 @@ function placeLinkPop() {
   box.style.left = `${left + scrollX}px`;
   box.style.top = `${top + scrollY}px`;
 }
-document.addEventListener('pointerdown', (e) => { if (linkPop && !linkPop.box.contains(e.target) && e.target.closest?.('a') !== linkPop.a) closeLinkPop(); }, true);
+document.addEventListener('pointerdown', (e) => { if (linkPop && !linkPop.box.contains(e.target) && !linkPop.a.contains(e.target)) closeLinkPop(); }, true); // (a press on what opened it: its click closes it)
+// Enter or Space on a changed image opens its box, as Enter on a changed link does (a link gets a click from Enter by itself)
+$('#cards').addEventListener('keydown', (e) => {
+  const w = e.target.classList?.contains('imgchg') ? e.target : null;
+  if (!w || (e.key !== 'Enter' && e.key !== ' ') || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  if (linkPop?.a === w) closeLinkPop(); else openLinkPop(w, true);
+});
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && linkPop) closeLinkPop(linkPop.box.contains(document.activeElement)); });
 addEventListener('resize', placeLinkPop);
 document.addEventListener('toggle', placeLinkPop, true); // a <details> closed over it
@@ -1446,7 +1686,8 @@ document.addEventListener('toggle', placeLinkPop, true); // a <details> closed o
 // Wrap the words that differ between a removed block and its new counterpart (text nodes only: the text and data-l stay the same).
 function markWords(oldEl, newEl) {
   if (oldEl.tagName !== newEl.tagName || /^(PRE|FIGURE|TABLE|UL|OL)$/.test(oldEl.tagName)) return;
-  const d = wordDiff(oldEl.textContent, newEl.textContent);
+  if (oldEl.classList.contains('math-block')) return; // a display formula changed: the red one above the green one says it
+  const d = wordDiff(diffText(oldEl), diffText(newEl)); // (a formula is one word: changed, it is marked whole)
   if (!d.same || (!d.del.length && !d.add.length)) return; // nothing in common: it is a rewrite, keep the whole-block marks
   wrapRanges(oldEl, d.del, 'wd');
   wrapRanges(newEl, d.add, 'wa');
@@ -1459,6 +1700,11 @@ function wrapRanges(root, ranges, cls) {
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) { nodes.push({ n, s: pos }); pos += n.data.length; }
   for (const { n, s } of nodes.reverse()) { // back to front, so splitting a node never shifts the ones still to do
     const e = s + n.data.length;
+    const host = n.parentElement.closest('.math');
+    if (host && root.contains(host) && host !== root) { // a formula's text is its source, not drawn: mark the formula, whole
+      if (ranges.some(([a, z]) => a < e && z > s) && !host.parentElement.classList.contains(cls)) { const span = el('span', cls); host.replaceWith(span); span.append(host); }
+      continue;
+    }
     for (const [a, z] of [...ranges].reverse()) {
       const from = Math.max(a, s) - s;
       const to = Math.min(z, e) - s;
@@ -1560,6 +1806,7 @@ function renderDoc(text) {
   renderRemoved(cur);
   decorateSpec(cur);
   paintBlocks();
+  markImageFiles(cur);
   repaintSince(cur);
   renderDiagrams(cur); // async; diagrams fill in when their renderer is ready
 }
@@ -2554,7 +2801,7 @@ $('#cards').addEventListener('click', (e) => {
   const v = viewOfNode(e.target);
   const cell = e.target.closest && e.target.closest('.d-num');
   if (cell && v && v.mode === 'source') { use(v); onLineClick(v, cell, e.shiftKey); return; }
-  const moved = e.target.closest && e.target.closest('a.lchg, a.lsince');
+  const moved = e.target.closest && (e.target.closest('.imgchg') || e.target.closest('a.lchg, a.lsince')); // (an image that is a link: the image's box, which also says where the link goes)
   if (moved && v && v.mode === 'rendered' && !v.clean && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
     e.preventDefault(); // the box holds the link: the click shows where it went first
     if (e.detail && !window.getSelection().isCollapsed) return; // the end of a selection, not a click on the link
@@ -3263,7 +3510,22 @@ function onSelect(pt) {
 // a button, etc. must not re-show it at the click point just because an old selection is still active.
 let downInDoc = false;
 $('#cards').addEventListener('mousedown', (e) => { downInDoc = !!(e.target.closest && e.target.closest('.rico-doc')); }, true);
-$('#cards').addEventListener('mouseup', (e) => { if (!downInDoc) return; const pt = { x: e.clientX, y: e.clientY }; setTimeout(() => onSelect(pt), 0); });
+$('#cards').addEventListener('mouseup', (e) => {
+  if (!downInDoc) return;
+  const pt = { x: e.clientX, y: e.clientY };
+  const host = e.target.closest && e.target.closest('.rico-doc .math'); // (a press let go on a formula)
+  setTimeout(() => { if (host) selectFormula(host); onSelect(pt); }, 0);
+});
+// MathJax draws a formula in a shadow root, which the page's selection cannot reach into: a click, or a drag that stays inside the
+// formula, leaves an empty selection. It selects the whole formula, whose text is its source, as a click on a diagram does.
+function selectFormula(host) {
+  const s = window.getSelection();
+  if (!s || (s.rangeCount && !s.isCollapsed)) return; // a selection that runs into the formula from outside: keep it
+  if (!host.isConnected || host.closest('.away')) return;
+  const r = document.createRange();
+  r.selectNode(host);
+  putSelection(r);
+}
 $('#cards').addEventListener('keyup', (e) => { if (e.shiftKey || e.key === 'Shift') setTimeout(onSelect, 0); });
 
 // Unsent text in the comment box survives a reload (or a sign-in round trip): everything but the live Range is saved.
@@ -4134,7 +4396,7 @@ function decorateSpec(v) {
   if (!flowOn()) return;
   v.markers = findMarkers(v.lines);
   const SRC = specSrc();
-  const skip = 'pre, code, .away, .rm, .wdel, .sdel, figure.dia, .load-more';
+  const skip = 'pre, code, .away, .rm, .wdel, .sdel, figure.dia, .math, .load-more';
   const w = document.createTreeWalker(v.doc, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement && !n.parentElement.closest(skip) && new RegExp(SRC).test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
   const nodes = [];
   for (let n = w.nextNode(); n; n = w.nextNode()) nodes.push(n);
@@ -4361,7 +4623,7 @@ function paintSinceWith(v, old) {
 function mergeSince(oldEl, newEl) {
   if (oldEl.tagName !== newEl.tagName || !/^(P|H[1-6]|LI)$/.test(newEl.tagName) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.classList.contains('wmerge') || newEl.querySelector('.wdel')) return;
   const oldText = oldEl.textContent;
-  const { groups, same } = diffGroups(oldText, newEl.textContent, 3);
+  const { groups, same } = diffGroups(diffText(oldEl), diffText(newEl), 3); // (a formula is one word)
   if (!same || !groups.length) return; // rewritten: the whole block is marked, which says it
   wrapRanges(newEl, groups.filter((g) => g.ins).map((g) => g.ins), 'sa');
   for (const g of groups.filter((x) => x.del)) ghostWords(newEl, g.at, oldText.slice(g.del[0], g.del[1]).replace(/\s+/g, ' '));
@@ -4371,7 +4633,8 @@ function ghostWords(root, at, text) {
   let ref = null;
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) {
     const end = pos + n.data.length;
-    if (at >= pos && at < end) { ref = at > pos ? n.splitText(at - pos) : n; break; }
+    const host = n.parentElement.closest('.math');
+    if (at >= pos && at < end) { ref = host && root.contains(host) ? host : at > pos ? n.splitText(at - pos) : n; break; } // (before a formula, never inside its source)
     pos = end;
   }
   let anchor = ref;
@@ -4602,6 +4865,7 @@ labelMargin();
 
 // ---------- boot ----------
 $('#load').addEventListener('submit', (e) => { e.preventDefault(); $('#pr').blur(); loadPr($('#pr').value, null, '', true); });
+watchMath(document.body); // formulas are drawn wherever they appear: the file, removed blocks, threads, the phone's screens
 initSuggest({ input: $('#pr'), list: $('#pr-list'), onPick: (ref) => { $('#pr').blur(); loadPr(ref, null, '', true); } });
 // Back / Forward to another PR (or to the start page): load what the address bar now names. A fragment change within
 // the same PR is not a new page.

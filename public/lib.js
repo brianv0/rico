@@ -1308,6 +1308,47 @@ export function linkChanges(oldLinks, newLinks, oldText = '') {
   return out;
 }
 
+// ---------- an image that changed ----------
+
+/**
+ * The images of a block that changed address, against the same block before: [{i, old}] (i: index in newImgs; old: index in
+ * oldImgs, or null for an image the block did not have). Images are [{alt, src}] in page order. An image is the same one when
+ * its alt text is (the first unused with that alt), else the one at the same place among the rest. An image whose address is
+ * the same is not listed here: whether its file changed is for the caller, who has the PR's files.
+ */
+export function imageChanges(oldImgs, newImgs) {
+  const used = new Set();
+  const pair = new Map();
+  newImgs.forEach((n, i) => {
+    if (!n.alt) return;
+    const j = oldImgs.findIndex((o, k) => !used.has(k) && o.alt === n.alt);
+    if (j >= 0) { used.add(j); pair.set(i, j); }
+  });
+  const restOld = oldImgs.map((_, k) => k).filter((k) => !used.has(k));
+  const restNew = newImgs.map((_, i) => i).filter((i) => !pair.has(i));
+  restNew.forEach((i, k) => { if (k < restOld.length) pair.set(i, restOld[k]); });
+  const out = [];
+  newImgs.forEach((n, i) => {
+    const j = pair.has(i) ? pair.get(i) : null;
+    if (j === null) out.push({ i, old: null });
+    else if (oldImgs[j].src !== n.src) out.push({ i, old: j });
+  });
+  return out;
+}
+
+/**
+ * How two images differ, pixel by pixel: RGBA arrays of the same size (the old one drawn at the new one's size). A pixel has
+ * changed when a channel moved by more than `tol` (re-encoding and scaling blur edges by a few levels). -> {changed, total}
+ */
+export function pixelDiff(a, b, tol = 24) {
+  let changed = 0;
+  const total = Math.min(a.length, b.length) / 4;
+  for (let p = 0; p < total * 4; p += 4) {
+    if (Math.abs(a[p] - b[p]) > tol || Math.abs(a[p + 1] - b[p + 1]) > tol || Math.abs(a[p + 2] - b[p + 2]) > tol || Math.abs(a[p + 3] - b[p + 3]) > tol) changed++;
+  }
+  return { changed, total };
+}
+
 // ---------- synced margin: text position -> margin position ----------
 
 /**
