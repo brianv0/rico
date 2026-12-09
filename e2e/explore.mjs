@@ -60,7 +60,7 @@ try {
     await page.goto(srv.origin + '/explore');
     await page.waitForSelector('#explore-list li a');
     assert.deepEqual(await page.$$eval('#explore-list li a', (as) => as.map((a) => a.getAttribute('href'))), EXPLORE.map(hrefOf));
-    assert.equal(EXPLORE.length, 5);
+    assert.ok(EXPLORE.length >= 5);
     const rows = await page.$$eval('#explore-list li', (lis) => lis.map((li) => ({ title: li.querySelector('.sg-title').textContent, note: li.querySelector('.sg-note')?.textContent || '', meta: li.querySelector('.sg-meta').textContent })));
     for (const [i, p] of EXPLORE.entries()) {
       assert.equal(rows[i].title, p.title);
@@ -96,7 +96,7 @@ try {
       assert.equal(await page.isVisible('#stale'), false);
     });
   }
-  await step('between them the five show pictures and review threads (the saved copy is not only text)', async () => {
+  await step('between them they show pictures and review threads (the saved copy is not only text)', async () => {
     assert.ok(pictures >= 2, `pictures: ${pictures}`);
     assert.ok(threads >= 10, `threads: ${threads}`);
   });

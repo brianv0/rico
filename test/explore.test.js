@@ -27,8 +27,10 @@ const first = EXPLORE[0];
 const pr = savedPr(first);
 const fileQuery = (p, file, ref) => '?' + new URLSearchParams({ owner: p.owner, repo: p.repo, path: file, ref });
 
-test('the saved copy is whole: five pull requests, each with its page and the head version of every file it shows', () => {
-  assert.equal(EXPLORE.length, 5);
+test('the saved copy is whole: every pick of scripts/explore-picks.json, each with its page and the head version of every file it shows', () => {
+  const picks = JSON.parse(fs.readFileSync(new URL('../scripts/explore-picks.json', import.meta.url), 'utf8'));
+  assert.deepEqual(EXPLORE.map((p) => `${p.owner}/${p.repo}#${p.number}`), picks.map((p) => p.ref), 'a pick was added or dropped without `npm run explore:snapshot`');
+  assert.deepEqual(EXPLORE.map((p) => p.note), picks.map((p) => p.note));
   assert.ok(!Number.isNaN(Date.parse(SNAPSHOT.savedAt)));
   for (const p of EXPLORE) {
     assert.ok(isSaved(p.owner, p.repo, p.number), `${p.owner}/${p.repo}#${p.number} is listed but not saved`);
@@ -99,7 +101,7 @@ test('the same pull request under another spelling is the same saved one: its li
 
 test('a saved picture keeps the headers a picture from GitHub is sent with', async () => {
   const key = Object.keys(SNAPSHOT.reads).find((k) => k.startsWith('raw '));
-  assert.ok(key, 'one of the five has a picture');
+  assert.ok(key, 'one of them has a picture');
   const [, repoAt, file] = /^raw (\S+) (.+)$/.exec(key);
   const [slug, ref] = repoAt.split('@');
   const { out, calls } = await asked(() => worker.fetch(req('/api/raw?' + new URLSearchParams({ owner: slug.split('/')[0], repo: slug.split('/')[1], path: file, ref })), env));
