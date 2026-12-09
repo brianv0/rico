@@ -96,7 +96,7 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   picture as it was and is, four ways (remembered): side by side, a swipe, an onion skin, and *Difference*, the pixels that
   differ in magenta with the share of them that do; then the old and new address, and where the picture links (old and new, when
   that changed too). The box has *Comment on this picture*. A picture has no words to select, so a pointer over any picture shows a
-  comment button at its top right, and a click on any other picture (or on that button) opens the comment box on the line that writes it (a notebook's output: that output's lines; a picture pasted into a cell: its
+  comment button at its top right (just outside it, for a small picture), and a click on any other picture (or on that button) opens the comment box on the line that writes it (a notebook's output: that output's lines; a picture pasted into a cell: its
   bytes, when they changed), and the comment says which picture it is about (`_Re: picture “alt”_`). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
   twice (old above new), so the picture that went is still seen.
 - **Source diff view:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,

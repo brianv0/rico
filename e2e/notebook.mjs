@@ -261,19 +261,24 @@ try {
     assert.equal(await R(() => { const r = document.getElementById('composer').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), true, 'the comment box is on screen');
     await page.keyboard.press('Escape');
     assert.ok(await closed());
-    // a pointer over a picture shows a comment button at its top right: it comments on that picture (a changed one too, with no
-    // box first), and goes when the pointer leaves, on Escape, and when it is used
+    // a pointer over a picture shows a comment button: just outside its top right corner for a small picture (this one is 60 x 40),
+    // inside it for a large one. It comments on that picture (a changed one too, with no box first), and goes a moment after the
+    // pointer leaves (unless it reaches the button), on Escape, when it is used, and when the picture is redrawn
     const plus = () => R(() => { const b = document.querySelector('.img-plus'); return b.hidden ? null : b.getBoundingClientRect().toJSON(); });
+    const gone = () => page.waitForFunction(() => document.querySelector('.img-plus').hidden, null, { timeout: 2000 });
     const pic = page.locator(`${card(P)} .rico-doc img`).nth(a);
     await pic.scrollIntoViewIfNeeded();
     await page.mouse.move(5, 300); // (scrolling can bring the picture under a pointer that then does not move: no hover)
     await pic.hover();
     let b = await plus();
-    const r = await pic.boundingBox();
+    let r = await pic.evaluate((i) => { const o = i.closest('.imgchg').getBoundingClientRect(); return { x: o.x, y: o.y, width: o.width, height: o.height }; }); // (a changed picture: its outline, badge and all)
     assert.ok(b, 'shown');
-    assert.ok(b.right <= r.x + r.width && r.x + r.width - b.right < 12 && b.top >= r.y && b.top - r.y < 12, `at the top right: ${JSON.stringify({ b, r })}`);
+    assert.ok(b.left >= r.x + r.width && b.left - (r.x + r.width) < 6 && Math.abs(b.top - r.y) < 2, `just outside the top right: ${JSON.stringify({ b, r })}`);
+    await page.mouse.move(r.x + r.width + 2, r.y + r.height - 2, { steps: 3 }); // off the picture, below the button
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 }); // and up to it
+    assert.ok(await plus(), 'still there when the pointer goes to it');
     await page.mouse.move(5, 300);
-    assert.equal(await plus(), null, 'the pointer left');
+    await gone();
     await pic.hover();
     assert.ok(await plus());
     await page.keyboard.press('Escape');
@@ -282,9 +287,19 @@ try {
     await pic.hover();
     assert.ok(await plus());
     await R((sel) => document.querySelector(sel + ' button[data-mode="source"]').click(), card(P)); // the picture goes, the pointer stays
-    await page.waitForFunction(() => document.querySelector('.img-plus').hidden, null, { timeout: 2000 });
+    await gone();
     await R((sel) => document.querySelector(sel + ' button[data-mode="rendered"]').click(), card(P));
     await waitLoaded(P);
+    // a large picture holds the button inside its top right corner
+    const big = page.locator(`${card(P)} .rico-doc img`).nth(d);
+    await big.evaluate((i) => { i.style.width = '240px'; i.style.height = '160px'; });
+    await big.scrollIntoViewIfNeeded();
+    await page.mouse.move(5, 300);
+    await big.hover();
+    b = await plus();
+    r = await big.boundingBox();
+    assert.ok(b && b.right <= r.x + r.width && r.x + r.width - b.right < 12 && b.top >= r.y && b.top - r.y < 12, `inside the top right: ${JSON.stringify({ b, r })}`);
+    await big.evaluate((i) => { i.style.width = ''; i.style.height = ''; });
     await page.mouse.move(5, 300);
     await pic.hover();
     await page.click('.img-plus');
