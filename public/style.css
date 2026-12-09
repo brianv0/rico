@@ -1023,3 +1023,46 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .html-doc .hdoc :is(li.rm, tr.rm) { visibility: visible !important; }
   .html-doc .hdoc .cmerge :is(.cdel, .cadd, .cmix) { display: block !important; }
 }
+
+/* ---------- a Jupyter notebook (public/ipynb.js) ----------
+   Drawn in the markdown column: markdown cells are markdown. A code cell is its In [n] prompt over its code, then what it printed
+   or drew, unboxed as Jupyter shows it. The prompts are labels above, not a column beside: the column can be narrow. */
+.markdown-body .nb-cell { margin: 0 0 16px; }
+.markdown-body .nb-prompt { margin: 0 0 2px; font: 12px/1.5 var(--mono); color: var(--fg-muted); user-select: none; }
+.markdown-body .nb-cell pre { margin-bottom: 0; }
+.markdown-body .nb-outs { margin-top: 6px; }
+.markdown-body .nb-outs > * + * { margin-top: 6px; }
+.markdown-body .nb-out-row > .nb-prompt + * { margin-top: 0; }
+.markdown-body pre.nb-out { padding: 4px 16px; background: none; border-radius: 0; }
+.markdown-body pre.nb-stderr { background: var(--bg-inset); border-radius: 6px; }
+.markdown-body .nb-html { overflow-x: auto; }
+.markdown-body .nb-html table { margin: 0; font-size: 13px; }
+.markdown-body .nb-html table :is(td, th) { padding: 4px 10px; text-align: right; }
+.markdown-body .nb-md > :last-child { margin-bottom: 0; }
+.markdown-body p.nb-img { margin: 0; }
+/* a plot drawn on a transparent ground has black axes: on white, as in Jupyter, whatever the theme */
+.markdown-body p.nb-img img { max-width: 100%; height: auto; background: #fff; }
+.markdown-body .nb-placeholder { display: flex; align-items: center; justify-content: center; min-height: 72px; padding: 8px 16px; border: 1px dashed var(--border); border-radius: 6px; color: var(--fg-muted); font-size: 13px; background: var(--bg-inset); }
+.markdown-body .nb-empty { color: var(--fg-muted); }
+/* terminal colours in stream output and tracebacks (ESC[31m…), Jupyter's palette; bright ones a step lighter */
+.ansi-black-fg { color: #3e424d; } .ansi-red-fg { color: #c33; } .ansi-green-fg { color: #00a250; } .ansi-yellow-fg { color: #b27d12; }
+.ansi-blue-fg { color: #208ffb; } .ansi-magenta-fg { color: #d160c4; } .ansi-cyan-fg { color: #60c6c8; } .ansi-white-fg { color: #8a8f98; }
+.ansi-bright-black-fg { color: #6e7781; } .ansi-bright-red-fg { color: #e0474c; } .ansi-bright-green-fg { color: #1a7f37; } .ansi-bright-yellow-fg { color: #9a6700; }
+.ansi-bright-blue-fg { color: #0969da; } .ansi-bright-magenta-fg { color: #bf3989; } .ansi-bright-cyan-fg { color: #1b7c83; } .ansi-bright-white-fg { color: #8c959f; }
+.ansi-black-bg { background: #3e424d; color: #fff; } .ansi-red-bg { background: #e75c58; } .ansi-green-bg { background: #00a250; } .ansi-yellow-bg { background: #ddb62b; }
+.ansi-blue-bg { background: #208ffb; } .ansi-magenta-bg { background: #d160c4; } .ansi-cyan-bg { background: #60c6c8; } .ansi-white-bg { background: #c5c1b4; }
+.ansi-bright-black-bg { background: #818b98; } .ansi-bright-red-bg { background: #ff7b72; } .ansi-bright-green-bg { background: #56d364; } .ansi-bright-yellow-bg { background: #e3b341; }
+.ansi-bright-blue-bg { background: #79c0ff; } .ansi-bright-magenta-bg { background: #d2a8ff; } .ansi-bright-cyan-bg { background: #56d4dd; } .ansi-bright-white-bg { background: #f0f6fc; }
+.ansi-bold { font-weight: 600; } .ansi-italic { font-style: italic; } .ansi-underline { text-decoration: underline; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ansi-black-fg { color: #8b949e; } :root:not([data-theme="light"]) .ansi-red-fg { color: #ff7b72; }
+  :root:not([data-theme="light"]) .ansi-green-fg { color: #3fb950; } :root:not([data-theme="light"]) .ansi-yellow-fg { color: #d29922; }
+  :root:not([data-theme="light"]) .ansi-blue-fg { color: #58a6ff; } :root:not([data-theme="light"]) .ansi-white-fg { color: #c9d1d9; }
+  :root:not([data-theme="light"]) .ansi-bright-black-fg { color: #8b949e; } :root:not([data-theme="light"]) .ansi-bright-green-fg { color: #56d364; }
+  :root:not([data-theme="light"]) .ansi-bright-blue-fg { color: #79c0ff; } :root:not([data-theme="light"]) .ansi-bright-yellow-fg { color: #e3b341; }
+}
+:root[data-theme="dark"] .ansi-black-fg { color: #8b949e; } :root[data-theme="dark"] .ansi-red-fg { color: #ff7b72; }
+:root[data-theme="dark"] .ansi-green-fg { color: #3fb950; } :root[data-theme="dark"] .ansi-yellow-fg { color: #d29922; }
+:root[data-theme="dark"] .ansi-blue-fg { color: #58a6ff; } :root[data-theme="dark"] .ansi-white-fg { color: #c9d1d9; }
+:root[data-theme="dark"] .ansi-bright-black-fg { color: #8b949e; } :root[data-theme="dark"] .ansi-bright-green-fg { color: #56d364; }
+:root[data-theme="dark"] .ansi-bright-blue-fg { color: #79c0ff; } :root[data-theme="dark"] .ansi-bright-yellow-fg { color: #e3b341; }

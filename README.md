@@ -326,6 +326,13 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     is scoped to its own box, which nothing can be drawn outside of; its classes and ids are renamed so it cannot pose as
     Rico's parts; and Rico's diff marks outrank its CSS, `!important` included. Blocks know their lines as in markdown,
     so a card's changed number is a changed word, and a `<canvas>` is a placeholder that can be commented on.
+  - **Jupyter notebooks** (`.ipynb`; not Jupyter's `.ipynb_checkpoints/` copies), drawn as GitHub draws them: markdown cells
+    as markdown, code cells with their `In [n]` prompt and highlighting, and their outputs (text and errors in terminal colours,
+    pandas tables, plots, markdown and LaTeX). Nothing runs: an output only a script draws (a widget, a Plotly chart) is a
+    placeholder, listed under *Not shown on the page*. Comments are on the notebook's JSON lines, as on GitHub; every block knows
+    them (`public/ipynb.js` reads the JSON keeping each value's lines), so the diff reads as in markdown: changed words in a
+    markdown cell, an edited cell or text output as a line diff, a DataFrame's changed rows, a re-drawn plot marked and compared
+    as it was and is, a removed cell in red after the cell it followed. A quote of code is the code, not its JSON strings.
 - **Diagrams (D2, Mermaid and Graphviz), rendered client-side.** `d2`, `mermaid` and `dot` (also `graphviz` / `gv`) code
   blocks render in the browser: D2 with the JavaScript port in `public/d2/` (see `docs/d2-port.md`), Mermaid as plain JS, Graphviz as WASM via
   `@viz-js/viz`. Mermaid and Graphviz are *optional* dependencies loaded on demand, and without a renderer the source is

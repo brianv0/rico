@@ -5,6 +5,7 @@ import {
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
 import { renderAsciidoc, adocWords, adocCode } from './asciidoc.js';
 import { renderHtml, htmlWords, htmlCode, notADocument } from './html.js';
+import { renderNotebook, nbWords, nbCode, nbShown } from './ipynb.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
@@ -1164,7 +1165,8 @@ function drawRemoved(v, paired) {
       if (prev && c && c.previousSibling === prev.e) { prev.e = c; prev.b.e = g.afterNew; } // the next one follows it, so they keep their order
       // word-level marks, between a removed block and the one that took its place (and its links that now go elsewhere)
       // in an HTML page several blocks can share a line: one on a changed line that is the same as before is not a change
-      if (c && g.pair !== undefined && target && target.e.closest('.hdoc') && c.tagName === target.e.tagName && c.innerHTML === target.e.innerHTML) {
+      // and so is a notebook output only a script draws: its placeholder reads the same, and is marked changed
+      if (c && g.pair !== undefined && target && (target.e.closest('.hdoc') || target.e.classList.contains('nb-placeholder')) && c.tagName === target.e.tagName && c.innerHTML === target.e.innerHTML) {
         c.closest('.rm')?.classList.add('away');
         paired.add(target.e);
         continue;
@@ -1512,7 +1514,8 @@ function imageSection(box, w) {
     const modes = el('div', 'ip-modes');
     modes.setAttribute('role', 'group');
     modes.setAttribute('aria-label', 'How to compare the two');
-    const canDiff = sameOrigin(old) && sameOrigin(now); // (pixels of another site's picture cannot be read)
+    const readable = (u) => sameOrigin(u) || /^data:image\//i.test(u); // (a picture in the file itself, as a notebook's output is, can be read)
+    const canDiff = readable(old) && readable(now); // (pixels of another site's picture cannot be read)
     const show = (k) => {
       if (k === 'diff' && !canDiff) k = 'two';
       imgMode = k;
@@ -1555,7 +1558,8 @@ function imageSection(box, w) {
   // the address: what it was and is, as the file writes it
   const raw = w.dataset.iraw;
   const nowRaw = nowImg.dataset.src || now;
-  if (raw != null && raw !== nowRaw) {
+  const embedded = /^data:/i.test(raw || '') && /^data:/i.test(nowRaw); // (a picture stored in the file: its "address" is the picture)
+  if (raw != null && raw !== nowRaw && !embedded) {
     box.append(el('div', 'lp-h ip-addr', 'Address'));
     urlRows(box, raw, nowRaw);
   } else if (w.dataset.ipath) {
@@ -1737,7 +1741,7 @@ function wrapRanges(root, ranges, cls) {
 // A container whose children are the document's blocks, as the document's own are: an AsciiDoc section (its body, and a
 // subsection). A removed block goes back among them, by the block that took its place, not before the whole section.
 const isSection = (e) => e.nodeType === 1 && /^(sect[1-6]|sectionbody)$/.test(e.classList[0] || '');
-const isFlow = (e) => isSection(e) || (e.nodeType === 1 && !!e.closest('.hdoc') && !/^(UL|OL|DL|MENU|TABLE|THEAD|TBODY|TFOOT|TR|COLGROUP)$/.test(e.tagName));
+const isFlow = (e) => isSection(e) || (e.nodeType === 1 && (!!e.closest('.hdoc') && !/^(UL|OL|DL|MENU|TABLE|THEAD|TBODY|TFOOT|TR|COLGROUP)$/.test(e.tagName) || e.classList.contains('nb-outs')));
 // (An HTML page's blocks sit in boxes of its own design (cards, grid cells): a removed block goes back right before the one that
 // took its place, in the same box, not wrapped in copies of the boxes it was in, which would draw a second card inside the first.)
 function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
@@ -1777,6 +1781,9 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
 // a code block sits between its delimiters, and the language of its source lines (Source diff).
 //   async: the renderer returns a promise (AsciiDoc). Its HTML is made ahead by the code that fetched the text (prepareHtml)
 //   and only read when drawing, which stays synchronous.
+//   codeFirst: a code block's first rendered line is the line code() names (in markdown: the line after the opening fence).
+//   unordered: the page does not draw the blocks in the file's order.
+//   shown(line): the line as a quote of it reads (a notebook's line is a JSON string; its text is what was selected).
 const DOCS = {
   markdown: { render: (text) => md.render(text), words: srcWords, code: fenceInfo, srcLang: 'markdown' },
   diagram: {
@@ -1807,7 +1814,27 @@ const DOCS = {
     code: htmlCode,
     srcLang: 'xml',
   },
+  notebook: {
+    // its JSON lines: a code cell or a text output is stamped with exactly the lines of its text (ipynb.js)
+    codeFirst: true,
+    unordered: true, // a code cell's outputs come before its source in the file (nbformat sorts keys), after it on the page
+    render: (text) => {
+      try { return renderNotebook(text, { markdown: (t) => md.render(t), highlight, html: ownHtml }); } catch (e) { return renderFailed(text, e); }
+    },
+    words: nbWords,
+    code: nbCode,
+    shown: nbShown, // a line as a quote shows it: the text of the JSON string, not the string
+    srcLang: 'json',
+  },
 };
+// HTML a notebook output holds: parsed on its own, so what it leaves open is closed inside its own box and a stray end tag
+// cannot close the cell around it; with no block stamps of its own (it is one block). Sanitized with the page, as markdown's.
+function ownHtml(h) {
+  const t = document.createElement('template');
+  t.innerHTML = String(h);
+  for (const e of t.content.querySelectorAll('[data-l], [data-k], [data-lo], [data-mv]')) for (const a of ['data-l', 'data-k', 'data-lo', 'data-mv']) e.removeAttribute(a);
+  return t.innerHTML;
+}
 const diagramOf = (lang, lines, src) => { const l = diagramLang(lang); return l ? diagramFigure(l, lines, src) : ''; };
 // An HTML document's CSS: one sheet per document text, its rules all under that document's wrapper (html.js)
 const docCss = new Map();
@@ -1831,6 +1858,8 @@ const lineCount = (text) => String(text).replace(/\r?\n$/, '').split(/\r?\n/).le
 const docOf = (v) => DOCS[v?.fmt] || DOCS.markdown;
 /** The code block's language and the source lines of its code, in the active file's format. */
 const codeInfo = (b, lines = state.lines) => docOf(cur).code(b, lines);
+/** Source lines as a quote shows them, in the active file's format. */
+const shownRows = (rows) => { const f = docOf(cur).shown; return f ? rows.map(f) : rows; };
 /** Render `text` (the file at `path`, at some commit) ahead of drawing it, for a format that renders asynchronously. */
 async function prepareHtml(v, text, path) {
   const d = docOf(v);
@@ -3080,7 +3109,7 @@ function lineAt(node, offset, which) {
     const before = kindText(block, node, offset, skip);
     const tb = trimBlock(lines, a, z);
     return locateLine(lines, tb, {
-      which, fence: block.dataset.k === 'fence', first: docOf(cur).codeFirst ? tb.s : undefined, words: docOf(cur).words, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
+      which, fence: block.dataset.k === 'fence', first: docOf(cur).codeFirst ? codeInfo(tb, lines).a : undefined, words: docOf(cur).words, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
       midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''),
       newlinesBefore: (which === 'end' ? before.replace(/\n$/, '') : before).split('\n').length - 1,
     });
@@ -3100,7 +3129,7 @@ function lineAt(node, offset, which) {
     which,
     words: docOf(cur).words,
     fence: block.dataset.k === 'fence' || block.dataset.k === 'diagram',
-    first: docOf(cur).codeFirst ? bounds.s : undefined,
+    first: docOf(cur).codeFirst ? codeInfo(bounds, lines).a : undefined,
     renderedTotal: wordCount(block.textContent),
     wordsBefore: wordCount(before),
     midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''),
@@ -3157,17 +3186,17 @@ function segmentsFor(range, opts = {}) {
         if (la == null || lz == null) return null;
         const a = Math.max(fi.a, Math.min(la, lz));
         const z = Math.min(fi.b, Math.max(la, lz));
-        return z < a ? null : { lang: fi.lang, rows: src.slice(a - 1, z), src, a, z };
+        return z < a ? null : { lang: fi.lang, rows: shownRows(src.slice(a - 1, z)), src, a, z };
       };
       const [own, other] = old ? [part(true), part(false)] : [part(false), part(true)]; // the lines of the comment's file, then the other file's
       if (own) segs.push({ kind: 'code', lang: own.lang, text: own.rows.join('\n') });
       // (as everywhere: only the lines the diff adds or removes get the sign; the block's unchanged lines are context)
-      if (other) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: old ? diffLines(other.src, other.a, other.z, '+', (n) => state.diff.added.has(n)) : diffLines(other.src, other.a, other.z, '-', (n) => removedOld.has(n)) } : { kind: 'code', lang: other.lang, text: other.rows.join('\n') });
+      if (other) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: old ? diffLines(other.src, other.a, other.z, '+', (n) => state.diff.added.has(n), docOf(cur).shown) : diffLines(other.src, other.a, other.z, '-', (n) => removedOld.has(n), docOf(cur).shown) } : { kind: 'code', lang: other.lang, text: other.rows.join('\n') });
       continue;
     }
     if (opts.mixed && isRemoved(el) !== old) { // text of the other file: shown as a diff, marking only the lines the diff really removes or adds
       const b = blockLines(linesEl(el));
-      segs.push({ kind: 'code', lang: 'diff', text: isRemoved(el) ? diffLines(lines, b.s, b.e, '-', (n) => removedOld.has(n)) : diffLines(lines, b.s, b.e, '+', (n) => state.diff.added.has(n)) });
+      segs.push({ kind: 'code', lang: 'diff', text: isRemoved(el) ? diffLines(lines, b.s, b.e, '-', (n) => removedOld.has(n), docOf(cur).shown) : diffLines(lines, b.s, b.e, '+', (n) => state.diff.added.has(n), docOf(cur).shown) });
       continue;
     }
     if (k === 'fence' || k === 'diagram' || el.tagName === 'PRE') {
@@ -3182,7 +3211,7 @@ function segmentsFor(range, opts = {}) {
         if (la != null && lz != null) { a = Math.max(fi.a, Math.min(la, lz)); z = Math.min(fi.b, Math.max(la, lz)); }
         if (z < a) { a = fi.a; z = fi.b; }
       }
-      segs.push({ kind: 'code', lang: k === 'diagram' ? el.dataset.lang : fi.lang, text: lines.slice(a - 1, z).join('\n') });
+      segs.push({ kind: 'code', lang: k === 'diagram' ? el.dataset.lang : fi.lang, text: shownRows(lines.slice(a - 1, z)).join('\n') });
       continue;
     }
     let text;
@@ -3228,9 +3257,20 @@ function describeSelection(range) {
   const mixed = by.LEFT.length > 0 && by.RIGHT.length > 0;
   const describe = (side) => {
     const use = by[side];
-    const a = lineAt(use[0].node, use[0].s, 'start');
-    const z = lineAt(use[use.length - 1].node, use[use.length - 1].e, 'end');
+    let a = lineAt(use[0].node, use[0].s, 'start');
+    let z = lineAt(use[use.length - 1].node, use[use.length - 1].e, 'end');
     if (a == null || z == null) return null;
+    // where the page is not in the file's order (a notebook draws a cell's code above its output, which the file holds first), the
+    // lines run from the first to the last of every block it touches, not only from one end of the selection to the other
+    const pieces = new Map(); // block -> [its first piece, its last piece]
+    if (docOf(cur).unordered) for (const x of use) { const b = blockOf(x.node); const p = pieces.get(b); if (p) p[1] = x; else pieces.set(b, [x, x]); }
+    if (pieces.size > 1) {
+      for (const [f, l] of pieces.values()) {
+        const la = f === use[0] ? a : lineAt(f.node, f.s, 'start');
+        const lz = l === use[use.length - 1] ? z : lineAt(l.node, l.e, 'end');
+        for (const n of [la, lz]) if (n != null) { a = Math.min(a, n); z = Math.max(z, n); }
+      }
+    }
     return finishSelection(Math.min(a, z), Math.max(a, z), segmentsFor(range, { mixed, side }), range, { side, touchesRemoved: mixed });
   };
   if (!mixed) return describe(by.RIGHT.length ? 'RIGHT' : 'LEFT');

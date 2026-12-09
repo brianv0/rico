@@ -129,6 +129,10 @@ export const BASE16 = 'b16b16b16b16b1';
 // 17 (e2e/html.mjs): an HTML report edited (with scripts, remote CSS and a fixed header in it), an app's page, and a template.
 export const SHA17 = 'a17a17a17a17a1';
 export const BASE17 = 'b17b17b17b17b1';
+// 18 (e2e/notebook.mjs): Jupyter notebooks: one edited and re-run (prose, code, outputs, a plot, a cell added and one removed),
+// one added, one left with a merge conflict (not JSON), and Jupyter's autosaved copy (not a document).
+export const SHA18 = 'a18a18a18a18a1';
+export const BASE18 = 'b18b18b18b18b1';
 const pageText = (n) => `# Page ${n}\n\n` + Array.from({ length: 40 }, (_, k) => `Page ${n}, paragraph ${k + 1}: enough words here to fill a line of the rendered page.`).join('\n\n') + '\n';
 const FIXPRS = {
   12: { title: 'Grow, reorder and move', sha: SHA12, base: BASE12, files: [
@@ -148,6 +152,12 @@ const FIXPRS = {
     { filename: 'docs/report.html', status: 'modified', old: fx('report.old.html'), new: fx('report.new.html'), patch: fx('report.html.patch') },
     { filename: 'web/app.html', status: 'added', new: fx('app.html') },
     { filename: 'templates/base.html', status: 'added', new: '<html><body>{% block content %}{% endblock %}</body></html>\n' },
+  ] },
+  18: { title: 'Re-run the revenue notebook', sha: SHA18, base: BASE18, files: [
+    { filename: 'docs/analysis.ipynb', status: 'modified', old: fx('analysis.old.ipynb'), new: fx('analysis.new.ipynb'), patch: fx('analysis.ipynb.patch') },
+    { filename: 'docs/scratch.ipynb', status: 'added', new: '{\n "cells": [\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "# Scratch\\n",\n    "\\n",\n    "Quick checks before the real run.\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "execution_count": null,\n   "metadata": {},\n   "outputs": [],\n   "source": [\n    "x = 1 + 1"\n   ]\n  }\n ],\n "metadata": {"language_info": {"name": "python"}},\n "nbformat": 4,\n "nbformat_minor": 5\n}\n' },
+    { filename: 'docs/broken.ipynb', status: 'added', new: '{\n "cells": [\n<<<<<<< HEAD\n  {"cell_type": "markdown", "metadata": {}, "source": ["# Ours"]}\n=======\n  {"cell_type": "markdown", "metadata": {}, "source": ["# Theirs"]}\n>>>>>>> main\n ]\n}\n' },
+    { filename: 'docs/.ipynb_checkpoints/analysis-checkpoint.ipynb', status: 'added', new: fx('analysis.new.ipynb') },
   ] },
 };
 // PR 14: math
@@ -447,8 +457,8 @@ export async function startFake() {
         if (u.searchParams.get('ref') === SHA10) return text(LINKS_NEW);
         if (u.searchParams.get('ref') === BASE10) return text(LINKS_OLD);
       }
-      { // PRs 12, 13, 16 and 17: one table, the same routes
-        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[2367])(\/[a-z]+)?$/.exec(u.pathname);
+      { // PRs 12, 13, 16, 17 and 18: one table, the same routes
+        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[23678])(\/[a-z]+)?$/.exec(u.pathname);
         const fp = m && FIXPRS[m[2]];
         if (fp && req.method === 'GET') {
           const rest = m[3] || '';

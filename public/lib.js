@@ -291,8 +291,8 @@ function clipLines(text, maxLines) {
 
 /** Source lines s..e (1-based) as the body of a ```diff block: `sign` ('+' or '-') before the lines `changed(n)` says the diff
  * really adds or removes, two spaces before the ones it only carries along (unchanged text that moved, or sits inside a change). */
-export function diffLines(lines, s, e, sign, changed) {
-  return lines.slice(s - 1, e).map((l, i) => `${changed(s + i) ? sign : ' '} ${l}`).join('\n');
+export function diffLines(lines, s, e, sign, changed, shown = (l) => l) {
+  return lines.slice(s - 1, e).map((l, i) => `${changed(s + i) ? sign : ' '} ${shown(l)}`).join('\n');
 }
 
 /**
@@ -1085,10 +1085,14 @@ export function removalPlan(rows, oldBlocks, newBlocks, similar = []) {
       return;
     }
     let at = lastPair; // the fixed point it follows: the last unchanged block before it, or the last pair
-    for (let i = 0; i < newBlocks.length && newBlocks[i].e <= afterNew; i++) if (fixed[i] && i > at) at = i;
+    for (let i = 0; i < newBlocks.length; i++) if (fixed[i] && i > at && newBlocks[i].e <= afterNew) at = i;
+    // shown before the next block, passing those that are on the page after the fixed point but in the file before it (a
+    // notebook draws a cell's output below its code, and the file holds it above): a removed cell goes after the cell above it
+    let before = at + 1;
+    while (at >= 0 && before < newBlocks.length && newBlocks[before].e < newBlocks[at].s) before++;
     const g = groups[groups.length - 1];
     if (g && g.pair === undefined && g.prev === at) g.old.push(j);
-    else groups.push({ old: [j], before: at + 1 < newBlocks.length ? at + 1 : -1, prev: at, afterNew });
+    else groups.push({ old: [j], before: before < newBlocks.length ? before : -1, prev: at, afterNew });
   });
   return { moved, groups };
 }

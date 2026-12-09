@@ -1,7 +1,7 @@
 # Rendering more formats: AsciiDoc, reStructuredText, HTML and diagram files
 
-Research notes, December 2026. Nothing here is built yet. Goal: review more of what a PR changes *rendered*, with comments
-working as they do for markdown. Out of scope for now: CSV/TSV, GeoJSON/TopoJSON, PDF, STL, notebooks.
+Research notes, December 2026 (what was built since is noted under *Order of work*). Goal: review more of what a PR changes *rendered*, with comments
+working as they do for markdown. Out of scope for now: CSV/TSV, GeoJSON/TopoJSON, PDF, STL; notebooks were out of scope here and are built since (below).
 
 ## Summary
 
@@ -201,7 +201,16 @@ to load as well is a separate decision.
    controls); GitHub's markdown CSS does not (the column is `.html-doc`, not `.markdown-body`).
    Not yet: click-to-load for images from other sites (they load as in markdown), width `@media` as `@container`, `rem`/`vh`
    against Rico's page, the old file's CSS for its removed blocks (they take the new file's), Firefox and Safari checks.
-5. **reStructuredText**: the most new code (WASM build, writer, GitHub's changes, reference harness) on the youngest dependencies.
+5. **Jupyter notebooks** (out of scope above, done since). *Built:* `public/ipynb.js`, no library: a JSON reader that keeps each
+   value's lines (JSON.parse forgets them), nbformat's one-string-per-line layout giving every cell line and output line its
+   own JSON line, the page's markdown renderer for markdown cells (stamps moved from the cell's lines to the file's), terminal
+   colours as classes. Outputs in nbconvert's order of preference; HTML outputs parsed on their own (a stray end tag stays in
+   its box) and sanitized with the page, their table rows stamped with the lines they are written on. The file holds a code
+   cell's outputs above its source (nbformat sorts keys), while the page draws them below: `removalPlan` passes blocks that
+   are on the page after a fixed point but in the file before it, and a selection's lines run over every block it touches.
+   Not yet: suggested edits are on the JSON lines (as GitHub applies them), cell ids are not used to follow moved cells, a
+   changed HTML output other than a table is drawn twice, widgets and Plotly charts are placeholders.
+6. **reStructuredText**: the most new code (WASM build, writer, GitHub's changes, reference harness) on the youngest dependencies.
 
 Each format follows the D2 port's method (`docs/d2-port.md`): a pinned reference implementation (Ruby Asciidoctor 2.0.26,
 `rest2html`), a corpus of real files, and a harness comparing output and line ranges in CI.
