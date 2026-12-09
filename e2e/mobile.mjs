@@ -376,7 +376,7 @@ try {
     assert.ok(y > 0 && y < 844, `the passage is on screen (${y})`);
   });
 
-  // ----- the "+" on the rail: with text selected, comment on the whole passage it is in -----
+  // ----- the "+" on the rail: with text selected, comment on the whole line, or the whole paragraph, it is in -----
   const GH = '.file-card[data-path="docs/github.md"]';
   const CX = '.file-card[data-path="docs/complex.md"]';
   const REM = '.file-card[data-path="docs/removed.md"]';
@@ -410,7 +410,7 @@ try {
     const chips = [...r.querySelectorAll('.m-chip')].map((x) => x.offsetTop);
     const all = [...r.querySelectorAll('.m-plus')];
     return all.map((x) => ({
-      label: x.getAttribute('aria-label'), wide: x.classList.contains('wide'), top: x.offsetTop, w: x.offsetWidth, h: x.offsetHeight,
+      label: x.getAttribute('aria-label'), para: x.classList.contains('para'), top: x.offsetTop, w: x.offsetWidth, h: x.offsetHeight,
       off: line ? Math.round(x.offsetTop + 18 - ((line.top + line.bottom) / 2 - base)) : null, // its middle against the middle of the selected line
       clear: [...chips, ...all.filter((y) => y !== x).map((y) => y.offsetTop)].every((t) => Math.abs(t - x.offsetTop) >= 36),
       seen: (() => { const q = x.getBoundingClientRect(); const e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return e === x || x.contains(e); })(),
@@ -421,7 +421,11 @@ try {
   const pending = () => page.evaluate(() => { const p = window.__rico.state.pending; return p && { side: p.side, start: p.start, end: p.end, quote: (p.quote || '').replace(/\s+/g, ' ').trim() }; });
   const cancel = async () => { await page.locator('#c-cancel').tap(); await page.locator('#composer').waitFor({ state: 'hidden' }); };
 
-  await step('no "+" on the rail until text is selected; then one beside the selected line, for the whole of its paragraph', async () => {
+  const LINE = { side: 'RIGHT', start: 5, end: 5, quote: 'Second paragraph is hard wrapped' };
+  const PARA = { side: 'RIGHT', start: 5, end: 6, quote: 'Second paragraph is hard wrapped across two lines for testing.' };
+  const tapPlus = async (card, para) => { await page.locator(`${card} .m-plus${para ? '.para' : ':not(.para)'}`).tap(); await page.locator('#composer').waitFor({ state: 'visible' }); return pending(); };
+
+  await step('no "+" on the rail until text is selected; then two beside the selected line: its whole line, and under it its whole paragraph', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
     await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
     await page.waitForTimeout(1500); // the files above have loaded: the rail is where it stays
@@ -429,39 +433,48 @@ try {
     const rest = await chipTops();
     await pick(PLAN, 'hard wrapped');
     const all = await pluses(PLAN);
-    assert.deepEqual(all.map((x) => [x.label, x.wide]), [['Comment on this whole paragraph', false]], JSON.stringify(all));
-    const [x] = all;
-    assert.ok(x.w >= 44 && x.h >= 36 && Math.abs(x.off) <= 6 && x.clear && x.seen, `a full tap target, on the line (the chip over it is 4px nearer than a chip's height), clear of the chips, not under anything: ${JSON.stringify(x)}`);
-    assert.deepEqual(await chipTops(), rest, 'no chip had to move for it');
-    assert.equal(await page.locator('.m-plus').count(), 1, 'only in the file the selection is in');
+    assert.deepEqual(all.map((x) => [x.label, x.para]), [['Comment on this whole line', false], ['Comment on this whole paragraph', true]], JSON.stringify(all));
+    assert.ok(Math.abs(all[0].off) <= 6 && all[1].top - all[0].top === 36, `on the line (the chip over it is 4px nearer than a chip's height), and the next place down: ${JSON.stringify(all)}`);
+    for (const x of all) assert.ok(x.w >= 44 && x.h >= 36 && x.clear && x.seen, `a full tap target, clear of the chips, not under anything: ${JSON.stringify(x)}`);
+    assert.equal(await page.locator('.m-plus').count(), 2, 'only in the file the selection is in');
     assert.equal(await page.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth) - 390) <= 0, true, 'no sideways scroll');
     await shot('8-plus');
-    // text nobody changed has one too (the comment is then posted on the file, as from the bar)
+    // a paragraph that is one line of the file: the line is the paragraph, so one "+". (Text nobody changed has it too.)
     await pick(PLAN, 'Far away');
     const far = await pluses(PLAN);
-    assert.ok(far.length === 1 && far[0].label === 'Comment on this whole paragraph' && Math.abs(far[0].off) <= 1, `nothing near it: exactly on the line ${JSON.stringify(far)}`);
-    // a selection that already is the whole paragraph: the bar's own Comment is that comment
+    assert.deepEqual(far.map((x) => [x.label, x.para]), [['Comment on this whole paragraph', true]], JSON.stringify(far));
+    assert.ok(Math.abs(far[0].off) <= 1, `nothing near it: exactly on the line ${JSON.stringify(far)}`);
+    assert.deepEqual(await chipTops(), rest, 'no chip had to move for it');
+    // a selection that already is the whole line has the paragraph left; one that is the whole paragraph has the bar's own Comment
+    await pick(PLAN, 'Second paragraph is hard wrapped');
+    assert.deepEqual(await labels(PLAN), ['Comment on this whole paragraph']);
     await pick(PLAN, 'Second paragraph', true);
     assert.deepEqual(await labels(PLAN), []);
   });
 
-  await step('a tap on the "+" opens the comment box on the whole passage; the selection, its bar and the "+" step aside', async () => {
+  await step('a tap on a "+" opens the comment box on the whole line, or the whole paragraph; the selection, its bar and the "+" step aside', async () => {
     await pick(PLAN, 'hard wrapped');
-    await page.locator(`${PLAN} .m-plus`).tap();
-    await page.locator('#composer').waitFor({ state: 'visible' });
-    assert.deepEqual(await pending(), { side: 'RIGHT', start: 5, end: 6, quote: 'Second paragraph is hard wrapped across two lines for testing.' });
-    assert.match(await page.innerText('#c-range'), /lines 5–6/);
+    assert.deepEqual(await tapPlus(PLAN, false), LINE);
+    assert.match(await page.innerText('#c-range'), /line 5$/);
     assert.equal(await page.locator('#selbar').isVisible(), false);
     assert.equal(await page.locator('.m-plus').count(), 0, 'no "+" to tap while a comment is being written');
-    await shot('9-plus-compose');
+    await shot('9-plus-line');
     await cancel();
     assert.equal(await page.locator('.m-plus').count(), 0, 'and none after: nothing is selected');
+    await pick(PLAN, 'two lines'); // the paragraph's other line
+    assert.deepEqual(await tapPlus(PLAN, false), { side: 'RIGHT', start: 6, end: 6, quote: 'across two lines for testing.' });
+    await cancel();
+    await pick(PLAN, 'hard wrapped');
+    assert.deepEqual(await tapPlus(PLAN, true), PARA);
+    assert.match(await page.innerText('#c-range'), /lines 5–6/);
+    await shot('9-plus-paragraph');
+    await cancel();
   });
 
   await step('a finger on the "+" may blink the selection out (a phone does that): the "+" stays until it has been pressed', async () => {
     await pick(PLAN, 'hard wrapped');
     await page.evaluate((c) => { // what a tap does on a phone, in its order: the finger lands, the selection goes, the finger lifts, the click comes
-      const b = document.querySelector(`${c} .m-plus`);
+      const b = document.querySelector(`${c} .m-plus.para`);
       window.__plus = b;
       b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true }));
       getSelection().removeAllRanges();
@@ -470,7 +483,7 @@ try {
     assert.equal(await page.evaluate(() => window.__plus.isConnected), true, 'still there for the click');
     await page.evaluate(() => { window.__plus.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', isPrimary: true })); window.__plus.click(); });
     await page.locator('#composer').waitFor({ state: 'visible' });
-    assert.deepEqual(await pending(), { side: 'RIGHT', start: 5, end: 6, quote: 'Second paragraph is hard wrapped across two lines for testing.' });
+    assert.deepEqual(await pending(), PARA);
     await cancel();
     // a press that is not followed by a click (the finger slid off): it goes with the selection, a moment later
     await pick(PLAN, 'hard wrapped');
@@ -478,8 +491,8 @@ try {
     await page.waitForFunction(() => !document.querySelector('.m-plus') && document.querySelector('#selbar').hidden, null, { timeout: 4000 });
   });
 
-  await step('the "+" goes when the selection does: the cross, Escape, a selection dropped, Comment from the bar, another view; a new selection moves it', async () => {
-    const up = async () => { await pick(PLAN, 'hard wrapped'); assert.equal(await page.locator(`${PLAN} .m-plus`).count(), 1); };
+  await step('the "+" go when the selection does: the cross, Escape, a selection dropped, Comment from the bar, another view; a new selection moves them', async () => {
+    const up = async () => { await pick(PLAN, 'hard wrapped'); assert.equal(await page.locator(`${PLAN} .m-plus`).count(), 2); };
     const gone = () => page.waitForFunction(() => !document.querySelector('.m-plus'), null, { timeout: 4000 });
     await up();
     await page.locator('#sb-clear').tap();
@@ -496,7 +509,7 @@ try {
     await gone();
     assert.equal((await pending()).quote, 'hard wrapped', 'the bar still comments on the words selected');
     await cancel();
-    // another selection: the one "+" is beside that line now
+    // another selection: the "+" is beside that line now
     await up();
     const before = (await pluses(PLAN))[0].top;
     await pick(PLAN, 'Far away');
@@ -515,30 +528,23 @@ try {
   });
 
   await step('chips in the way: the "+" has the selected line, the chips stand lower for as long, and go back', async () => {
-    // "item two" has a thread chip on its line, a line under "item one" (which has the chip of the comment placed there)
+    // "item one" has the chip of the comment placed there, "item two" a thread's, a line under it
     const rest = await chipTops();
     await pick(PLAN, 'one');
     let all = await pluses(PLAN);
-    assert.deepEqual(all.map((x) => x.label), ['Comment on this whole list item', 'Comment on this whole list'], JSON.stringify(all));
-    assert.ok(Math.abs(all[0].off) <= 6 && all[1].top - all[0].top === 36 && all.every((x) => x.clear && x.seen), JSON.stringify(all));
+    assert.deepEqual(all.map((x) => x.label), ['Comment on this whole list item'], `an item that is one line: ${JSON.stringify(all)}`);
+    assert.ok(Math.abs(all[0].off) <= 6 && all[0].clear && all[0].seen, JSON.stringify(all));
     const moved = await chipTops();
     assert.ok(moved.every((t, i) => t >= rest[i]) && moved.some((t, i) => t > rest[i]), `chips stepped down, none up: ${rest} -> ${moved}`);
     const order = await page.$$eval(`${PLAN} .m-rail > *`, (xs) => xs.map((x) => x.offsetTop));
     assert.deepEqual(order, [...order].sort((a, b) => a - b), 'the rail reads down the page');
     await shot('10-plus-beside-chips');
-    await page.locator(`${PLAN} .m-plus:not(.wide)`).tap();
-    await page.locator('#composer').waitFor({ state: 'visible' });
-    assert.deepEqual(await pending(), { side: 'RIGHT', start: 8, end: 8, quote: 'item one' });
+    assert.deepEqual(await tapPlus(PLAN, true), { side: 'RIGHT', start: 8, end: 8, quote: 'item one' });
     assert.deepEqual(await chipTops(), rest, 'the chips are back where they stand');
     await cancel();
-    // all of the item selected: the "+" left is the one for the list
+    // all of the item selected: nothing to widen it to
     await pick(PLAN, 'item one', true);
-    all = await pluses(PLAN);
-    assert.ok(all.length === 1 && all[0].label === 'Comment on this whole list' && all[0].wide && all[0].clear && all[0].seen, JSON.stringify(all));
-    await page.locator(`${PLAN} .m-plus.wide`).tap();
-    await page.locator('#composer').waitFor({ state: 'visible' });
-    assert.deepEqual(await pending(), { side: 'RIGHT', start: 8, end: 9, quote: 'item one item two' });
-    await cancel();
+    assert.deepEqual(await labels(PLAN), []);
     // a chip that moved is still that passage's chip
     await pick(PLAN, 'one');
     await page.locator(`${PLAN} .m-chip`).last().tap();
@@ -550,11 +556,10 @@ try {
     assert.deepEqual(await chipTops(), rest);
   });
 
-  await step('a comment posted from a "+": the passage has a chip, and a selection in it a "+" that stands clear of that chip', async () => {
+  await step('a comment posted from a "+": the passage has a chip, and a selection in it its "+", clear of that chip', async () => {
     const chips = await page.locator(`${PLAN} .m-rail .m-chip`).count();
     await pick(PLAN, 'hard wrapped');
-    await page.locator(`${PLAN} .m-plus`).tap();
-    await page.locator('#composer').waitFor({ state: 'visible' });
+    await tapPlus(PLAN, true);
     await page.fill('#c-body', 'About the whole paragraph.');
     await page.locator('#c-add').tap();
     await page.waitForFunction(([c, n]) => document.querySelectorAll(`${c} .m-rail .m-chip`).length > n, [PLAN, chips], { timeout: 8000 });
@@ -562,79 +567,97 @@ try {
     assert.equal(await page.locator('.m-plus').count(), 0);
     await pick(PLAN, 'two lines');
     const all = await pluses(PLAN);
-    assert.ok(all.every((x) => x.clear && x.seen), JSON.stringify(all));
+    assert.ok(all.length === 2 && all.every((x) => x.clear && x.seen), JSON.stringify(all));
   });
 
-  await step('in a table, a list or a quote there are two: the row, item or paragraph, and under it one for all of the table, list or quote', async () => {
+  await step('line and paragraph in a table, a callout, a folded section, a list, a quote, a code block', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/github.md`);
     await page.waitForSelector(`${GH} .rico-doc [data-l]`, { timeout: 10000 });
     await page.waitForTimeout(1500);
     assert.equal(await page.locator('.m-plus').count(), 0);
+    // a table row is a line of the file: one "+", for the row
     await pick(GH, 'Center');
-    let all = await pluses(GH);
-    assert.deepEqual(all.map((x) => [x.label, x.wide]), [['Comment on this whole table row', false], ['Comment on this whole table', true]], JSON.stringify(all));
-    assert.ok(Math.abs(all[0].off) <= 1 && all[1].top - all[0].top === 36 && all.every((x) => x.clear && x.seen), JSON.stringify(all));
-    await page.locator(`${GH} .file-header`).scrollIntoViewIfNeeded();
-    await pick(GH, 'Center');
-    await shot('11-plus-table');
-    await page.locator(`${GH} .m-plus.wide`).tap();
-    await page.locator('#composer').waitFor({ state: 'visible' });
-    let p = await pending();
-    assert.ok(p.end - p.start === 2 && /^Left/.test(p.quote) && /\bc$/.test(p.quote), `the heading row to the last row: ${JSON.stringify(p)}`);
+    assert.deepEqual(await labels(GH), ['Comment on this whole table row']);
+    assert.deepEqual(await tapPlus(GH, true), { side: 'RIGHT', start: 17, end: 17, quote: 'Left | Center | Right' });
     await cancel();
-    await pick(GH, 'Center');
-    await page.locator(`${GH} .m-plus:not(.wide)`).tap();
-    await page.locator('#composer').waitFor({ state: 'visible' });
-    p = await pending();
-    assert.ok(p.end === p.start && /^Left.*Right$/.test(p.quote), JSON.stringify(p));
-    await cancel();
-    // a callout is its one paragraph under a title that is not text of the file: the same lines, so one "+"
     await pick(GH, 'Useful information');
     assert.deepEqual(await labels(GH), ['Comment on this whole paragraph']);
-    // the one line of a folded section that shows is no passage of its own; what it hides has no "+" either
+    // the one line of a folded section that shows
     await pick(GH, 'Click to');
-    assert.deepEqual(await labels(GH), []);
-    // a nested list: the item, and the whole top-level list, from its first line
+    assert.deepEqual(await labels(GH), ['Comment on this whole summary']);
+    assert.deepEqual(await tapPlus(GH, true), { side: 'RIGHT', start: 22, end: 22, quote: 'Click to expand' });
+    await cancel();
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/complex.md`);
     await page.waitForSelector(`${CX} .rico-doc [data-l]`, { timeout: 10000 });
     await page.waitForTimeout(1500);
-    await pick(CX, 'Deeply nested');
-    assert.deepEqual(await labels(CX), ['Comment on this whole list item', 'Comment on this whole list']);
-    await page.locator(`${CX} .m-plus.wide`).tap();
-    await page.locator('#composer').waitFor({ state: 'visible' });
-    p = await pending();
-    assert.ok(p.start === 10 && p.end === 18 && /emphasis$/.test(p.quote), `from the list's first line to its last: ${JSON.stringify(p)}`);
+    // a list item that wraps over two lines of the file and holds a list of its own: the line, and the item's own words
+    await pick(CX, 'also wraps');
+    const all = await pluses(CX);
+    assert.deepEqual(all.map((x) => x.label), ['Comment on this whole line', 'Comment on this whole list item'], JSON.stringify(all));
+    assert.ok(Math.abs(all[0].off) <= 1 && all[1].top - all[0].top === 36 && all.every((x) => x.clear && x.seen), JSON.stringify(all));
+    await shot('11-plus-nested-item');
+    assert.deepEqual(await tapPlus(CX, false), { side: 'RIGHT', start: 13, end: 13, quote: 'Nested item two that also wraps' });
     await cancel();
-    await pick(CX, 'Second quoted');
-    all = await pluses(CX);
-    assert.deepEqual(all.map((x) => x.label), ['Comment on this whole paragraph', 'Comment on this whole quote'], JSON.stringify(all));
-    assert.ok(all.every((x) => x.clear && x.seen) && Math.abs(all[0].off) <= 1, JSON.stringify(all));
+    await pick(CX, 'also wraps');
+    assert.deepEqual(await tapPlus(CX, true), { side: 'RIGHT', start: 13, end: 14, quote: 'Nested item two that also wraps onto another line' });
+    await cancel();
+    await pick(CX, 'quoted paragraph that');
+    assert.deepEqual(await labels(CX), ['Comment on this whole line', 'Comment on this whole paragraph']);
+    assert.deepEqual(await tapPlus(CX, false), { side: 'RIGHT', start: 48, end: 48, quote: 'A quoted paragraph that wraps' });
+    await cancel();
+    await pick(CX, 'quoted paragraph that');
+    assert.deepEqual(await tapPlus(CX, true), { side: 'RIGHT', start: 48, end: 49, quote: 'A quoted paragraph that wraps across two source lines.' });
+    await cancel();
+    // code is quoted by the line as it is: a selection in a line is that line already, and the "+" is for the block
+    await pick(CX, 'second line');
+    assert.deepEqual(await labels(CX), ['Comment on this whole code block']);
+    assert.deepEqual(await tapPlus(CX, true), { side: 'RIGHT', start: 39, end: 40, quote: 'plain tilde fence second line' });
+    await cancel();
+    // a selection over two blocks: their lines are the blocks here, so one "+" for both
+    await page.evaluate((c) => { const find = (t) => { const w = document.createTreeWalker(document.querySelector(`${c} .rico-doc`), NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) { const i = n.data.indexOf(t); if (i >= 0) return [n, i]; } }; const a = find('Second top'), z = find('top level item with'); const r = document.createRange(); r.setStart(a[0], a[1] + 7); r.setEnd(z[0], z[1] + 3); getSelection().removeAllRanges(); getSelection().addRange(r); }, CX);
+    await page.waitForFunction(() => /2 words selected/.test(document.querySelector('#sb-info').textContent), null, { timeout: 4000 });
+    await page.waitForTimeout(300);
+    assert.deepEqual(await labels(CX), ['Comment on the whole of these passages']);
+    const two = await tapPlus(CX, true);
+    assert.ok(/^Second top level item/.test(two.quote) && /emphasis$/.test(two.quote) && two.end > two.start, JSON.stringify(two));
+    await cancel();
   });
 
-  await step('removed text: its "+" comments on the old lines; the list a removed item is shown in is not removed text', async () => {
+  await step('a selection across a nested list quotes the words of the items that hold the lists too', async () => {
+    // (they were left out: an item with a list in it is not a leaf of the page)
+    await page.evaluate((c) => { const find = (t) => { const w = document.createTreeWalker(document.querySelector(`${c} .rico-doc`), NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) { const i = n.data.indexOf(t); if (i >= 0) return [n, i]; } }; const a = find('Top level item'), z = find('Another ordered'); a[0].parentElement.scrollIntoView({ block: 'center' }); const r = document.createRange(); r.setStart(a[0], a[1]); r.setEnd(z[0], z[1] + 7); getSelection().removeAllRanges(); getSelection().addRange(r); }, CX);
+    await page.waitForFunction(() => /^Lines 10–\d+ · /.test(document.querySelector('#sb-info').textContent), null, { timeout: 4000 });
+    await page.locator('#sb-comment').tap();
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    const p = await pending();
+    assert.equal(p.quote, 'Top level item with a long sentence that wraps onto a second source line Nested item one Nested item two that also wraps onto another line Deeply nested ordered item Another', JSON.stringify(p));
+    await cancel();
+    await pick(CX, 'also wraps');
+    await page.locator('#sb-comment').tap();
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    assert.equal((await pending()).quote, 'also wraps');
+    await cancel();
+  });
+
+  await step('removed text: its "+" comment on the old lines; a paragraph drawn with its old words struck is its new words', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/removed.md`);
     await page.waitForSelector(`${REM} .rico-doc [data-l]`, { timeout: 10000 });
     await page.waitForTimeout(1500);
-    await pick(REM, 'old');
-    assert.deepEqual(await labels(REM), ['Comment on this whole code block']);
-    await page.locator(`${REM} .m-plus`).tap();
-    await page.locator('#composer').waitFor({ state: 'visible' });
-    assert.deepEqual(await pending(), { side: 'LEFT', start: 19, end: 19, quote: 'old();' });
+    await pick(REM, 'removed entirely');
+    assert.deepEqual(await labels(REM), ['Comment on this whole paragraph']);
+    assert.deepEqual(await tapPlus(REM, true), { side: 'LEFT', start: 5, end: 5, quote: 'This paragraph was removed entirely.' });
     await cancel();
     await pick(REM, 'removed ite');
-    assert.ok(!(await labels(REM)).includes('Comment on this whole list'), 'no "+" for the new list from a removed item');
-    // from an item that is in the file: the whole list, a comment on the new lines even where the list begins with a removed item
-    await page.evaluate((c) => { const li = [...document.querySelectorAll(`${c} .rico-doc li`)].find((l) => l.textContent.trim() === 'removed item'); li.parentElement.prepend(li); }, REM);
-    await pick(REM, 'keep tw');
-    assert.ok((await labels(REM)).includes('Comment on this whole list'));
-    await page.locator(`${REM} .m-plus.wide`).tap();
-    await page.locator('#composer').waitFor({ state: 'visible' });
-    const p = await pending();
-    assert.ok(p.side === 'RIGHT' && /^keep one/.test(p.quote) && /added item$/.test(p.quote), JSON.stringify(p));
+    assert.deepEqual(await labels(REM), ['Comment on this whole list item']);
+    assert.deepEqual(await tapPlus(REM, true), { side: 'LEFT', start: 8, end: 8, quote: 'removed item' });
+    await cancel();
+    await pick(REM, 'wording');
+    assert.deepEqual(await labels(REM), ['Comment on this whole paragraph'], 'one line in each file: not offered twice');
+    assert.deepEqual(await tapPlus(REM, true), { side: 'RIGHT', start: 14, end: 14, quote: 'New wording of the closing paragraph.' });
     await cancel();
   });
 
-  await step('a narrow desktop window, mouse and keyboard: the "+" is a button like any other', async () => {
+  await step('a narrow desktop window, mouse and keyboard: the "+" are buttons like any other', async () => {
     const desk = await browser.newContext({ viewport: { width: 600, height: 800 } });
     const was = page;
     page = await desk.newPage();
@@ -644,38 +667,38 @@ try {
       await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
       await page.waitForTimeout(1500);
       const box = await page.evaluate((c) => { const tw = document.createTreeWalker(document.querySelector(`${c} .rico-doc`), NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const i = n.nodeValue.indexOf('hard wrapped'); if (i < 0) continue; n.parentElement.scrollIntoView({ block: 'center' }); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 12); const q = r.getBoundingClientRect(); return { x: q.left, y: q.top + q.height / 2, w: q.width }; } }, PLAN);
-      await page.mouse.move(box.x + 1, box.y); await page.mouse.down(); await page.mouse.move(box.x + box.w - 1, box.y, { steps: 5 }); await page.mouse.up(); // a drag across the words
-      await page.locator(`${PLAN} .m-plus`).waitFor({ timeout: 4000 });
+      const drag = async () => { await page.mouse.move(box.x + 1, box.y); await page.mouse.down(); await page.mouse.move(box.x + box.w - 1, box.y, { steps: 5 }); await page.mouse.up(); await page.locator(`${PLAN} .m-plus.para`).waitFor({ timeout: 4000 }); }; // a drag across the words
+      await drag();
       assert.equal(await page.evaluate(() => getSelection().toString()), 'hard wrapped');
-      // a mouse can ask what it is: the tooltip says, on screen, and goes with the pointer, and with the "+"
-      await page.locator(`${PLAN} .m-plus`).hover();
-      await page.waitForFunction(() => { const t = document.querySelector('#tip'); return t && !t.hidden && t.textContent === 'Comment on this whole paragraph'; }, null, { timeout: 4000 });
+      // a mouse can ask what each is: the tooltip says, on screen, and goes with the pointer, and with the "+"
+      const tipIs = (t) => page.waitForFunction((t) => { const e = document.querySelector('#tip'); return e && (t == null ? e.hidden : !e.hidden && e.textContent === t); }, t, { timeout: 4000 });
+      await page.locator(`${PLAN} .m-plus:not(.para)`).hover();
+      await tipIs('Comment on this whole line');
+      await page.locator(`${PLAN} .m-plus.para`).hover();
+      await tipIs('Comment on this whole paragraph');
       const tip = await page.locator('#tip').boundingBox();
       assert.ok(tip.x >= 0 && tip.x + tip.width <= 600, `the tooltip is on screen: ${JSON.stringify(tip)}`);
       await page.screenshot({ path: path.join(root, 'e2e', 'mobile-12-plus-narrow-desktop.png') });
-      await page.mouse.move(box.x, box.y + 60);
-      await page.waitForFunction(() => document.querySelector('#tip').hidden, null, { timeout: 4000 });
-      await page.locator(`${PLAN} .m-plus`).hover();
-      await page.waitForFunction(() => !document.querySelector('#tip').hidden, null, { timeout: 4000 });
-      await page.keyboard.press('Escape'); // the selection goes, the "+" with it, and its tooltip
+      await page.mouse.move(box.x, box.y + 90);
+      await tipIs(null);
+      await page.locator(`${PLAN} .m-plus.para`).hover();
+      await tipIs('Comment on this whole paragraph');
+      await page.keyboard.press('Escape'); // the selection goes, the "+" with it, and the tooltip
       await page.waitForFunction(() => !document.querySelector('.m-plus') && document.querySelector('#tip').hidden, null, { timeout: 4000 });
       assert.equal(await page.evaluate(() => getSelection().toString()), '');
-      await page.mouse.move(box.x + 1, box.y); await page.mouse.down(); await page.mouse.move(box.x + box.w - 1, box.y, { steps: 5 }); await page.mouse.up();
-      await page.locator(`${PLAN} .m-plus`).waitFor({ timeout: 4000 });
-      await page.locator(`${PLAN} .m-plus`).click();
+      await drag();
+      await page.locator(`${PLAN} .m-plus:not(.para)`).click();
       await page.locator('#composer').waitFor({ state: 'visible' });
-      assert.deepEqual(await pending(), { side: 'RIGHT', start: 5, end: 6, quote: 'Second paragraph is hard wrapped across two lines for testing.' });
+      assert.deepEqual(await pending(), LINE);
       await page.keyboard.press('Escape');
       await page.locator('#composer').waitFor({ state: 'hidden' });
       // and a click in the text that drops the selection takes the "+" with it
-      await page.mouse.move(box.x + 1, box.y); await page.mouse.down(); await page.mouse.move(box.x + box.w - 1, box.y, { steps: 5 }); await page.mouse.up();
-      await page.locator(`${PLAN} .m-plus`).waitFor({ timeout: 4000 });
+      await drag();
       await page.mouse.click(box.x + 3, box.y);
       await page.waitForFunction(() => !document.querySelector('.m-plus'), null, { timeout: 4000 });
       // wider than a phone: no rail, no "+"
       await page.setViewportSize({ width: 1200, height: 800 });
       await page.waitForTimeout(500);
-      await page.mouse.move(box.x, box.y);
       await page.evaluate((c) => { const tw = document.createTreeWalker(document.querySelector(`${c} .rico-doc`), NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const i = n.nodeValue.indexOf('hard wrapped'); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 12); getSelection().removeAllRanges(); getSelection().addRange(r); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); return; } }, PLAN);
       await page.waitForTimeout(600);
       assert.equal(await page.locator('.m-plus').count(), 0);

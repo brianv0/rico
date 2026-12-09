@@ -144,55 +144,28 @@ export function createPhone(api) {
     return v.rail;
   }
 
-  // ----- "+": comment on the whole passage the selection is in -----
-  // Nothing of this shows until text is selected. Then the rail has a "+" beside the selection's line, for the whole of the block it
-  // is in ("this paragraph", "this list item"; every block the selection touches), and, where that block sits in a bigger one (a
-  // list, a table, a quote), a second one under it for all of that. A thread chip that would be in their way stands a place lower
-  // for as long (chips are pushed down past each other the same way). They go when the selection does.
-  let picked = null; // {v, range}: the selection that is up
-  const isLeaf = (b) => !b.querySelector('[data-l]');
-  // inside a closed <details> (whose summary is the one line of it that shows): it has a box, but is not on the page
-  const folded = (b) => { for (let d = b.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) if (!d.querySelector(':scope > summary')?.contains(b)) return true; return false; };
-  const contents = (a, z = a) => { const r = document.createRange(); r.selectNodeContents(a); if (z !== a) { const t = document.createRange(); t.selectNodeContents(z); r.setEnd(t.endContainer, t.endOffset); } return r; };
-  const words = (r) => r.toString().replace(/\s+/g, ' ').trim();
-  const NOUN = { P: 'paragraph', LI: 'list item', TR: 'table row', PRE: 'code block', CODE: 'code block', FIGURE: 'figure', UL: 'list', OL: 'list', TABLE: 'table', BLOCKQUOTE: 'quote', DETAILS: 'section' };
-  const noun = (e) => NOUN[e.tagName] || (/^H[1-6]$/.test(e.tagName) ? 'heading' : e.classList.contains('markdown-alert') ? 'callout' : 'passage');
-  /** -> [{range, block, label, wide}]: the selection's own block(s) first, then the block they sit in. */
+  // ----- "+": comment on the whole line, or the whole paragraph, the selection is in -----
+  // Nothing of this shows until text is selected. Then the rail has, beside the selection's line, a "+" for the whole of the
+  // file's line(s) it is on, and under it one for the whole of its block (a paragraph, a list item, a table row, a code block).
+  // One of them where the line is the paragraph, or the selection already is the line. A thread chip that would be in their way
+  // stands a place lower for as long (chips are pushed down past each other the same way). They go when the selection does.
+  let picked = null; // {v, range, passages}: the selection that is up, and what its "+" are for
+  const NOUN = { P: 'paragraph', LI: 'list item', TR: 'table row', PRE: 'code block', CODE: 'code block', FIGURE: 'figure', TABLE: 'table', DETAILS: 'section' };
+  const noun = (e) => (e.tagName === 'DETAILS' && e.querySelector('[data-l]') ? 'summary' : NOUN[e.tagName] || (/^H[1-6]$/.test(e.tagName) ? 'heading' : 'passage')); // (a section that holds blocks: the words of its own are its summary)
+  /** -> [{range, label, para}]: the selection's line(s), whole, then its block(s), whole. Called with the selection's view current. */
   function plusPassages(v, range) {
-    if (!v.doc || !v.doc.contains(range.commonAncestorContainer)) return []; // the text was drawn again: that selection is gone
-    // the leaf blocks the selection has text of (a selection that ends at the very start of the next block does not have any of it)
-    const onPage = (b) => isLeaf(b) && !b.closest('.away') && b.getClientRects().length && !folded(b);
-    let hit = [...v.doc.querySelectorAll('[data-l]')].filter((b) => {
-      if (!range.intersectsNode(b) || !onPage(b)) return false;
-      const r = contents(b);
-      return range.compareBoundaryPoints(Range.START_TO_END, r) > 0 && range.compareBoundaryPoints(Range.END_TO_START, r) < 0;
-    });
-    if (!hit.length) return [];
-    const rm = !!hit[0].closest('.rm'); // removed blocks are the old file's: they are with a selection only if it began in one
-    hit = hit.filter((b) => !!b.closest('.rm') === rm);
-    const first = hit[0];
-    const last = hit[hit.length - 1];
-    const own = contents(first, last);
-    const said = words(range);
+    if (!v.doc || !v.doc.contains(range.commonAncestorContainer)) return [];
+    // what each would comment on: the same lines with the same quote is the same comment, and is offered once (the selection's own is the bar's)
+    const said = api.describeSelection(range);
+    if (!said) return [];
+    const same = (a, b) => !!a && !!b && a.side === b.side && a.start === b.start && a.end === b.end && (a.quote || '').replace(/\s+/g, ' ').trim() === (b.quote || '').replace(/\s+/g, ' ').trim();
     const out = [];
-    if (words(own) !== said) out.push({ range: own, block: first, label: `Comment on ${first === last ? `this whole ${noun(first)}` : 'the whole of these passages'}`, wide: false });
-    const topOf = (b) => { let t = b; for (let e = b.parentElement; e && e !== v.doc; e = e.parentElement) if (e.dataset.l) t = e; return t; }; // the outermost block (what wraps removed blocks is not one)
-    const top = topOf(first);
-    const lines = (a, z = a) => `${a.dataset.l.split('-')[0]}-${z.dataset.l.split('-').pop()}`;
-    if (top !== first && top === topOf(last) && !folded(top) && lines(top) !== lines(first, last)) { // a callout is its one paragraph and a title that is not text of the file: the same lines
-      // all of it, less what is of the other file at either end (a list that begins with a removed item: the comment is on the new
-      // lines); and for removed text, only a block that was removed whole
-      const leaves = [...top.querySelectorAll('[data-l]')].filter(onPage);
-      const other = (b) => !!b.closest('.rm') !== rm;
-      if (rm && leaves.some(other)) return out;
-      const all = contents(top);
-      const a = leaves.findIndex((b) => !other(b));
-      const z = leaves.findLastIndex((b) => !other(b));
-      if (a > 0) all.setStartAfter(leaves[a - 1]);
-      if (z < leaves.length - 1) all.setEndBefore(leaves[z + 1]);
-      const t = words(all);
-      if (t !== words(own) && t !== said) out.push({ range: all, block: top, label: `Comment on this whole ${noun(top)}`, wide: true });
-    }
+    const blocks = api.wholeBlocks(range);
+    const para = blocks && api.describeSelection(blocks.range);
+    const lines = api.wholeLines(range);
+    const line = lines && api.describeSelection(lines);
+    if (line && !same(line, said) && !same(line, para)) out.push({ range: lines, label: `Comment on ${line.start === line.end ? 'this whole line' : 'these whole lines'}`, para: false });
+    if (para && !same(para, said)) out.push({ range: blocks.range, label: `Comment on ${blocks.first === blocks.last ? `this whole ${noun(blocks.first)}` : 'the whole of these passages'}`, para: true });
     return out;
   }
 
@@ -202,13 +175,13 @@ export function createPhone(api) {
     for (const x of v.rail.querySelectorAll('.m-plus')) x.remove();
     const base = v.margin.parentElement.getBoundingClientRect().top;
     const items = [];
-    const passages = picked && picked.v === v ? plusPassages(v, picked.range) : [];
+    const passages = picked && picked.v === v && v.doc?.contains(picked.range.commonAncestorContainer) ? picked.passages : []; // (the text drawn again: that selection is gone)
     if (passages.length) {
-      const line = [...picked.range.getClientRects()].find((r) => r.width > 0 && r.height > 0) || passages[0].block.getBoundingClientRect();
+      const line = [...picked.range.getClientRects()].find((r) => r.width > 0 && r.height > 0) || picked.range.getBoundingClientRect();
       const want = (line.top + line.bottom) / 2 - base - CHIP_GAP / 2; // its middle on the middle of the selection's first line
       // (the same place for both: they come first here, so they stand together, in this order, ahead of a chip that wants that place)
       for (const p of passages) {
-        const b = makeBtn(`m-plus${p.wide ? ' wide' : ''}`, p.label, (p.wide ? icon('unfold', { size: 12 }) : '') + icon('plus', { size: 12 }), () => commentOn(v, p));
+        const b = makeBtn(`m-plus${p.para ? ' para' : ''}`, p.label, (p.para ? '<span class="m-pil" aria-hidden="true">\u00b6</span>' : '') + icon('plus', { size: 12 }), () => commentOn(v, p));
         b.dataset.tip = p.label; b.dataset.tipHover = ''; // for a mouse in a narrow window; a finger has the comment box to say what it took
         items.push({ b, want });
       }
@@ -222,10 +195,11 @@ export function createPhone(api) {
   /** Called when a selection's bar goes up (v, its range) or away (nothing): the "+" follows the selection. */
   function selection(v, range) {
     const was = picked;
-    picked = v && range ? { v, range } : null;
+    picked = v && range && mq.matches ? { v, range, passages: null } : null; // (a wide window has no rail: nothing to work out)
     // the same selection, said again (the bar is shown again when a selection settles): its "+" stays the button it is, for a finger already on it
     const same = (a, b) => { try { return a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0; } catch { return false; } }; // (ranges of two documents do not compare)
-    if (was && picked && was.v === picked.v && same(was.range, picked.range) && v.rail?.querySelector('.m-plus')) return;
+    if (was && picked && was.v === picked.v && same(was.range, picked.range)) { picked.passages = was.passages; if (v.rail?.querySelector('.m-plus')) return; }
+    if (picked && !picked.passages) picked.passages = plusPassages(v, range);
     for (const x of new Set([was?.v, picked?.v])) if (x) arrange(x);
   }
 

@@ -1123,7 +1123,9 @@ const overlaps = (b, s, e) => b.s <= e && b.e >= s;
 const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) => !e.querySelector('[data-l]'));
 // What a comment can be about, in page order: the leaves, and for a folded section its summary. The section's own lines
 // (<details>, <summary>) are no leaf, since what is folded away has blocks of its own, but they are drawn: as the summary.
-const textBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : null)).filter(Boolean);
+// (a list item that holds a nested list is one too, for the words of its own, which come before that list)
+const ownWords = (li) => { for (let n = li.firstChild; n; n = n.nextSibling) { if (n.nodeType === 1 && (n.dataset.l || n.querySelector('[data-l]'))) return false; if (/\S/.test(n.textContent)) return true; } return false; };
+const textBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : e.tagName === 'LI' && ownWords(e) ? e : null)).filter(Boolean);
 const linesEl = (e) => (e.dataset.l ? e : e.parentElement); // a summary's lines are written on its <details>
 
 // Put the blocks that were removed back where they were, in red, like GitHub's rich diff; then mark the lines code blocks gained.
@@ -2620,7 +2622,7 @@ const MAX_SLOPE = 4; // synced margin: the cards never move more than this many 
 const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
-const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => { hideSelbar(); showComposer(s); }, startFileComment: (v) => startFileComment(v, null, { stay: true }) });
+const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), wholeLines: (r) => wholeLines(r), wholeBlocks: (r) => wholeBlocks(r), showComposer: (s) => { hideSelbar(); showComposer(s); }, startFileComment: (v) => startFileComment(v, null, { stay: true }) });
 
 createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
 const inbox = createInbox({ // every thread in the PR on one screen; a tap goes to that passage's threads
@@ -3125,6 +3127,63 @@ function lineAt(node, offset, which) {
   });
 }
 
+// ----- a selection made whole: all of its line(s), all of its block(s) (the phone's "+" comment on these) -----
+// The words of the block a text node is in, as that node's file reads them: in a merged paragraph the other file's words are not
+// counted, and an item that holds a nested list has its own words only. -> [{node, s, e}]
+function blockWords(node) {
+  const block = node.parentElement.closest('[data-l]');
+  const old = inDel(node);
+  const skip = block.classList.contains('wmerge') ? (old ? NOT_OLD : NOT_NEW) : block.classList.contains('cmerge') ? (old ? '.cadd, .wa' : '.cdel, .wdel') : null;
+  const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  const out = [];
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.parentElement.closest('[data-l]') !== block || n.parentElement.closest('.away') || (skip && n.parentElement.closest(skip))) continue;
+    for (const m of n.data.matchAll(/\S+/g)) out.push({ node: n, s: m.index, e: m.index + m[0].length });
+  }
+  return out;
+}
+// From the start of one word to the end of another. A formula's text is its source, and is one word: the range goes around it.
+function wordsRange(from, to) {
+  const out = document.createRange();
+  const fa = from.node.parentElement.closest('.math');
+  const fz = to.node.parentElement.closest('.math');
+  if (fa) out.setStartBefore(fa); else out.setStart(from.node, from.s);
+  if (fz) out.setEndAfter(fz); else out.setEnd(to.node, to.e);
+  return out.collapsed ? null : out;
+}
+// the words of the blocks a selection begins and ends in
+function endWords(range) {
+  const sp = textSpan(range);
+  if (!sp || !sp.first.node.parentElement.closest('[data-l]') || !sp.last.node.parentElement.closest('[data-l]')) return null;
+  const head = blockWords(sp.first.node);
+  const one = sp.last.node.parentElement.closest('[data-l]') === sp.first.node.parentElement.closest('[data-l]') && inDel(sp.last.node) === inDel(sp.first.node);
+  const tail = one ? head : blockWords(sp.last.node);
+  return head.length && tail.length ? { sp, head, tail } : null;
+}
+/** The whole source lines a selection touches, as a range over the text: from the first word on its first line to the last word on
+ * its last line. null: no text. */
+function wholeLines(range) {
+  const w = endWords(range);
+  if (!w) return null;
+  const { sp, head, tail } = w;
+  const a = lineAt(sp.first.node, sp.first.s, 'start');
+  const z = lineAt(sp.last.node, sp.last.e, 'end');
+  if (a == null || z == null) return null;
+  // lines only go up along the text: the first word that is on line a or later, the last that is on line z or earlier
+  let lo = 0, hi = head.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (lineAt(head[m].node, head[m].s, 'start') >= a) hi = m; else lo = m + 1; }
+  const from = head[lo];
+  lo = 0; hi = tail.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (lineAt(tail[m].node, tail[m].e, 'end') <= z) lo = m; else hi = m - 1; }
+  return wordsRange(from, tail[lo]);
+}
+/** The whole block(s) a selection is in, first word to last. -> {range, first, last (the blocks)} or null. */
+function wholeBlocks(range) {
+  const w = endWords(range);
+  const r = w && wordsRange(w.head[0], w.tail[w.tail.length - 1]);
+  return r ? { range: r, first: w.sp.first.node.parentElement.closest('[data-l]'), last: w.sp.last.node.parentElement.closest('[data-l]') } : null;
+}
+
 // Fenced code (markdown): language and the source lines between the fences.
 function fenceInfo(b, lines = state.lines) {
   const open = lines[b.s - 1] || '';
@@ -3143,6 +3202,9 @@ function segmentsFor(range, opts = {}) {
   for (const el of leaves) {
     const r = document.createRange();
     r.selectNodeContents(el);
+    const inner = el.tagName === 'LI' ? el.querySelector('[data-l]') : null; // an item that holds a nested list: its own words, on its own lines
+    if (inner) r.setEndBefore(inner);
+    if (inner && range.compareBoundaryPoints(Range.END_TO_START, r) >= 0) continue; // (the selection begins after them, in the nested list)
     if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
     if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
     const k = el.dataset.k;
@@ -3183,7 +3245,8 @@ function segmentsFor(range, opts = {}) {
       continue;
     }
     if (opts.mixed && isRemoved(el) !== old) { // text of the other file: shown as a diff, marking only the lines the diff really removes or adds
-      const b = blockLines(linesEl(el));
+      const b = { ...blockLines(linesEl(el)) };
+      if (inner) b.e = Math.max(b.s, blockLines(linesEl(inner)).s - 1);
       segs.push({ kind: 'code', lang: 'diff', text: isRemoved(el) ? diffLines(lines, b.s, b.e, '-', (n) => removedOld.has(n)) : diffLines(lines, b.s, b.e, '+', (n) => state.diff.added.has(n)) });
       continue;
     }
