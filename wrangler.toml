@@ -20,6 +20,8 @@ run_worker_first = ["/api/*", "/auth/*", "/github.com/*"]   # PR pages too: see 
 # What sign-in asks GitHub for: "repo" reaches public and private repositories (it is what GitHub needs to comment on private ones).
 # Use "public_repo" to limit Rico to public repositories.
 OAUTH_SCOPE = "repo"
+# The Explore page's pull requests are answered from the copy saved in the app (public/explore/, see the README), not from
+# GitHub. EXPLORE_SNAPSHOT = "off" reads them from GitHub again.
 
 # Secrets (never commit them):
 #   npx wrangler secret put GITHUB_CLIENT_SECRET

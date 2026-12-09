@@ -2,6 +2,8 @@
 
 `npm test` runs the unit tests, `npm run e2e` the browser suites (they use the fake GitHub in `test/fake-github.js`).
 Pushing to `stage` deploys https://stage.ricorico.dev; `main` is production.
+`public/explore/` is generated (`npm run explore:snapshot`): the Explore page's pull requests, saved so a signed-out visitor
+reads them without GitHub (`src/explore.js`). Record it again rather than editing it; `e2e/explore.mjs` opens them with GitHub unreachable.
 
 ## How a rendered diff is drawn
 

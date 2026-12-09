@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFake, SHA } from '../test/fake-github.js';
+import { EXPLORE } from '../public/explore/index.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -122,8 +123,8 @@ await step('Explore is for signed-out visitors: their own page of public PRs; si
   await out.route('**/api/me', (r) => r.fulfill({ json: { hosted: true, preview: true } }));
   await out.goto(`http://localhost:${PORT}/explore`);
   await out.waitForSelector('#explore-list li a');
-  assert.equal(await out.locator('#explore-list li').count(), 6);
-  assert.equal(await out.getAttribute('#explore-list li a', 'href'), '/github.com/brianv0/rico-examples/pull/3/changes');
+  assert.equal(await out.locator('#explore-list li').count(), EXPLORE.length); // the pull requests saved in the app: e2e/explore.mjs opens them
+  assert.equal(await out.getAttribute('#explore-list li a', 'href'), `/github.com/${EXPLORE[0].owner}/${EXPLORE[0].repo}/pull/${EXPLORE[0].number}/changes`);
   assert.equal(await out.title(), 'Explore · Rico');
   await out.goto(`http://localhost:${PORT}/`);
   await out.waitForSelector('.hero', { state: 'visible' });
@@ -141,6 +142,9 @@ await page.waitForSelector('#doc h1');
 
 await step('only markdown files are listed; patch-less/non-md ignored', async () => {
   assert.equal(await page.locator('#files button').count(), 5);
+});
+await step('a pull request read from GitHub is not called a saved copy (that line is for the Explore page\'s own: e2e/explore.mjs)', async () => {
+  assert.equal(await page.isVisible('#saved-note'), false);
 });
 await step('blocks carry source lines and diff classes', async () => {
   const cls = await page.evaluate(() => [...document.querySelectorAll('#doc > [data-l]')].map((e) => e.tagName + ':' + e.dataset.l + ':' + e.className).join(' | '));

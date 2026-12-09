@@ -487,6 +487,7 @@ function renderHeader() {
   $('#c-add').textContent = p.kind === 'commit' ? 'Comment on commit' : 'Comment';
   $('#review-btn').hidden = p.kind === 'commit'; // commit comments are posted one at a time: there is no review to finish
   $('#agent-signals').hidden = true;
+  renderSaved(p);
   if (p.kind === 'commit') return renderCommitHeader(p);
   document.title = `${p.title} · Pull Request #${p.number} · ${p.owner}/${p.repo} · Rico`;
   $('#pr-title').textContent = p.title;
@@ -530,6 +531,20 @@ function renderSignals(p) {
   if (!found.length) return;
   box.append(`Agent signals: ${found.join(', ')}`);
   if (link) { const a = el('a', null, 'session link'); a.href = link; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(', ', a); }
+}
+
+// An Explore pull request opened signed out is drawn from the copy saved in the app (src/explore.js), not from GitHub: say so,
+// and from when, since what was written on GitHub after that day is not on the page.
+function renderSaved(p) {
+  const box = $('#saved-note');
+  box.textContent = '';
+  const at = p.snapshot?.at ? new Date(p.snapshot.at) : null;
+  box.hidden = !at || Number.isNaN(at.getTime());
+  if (box.hidden) return;
+  box.append(`Saved copy from ${at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}: comments and commits since then are not shown. `);
+  const a = el('a', null, 'Sign in');
+  a.href = signinUrl();
+  box.append(a, ' to read it live and comment.');
 }
 
 // A single commit: its message, who made it, and its parent (what the diff is against). Commit comments only.

@@ -493,13 +493,29 @@ never shown without it. GitHub allows only 60 anonymous requests an hour per IP,
 limited to public repositories) that only lifts the rate limit. Good responses are cached at the edge for a minute.
 Never give `PREVIEW_TOKEN` access to private repositories: its responses are shared between visitors.
 
+**The Explore page's pull requests are saved in the app.** `/explore` lists five pull requests, and everything a
+signed-out page reads from GitHub to show them (the pull request, each file at its commits, folders, pictures)
+ships as static files in `public/explore/`. The Worker answers those reads from there (`src/explore.js`), so opening one
+asks GitHub for nothing: it cannot hit the preview token's rate limit, and it uses none of it. The page says it is a saved
+copy and from which day; signed in, the same link is the live pull request. To pick other pull requests or take a fresh
+copy, edit `scripts/explore-picks.json` (public pull requests, each with a line on what to look at) and run
+
+```bash
+GITHUB_TOKEN=... npm run explore:snapshot    # or `gh auth login` first; then commit public/explore/
+```
+
+It opens each one in a headless browser against the real Worker, signed out, opens every file, and saves whatever the page
+read on the way, so it needs no list of what a page needs. Set the variable `EXPLORE_SNAPSHOT = "off"` to read them from
+GitHub again without a deploy of new code.
+
 `npm run dev:cf` runs the Worker locally (`wrangler dev`, with the same variables in a `.dev.vars` file). Changing
 `SESSION_SECRET` signs everyone out. Locally, `npm start` is unchanged and uses your own token.
 
 ## Tests
 
 - `npm test` — unit and server tests (fast). `npm run test:d2` — the D2 port's own suites (slow).
-- `npm run e2e` — real Chromium against a fake GitHub (`e2e/run.mjs`); runs on every pull request.
+- `npm run e2e` — real Chromium against a fake GitHub (`e2e/run.mjs`); runs on every pull request. `e2e/explore.mjs` runs the
+  real Worker instead and opens the Explore page's saved pull requests with GitHub unreachable.
 - `npm run e2e:live` — real Chromium against **real GitHub** on the throwaway test PRs of `brianv0/rico`
   (#1 prose and threads, #5 Mermaid, #6 D2, #8 Graphviz). Read-only by default; `RICO_WRITE=1` also posts comments,
   a reply, an edit, resolve/reopen and a pending review on PR #1, every body prefixed `REAL-STAGE:`, with a cleanup pass
