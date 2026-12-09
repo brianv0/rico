@@ -1490,6 +1490,18 @@ function markImageFiles(v) {
   }
 }
 
+/** The blocks showing the pictures whose bytes are on lines s..e (a notebook keeps a pasted picture apart from the text showing it). */
+function attachmentBlocks(s, e) {
+  const out = [];
+  for (const img of doc.querySelectorAll('img[data-nba]')) {
+    if (img.closest('.rm, .away')) continue;
+    const [a, z] = img.dataset.nba.split('-').map(Number);
+    const b = overlaps({ s: a, e: z }, s, e) && img.closest('[data-l]');
+    if (b && !out.includes(b)) out.push(b);
+  }
+  return out;
+}
+
 /** Pictures pasted into a notebook's markdown cell: the same text, and other bytes in the cell's attachments (other lines). */
 function markNbAttachments(v) {
   if (v?.fmt !== 'notebook' || v.clean || !v.oldLines || v.file.status === 'added') return;
@@ -1736,6 +1748,7 @@ function markWords(oldEl, newEl) {
   wrapRanges(newEl, d.add, 'wa');
 }
 
+const BOX_ONLY = /^(TABLE|THEAD|TBODY|TFOOT|TR|COLGROUP|UL|OL|DL|MENU)$/;
 function wrapRanges(root, ranges, cls) {
   if (!ranges.length) return;
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -1743,6 +1756,8 @@ function wrapRanges(root, ranges, cls) {
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) { nodes.push({ n, s: pos }); pos += n.data.length; }
   for (const { n, s } of nodes.reverse()) { // back to front, so splitting a node never shifts the ones still to do
     const e = s + n.data.length;
+    // the spaces between a row's cells (or a list's items) are no text: a mark there would be drawn as a cell of its own
+    if (BOX_ONLY.test(n.parentElement.tagName)) continue;
     const host = n.parentElement.closest('.math');
     if (host && root.contains(host) && host !== root) { // a formula's text is its source, not drawn: mark the formula, whole
       if (ranges.some(([a, z]) => a < e && z > s) && !host.parentElement.classList.contains(cls)) { const span = el('span', cls); host.replaceWith(span); span.append(host); }
@@ -2553,6 +2568,7 @@ function renderMargin() {
       if (!blocks.length) { unplaced++; continue; }
     } else {
       blocks = newLeaves.filter((l) => overlaps(l.b, it.start, it.end)).map((l) => l.e);
+      if (!blocks.length) blocks = attachmentBlocks(it.start, it.end); // the bytes of a picture pasted into a notebook cell: the picture
       if (!blocks.length && newLeaves.length) { // outdated lines that no longer exist: nearest block
         it.exact = false;
         const dist = (l) => (l.b.e < it.start ? it.start - l.b.e : l.b.s - it.end);

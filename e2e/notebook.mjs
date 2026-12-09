@@ -11,6 +11,7 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFake } from '../test/fake-github.js';
@@ -80,8 +81,8 @@ try {
   await step('the notebooks get cards; Jupyter\'s autosaved copy does not', async () => {
     await open(pr(18, `?file=${NB}`));
     await waitLoaded(NB);
-    assert.deepEqual(await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.dataset.path)), [NB, 'docs/pictures.ipynb', 'docs/scratch.ipynb', 'docs/broken.ipynb']);
-    assert.match(await R(() => document.getElementById('viewed-count').textContent), /^0 \/ 4 (documents|files) viewed$/);
+    assert.deepEqual(await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.dataset.path)), [NB, 'docs/pictures.ipynb', 'docs/revenue.ipynb', 'docs/scratch.ipynb', 'docs/broken.ipynb']);
+    assert.match(await R(() => document.getElementById('viewed-count').textContent), /^0 \/ 5 (documents|files) viewed$/);
   });
 
   await step('every block carries the JSON lines it came from', async () => {
@@ -180,6 +181,10 @@ try {
 
   await step('pictures: one pasted behind the same text is changed; a removed output goes back into its own cell', async () => {
     const P = 'docs/pictures.ipynb';
+    // a review comment on the bytes of the pasted picture (its cell's text is on other lines)
+    const text = fs.readFileSync(path.join(root, 'test', 'fixtures', 'pictures.new.ipynb'), 'utf8').split('\n');
+    const bytes = text.findIndex((l, i) => i > text.findIndex((x) => x.includes('"d.png"')) && l.includes('"image/png"')) + 1;
+    fake.state.comments.push({ id: 1801, pr: 18, side: 'RIGHT', path: P, line: bytes, original_line: bytes, author_association: 'MEMBER', user: { login: 'alice', avatar_url: '' }, created_at: '2026-12-08T10:00:00Z', html_url: 'https://github.com/acme/docs/pull/18#discussion_r1801', body: 'This screenshot still shows the old logo.' });
     await open(pr(18, `?file=${P}`));
     await waitLoaded(P);
     const got = await R((sel) => {
@@ -205,6 +210,11 @@ try {
       'P', 'P', // G
     ]);
     assert.deepEqual(got.pasted, ['diagram src', 'f added', 'same -']); // A: new bytes, same text; F: a picture added to the text; G
+    // the thread on the picture's bytes is beside the picture, not the nearest text
+    const thread = page.locator(`${card(P)} .rico-track .thread`, { hasText: 'still shows the old logo' });
+    await thread.hover();
+    assert.deepEqual(await R((sel) => [...document.querySelectorAll(sel + ' .rico-doc .hl')].map((e) => e.querySelector('img')?.alt || e.textContent.trim().slice(0, 30)), card(P)), ['diagram']);
+    await page.mouse.move(5, 5);
     await page.locator(`${card(P)} .imgchg:has(img[alt="diagram"])`).click();
     await page.waitForSelector('.ipop:not([hidden]) img', { timeout: 5000 });
     const srcs = await R(() => [...document.querySelectorAll('.ipop:not([hidden]) img')].map((i) => i.getAttribute('src').slice(0, 22)));
@@ -212,6 +222,19 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.ipop:not([hidden])'));
     await page.locator(card(P)).screenshot({ path: path.join(root, 'e2e', 'notebook-pictures.png') });
+  });
+
+  await step('a table row whose cells changed side by side keeps its columns', async () => {
+    const P = 'docs/revenue.ipynb';
+    await open(pr(18, `?file=${P}`));
+    await waitLoaded(P);
+    const rows = await R((sel) => [...document.querySelectorAll(sel + ' .nb-html tbody tr')].map((tr) => ({
+      kind: tr.classList.contains('rm') ? 'old' : tr.classList.contains('chg') ? 'new' : '',
+      cells: [...tr.childNodes].filter((n) => n.nodeType === 1 || n.data.trim()).map((n) => n.nodeName).join(' '), // (a mark between two cells is drawn as a cell of its own)
+      text: tr.textContent.replace(/\s+/g, ' ').trim(),
+    })), card(P));
+    assert.deepEqual(rows.map((r) => r.cells), Array(rows.length).fill('TH TD TD TD'));
+    assert.deepEqual(rows.map((r) => `${r.kind} ${r.text}`.trim()).slice(0, 2), ['old North 412830 12031 34.31', 'new North 398115 11412 34.89']);
   });
 
   await step('no page errors', async () => { assert.deepEqual(errors, []); });
