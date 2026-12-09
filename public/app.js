@@ -1609,6 +1609,18 @@ function imageSection(box, w) {
     r.append(t);
     box.append(r);
   }
+  // a click on this picture opens this box, so commenting on it is here (a picture has no words to select); at the top: the box is tall
+  const c = el('button', 'btn ip-comment', 'Comment on this picture');
+  c.type = 'button';
+  c.addEventListener('click', () => {
+    const v = viewOfNode(nowImg);
+    closeLinkPop();
+    if (!v) return;
+    use(v);
+    onImageClick(nowImg);
+    if (state.pending) $('#composer').scrollIntoView({ block: 'nearest' });
+  });
+  box.firstChild.after(c);
 }
 // The pixels that differ, magenta over a faded copy of the new picture, and how many. Both are drawn at the new one's size.
 async function drawDifference(view, note, oldUrl, nowUrl) {
@@ -1709,7 +1721,7 @@ function openLinkPop(t, focus) {
   document.body.append(box);
   linkPop = { box, a: t };
   placeLinkPop();
-  if (focus) (box.querySelector('button:not([disabled]), a') || box).focus();
+  if (focus) (box.querySelector('.ip-mode:not([disabled])') || box.querySelector('button:not([disabled]), a') || box).focus(); // (a picture's box: its views first, then Comment)
 }
 // Under the last line the link is on (a link can wrap), inside the text column; above it only when there is no room below.
 function placeLinkPop() {
@@ -2990,6 +3002,8 @@ $('#cards').addEventListener('click', (e) => {
   if (!v || v.mode !== 'rendered') return;
   use(v);
   if (!window.getSelection().isCollapsed) return;
+  const pic = e.target.tagName === 'IMG' && !e.target.closest('a[href]') && e.target.closest('.rico-doc') ? e.target : null; // (a picture that is a link: it is followed)
+  if (pic && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { onImageClick(pic); return; }
   const fig = e.target.closest && e.target.closest('.dia-out');
   if (fig && e.target === fig) onDiagramClick(fig.closest('figure'), null);
   const b = e.target.closest && e.target.closest('[data-l]');
@@ -3138,6 +3152,34 @@ function onDiagramClick(fig, hit, frame) {
   sel.rect = rect;
   showComposer(sel);
   markElement(hit ? hit.el : null);
+}
+
+// A picture has no words to select: a click on it opens the comment box on its own lines, saying which picture it is about.
+// A markdown block of several lines: the line that writes it. A picture pasted into a notebook cell: the lines of its bytes when
+// they changed (where the diff is), else the line that names it.
+function onImageClick(img) {
+  const block = img.closest('[data-l]');
+  if (!block || !doc.contains(block) || img.closest('.away')) return;
+  const side = isRemoved(block) ? 'LEFT' : 'RIGHT';
+  const lines = linesOf(block);
+  let { s, e } = blockLines(block);
+  const bytes = img.dataset.nba && side === 'RIGHT' ? img.dataset.nba.split('-').map(Number) : null;
+  const named = img.dataset.nbatt ? `attachment:${img.dataset.nbatt}` : img.dataset.src || '';
+  if (bytes && Array.from({ length: bytes[1] - bytes[0] + 1 }, (_, k) => bytes[0] + k).some((n) => state.diff.added.has(n))) [s, e] = bytes;
+  else if (e > s && named && !/^data:/i.test(named)) {
+    const k = lines.slice(s - 1, e).findIndex((l) => l.includes(named));
+    if (k >= 0) s = e = s + k;
+  }
+  const range = document.createRange();
+  range.selectNode(img);
+  const sel = finishSelection(s, e, [], range, { side });
+  const alt = (img.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
+  const prompt = img.closest('.nb-outs') && img.closest('.nb-cell')?.querySelector('.nb-prompt')?.textContent.replace(/:\s*$/, '').trim(); // "In [3]"
+  sel.about = sel.aboutShort = prompt && (!alt || alt === 'Output image') ? `the picture ${prompt} drew` : alt ? `picture “${alt}”` : 'a picture';
+  sel.rect = img.getBoundingClientRect();
+  hideSelbar();
+  showComposer(sel);
+  markElement(img);
 }
 
 // ---------- selection -> source lines ----------
@@ -3394,11 +3436,12 @@ function describeSelection(range) {
   return sel;
 }
 
-function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false) {
+function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false, quoted = true) {
   const noun = side === 'LEFT' ? 'removed line' : 'line';
   const span = (x, y) => (x === y ? `${noun} ${x}` : `${noun}s ${x}–${y}`);
-  if (!anchor && fileLevel) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on this file, with this quote.`, warn: true };
-  if (!anchor) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on the ${where()}, with this quote.`, warn: true };
+  const what = quoted ? ', with this quote' : ', saying which lines'; // (a picture has no quote)
+  if (!anchor && fileLevel) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on this file${what}.`, warn: true };
+  if (!anchor) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on the ${where()}${what}.`, warn: true };
   if (anchor.exact) return { text: `Comments on ${span(anchor.start, anchor.end)}`, warn: false };
   return { text: `You selected ${span(start, end)}; GitHub can anchor ${span(anchor.start, anchor.end)} (${isCommit() ? 'a commit comment is on one line' : 'the rest is outside the diff'}). The full quote is included.`, warn: true };
 }
@@ -3615,12 +3658,13 @@ function showComposer(sel, suggest = sel.suggest) {
   inv.hidden = !hasInvisible(sel.quote || '');
   if (!inv.hidden) inv.textContent = `This selection contains characters you cannot see: ${describeInvisible(sel.quote).replace(/\s+/g, ' ').slice(0, 160)}`;
   q.append(pv.head.join('\n'));
+  if (!sel.quote && sel.about) q.append(`Re: ${sel.about}`); // (a picture: no words to quote; the comment says which it is, as here)
   if (pv.omitted) {
     q.append(el('div', 'q-gap', `⋯ ${pv.omitted} more lines ⋯`));
     q.append(pv.tail.join('\n'));
   }
   const fileLevel = fileLevelOk(sel);
-  const rt = sel.fileComment ? { text: 'Comment on this file, not on any of its lines', warn: false } : rangeText(sel.start, sel.end, sel.anchor, sel.side, fileLevel);
+  const rt = sel.fileComment ? { text: 'Comment on this file, not on any of its lines', warn: false } : rangeText(sel.start, sel.end, sel.anchor, sel.side, fileLevel, !!sel.quote);
   $('#c-err').textContent = '';
   const rv = $('#c-review');
   const batching = !!state.pendingReview || hasPending();

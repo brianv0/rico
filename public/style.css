@@ -968,6 +968,8 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 .file-card.clean :is(.markdown-body, .html-doc) a:has(> img) { outline: none; } .file-card.clean :is(.markdown-body, .html-doc) a:has(> img)::after { display: none; }
 .file-card.clean :is(.markdown-body, .html-doc) .imgchg { outline: none; } .file-card.clean :is(.markdown-body, .html-doc) .imgchg::after { display: none; }
 .lpop.ipop { width: min(640px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; }
+.ipop .ip-comment { margin: 2px 0 10px; padding: 3px 12px; font-size: 13px; }
+.rico-doc img:not(a img) { cursor: pointer; } /* a click comments on it (or, for a changed one, opens how it changed, with a Comment button) */
 .ipop .ip-modes { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 8px; }
 .ipop .ip-mode { padding: 2px 10px; font: inherit; font-size: 12px; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
 .ipop .ip-mode[aria-pressed="true"] { background: var(--accent-subtle, var(--bg-inset)); border-color: var(--accent); color: var(--accent); font-weight: 600; }

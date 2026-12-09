@@ -233,6 +233,43 @@ try {
     await page.locator(card(P)).screenshot({ path: path.join(root, 'e2e', 'notebook-pictures.png') });
   });
 
+  await step('a click on a picture comments on it: on its own lines, saying which picture; a changed one from its box', async () => {
+    const P = 'docs/pictures.ipynb';
+    await open(pr(18, `?file=${P}`));
+    await waitLoaded(P);
+    const pics = await R((sel) => [...document.querySelectorAll(sel + ' .rico-doc img')].map((i) => ({ in: i.closest('.nb-cell')?.querySelector('.nb-prompt')?.textContent || '', out: !!i.closest('.nb-outs'), rm: !!i.closest('.rm'), away: !!i.closest('.away'), chg: i.closest('.imgchg')?.dataset.ikind || '', alt: i.alt })), card(P));
+    const pending = () => R(() => { const p = window.__rico.state.pending; return p && { side: p.side, about: p.about, quote: p.quote, first: window.__rico.state.lines[p.start - 1], n: p.end - p.start + 1 }; });
+    const closed = () => R(() => !window.__rico.state.pending && document.getElementById('composer').hidden && !document.querySelector('.lpop'));
+    // a picture a cell drew (In [2]'s, unchanged): the lines of that output, named by its cell
+    const d = pics.findIndex((x) => x.in.startsWith('In [2]') && x.out && !x.rm && !x.away);
+    await page.locator(`${card(P)} .rico-doc img`).nth(d).click();
+    let p = await pending();
+    assert.deepEqual([p.side, p.about, p.quote], ['RIGHT', 'the picture In [2] drew', '']);
+    assert.deepEqual(await R(() => [document.getElementById('c-quote').hidden, document.getElementById('c-quote').textContent]), [false, 'Re: the picture In [2] drew']); // what is posted says the same
+    assert.match(p.first, /"image\/png"|"output_type"|\{/); // the output's own lines, not the code's
+    await page.keyboard.press('Escape');
+    assert.ok(await closed());
+    // a pasted picture whose bytes changed: a click opens how it changed; its Comment button is on the lines of the new bytes
+    const a = pics.findIndex((x) => x.chg === 'src');
+    await page.locator(`${card(P)} .rico-doc img`).nth(a).click();
+    await page.waitForSelector('.lpop .ip-comment');
+    await page.click('.lpop .ip-comment');
+    p = await pending();
+    assert.equal(await R(() => document.querySelectorAll('.lpop').length), 0, 'the box closes');
+    assert.deepEqual([p.side, p.about], ['RIGHT', `picture “${pics[a].alt}”`]);
+    assert.match(p.first, /"d\.png": \{/);
+    assert.equal(await R(() => { const r = document.getElementById('composer').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), true, 'the comment box is on screen');
+    await page.keyboard.press('Escape');
+    assert.ok(await closed());
+    // a picture of a removed output: the old file's lines
+    const g = pics.findIndex((x) => x.rm && !x.away);
+    await page.locator(`${card(P)} .rico-doc img`).nth(g).click();
+    p = await pending();
+    assert.equal(p.side, 'LEFT');
+    await page.keyboard.press('Escape');
+    assert.ok(await closed());
+  });
+
   await step('a table row whose cells changed side by side keeps its columns', async () => {
     const P = 'docs/revenue.ipynb';
     await open(pr(18, `?file=${P}`));

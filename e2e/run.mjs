@@ -1220,6 +1220,13 @@ await step('GitHub markdown: task lists, alerts, tables, anchors, details, relat
   assert.equal(await link.getAttribute('target'), '_blank');
   assert.match(await q('img[alt="relative image"]').getAttribute('src'), /^\/api\/raw\?/);
   await page.waitForFunction(() => { const i = document.querySelector('#doc img[alt="relative image"]'); return i && i.complete && i.naturalWidth > 0; });
+  // a picture has no words to select: a click comments on it, on the line that writes it, saying which picture
+  await q('img[alt="relative image"]').click();
+  const pic = await page.evaluate(() => { const p = window.__rico.state.pending; return p && [p.start, p.end, p.about, window.__rico.state.lines[p.start - 1]]; });
+  assert.deepEqual(pic.slice(0, 3), [28, 28, 'picture “relative image”']);
+  assert.match(pic[3], /img\/x\.png/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.__rico.state.pending && document.getElementById('composer').hidden);
   // an in-page anchor scrolls (it does not navigate away) and the address bar becomes a link to that heading
   const before = page.url();
   await q('a:has-text("anchor link")').click();

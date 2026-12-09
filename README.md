@@ -95,7 +95,9 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   same) or, for a picture that is a link going somewhere new, *Link changed*. Click, tap or press Enter on it for a box with the
   picture as it was and is, four ways (remembered): side by side, a swipe, an onion skin, and *Difference*, the pixels that
   differ in magenta with the share of them that do; then the old and new address, and where the picture links (old and new, when
-  that changed too). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
+  that changed too). The box has *Comment on this picture*. A picture has no words to select, so a click on any other picture
+  opens the comment box on the line that writes it (a notebook's output: that output's lines; a picture pasted into a cell: its
+  bytes, when they changed), and the comment says which picture it is about (`_Re: picture “alt”_`). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
   twice (old above new), so the picture that went is still seen.
 - **Source diff view:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
   existing threads inline under their lines (left-side ones under the removed line, outdated ones grouped), a hover
@@ -350,6 +352,9 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     CSP that blocks **all network requests**, so a `javascript:` link, an `onclick`, or an `icon:` URL pointing at
     another host can do nothing (tested, including that the CSP blocks the icon fetch).
 - Relative images are served from the PR's head commit (images only).
+- GitHub leaves a file's patch out of the PR's (or commit's) file list when it is too large, as a notebook with pictures in it
+  often is. Rico then asks for the whole diff once and takes that file's hunks from it, so the file is marked and commented on as
+  any other (if GitHub refuses the whole diff too, the file is shown unmarked).
 - Gutter bars: green = changed, blue = commentable context, grey = outside the diff. A changed section (its heading, text, diagrams and subsections) is one bar; unchanged and context bars start again at each heading.
 - Existing review threads show in a margin beside the text (like Google Docs), aligned with the blocks they
   are anchored to. Hover a thread to highlight its text; click highlighted text to jump to the thread; reply
