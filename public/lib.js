@@ -303,6 +303,41 @@ export function diffLines(lines, s, e, sign, changed, shown = (l) => l) {
   return lines.slice(s - 1, e).map((l, i) => `${changed(s + i) ? sign : ' '} ${shown(l)}`).join('\n');
 }
 
+/** A path as git writes it in a diff header: as is, or in double quotes with C escapes (octal bytes of UTF-8) when it must be. */
+function gitPath(p) {
+  const t = p.replace(/\t$/, ''); // (git ends a name that has a space with a tab)
+  if (!t.startsWith('"')) return t;
+  const bytes = [];
+  const esc = { n: 10, t: 9, r: 13, b: 8, f: 12, a: 7, v: 11, '"': 34, '\\': 92 };
+  for (let i = 1; i < t.length - 1; i++) {
+    const c = t[i];
+    if (c !== '\\') { bytes.push(...new TextEncoder().encode(c)); continue; }
+    const o = /^[0-7]{3}/.exec(t.slice(i + 1));
+    if (o) { bytes.push(parseInt(o[0], 8)); i += 3; } else { bytes.push(esc[t[i + 1]] ?? t.charCodeAt(i + 1)); i++; }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+/**
+ * A whole diff, as git writes it (GitHub's application/vnd.github.diff), as each file's patch the way the files API gives one:
+ * its hunks, from the first @@ on, by the file's new path (its old path when it was removed). A file with no hunks has no patch.
+ */
+export function splitDiff(text) {
+  const out = new Map();
+  for (const part of String(text || '').replace(/\r\n/g, '\n').split(/^(?=diff --git )/m)) {
+    if (!part.startsWith('diff --git ')) continue;
+    const at = part.search(/^@@ /m);
+    if (at < 0) continue;
+    const head = part.slice(0, at);
+    const to = /^\+\+\+ (.*)$/m.exec(head)?.[1];
+    const from = /^--- (.*)$/m.exec(head)?.[1];
+    const name = to && to !== '/dev/null' ? to : from;
+    if (!name || name === '/dev/null') continue;
+    out.set(gitPath(name).replace(/^[ab]\//, ''), part.slice(at).replace(/\n$/, ''));
+  }
+  return out;
+}
+
 /**
  * Format the relevant parts of a selection as markdown.
  *  segments: [{kind: 'text', text} | {kind: 'code', lang, text}] in document order.

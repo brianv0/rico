@@ -161,7 +161,8 @@ const FIXPRS = {
   18: { title: 'Re-run the revenue notebook', sha: SHA18, base: BASE18, files: [
     { filename: 'docs/analysis.ipynb', status: 'modified', old: fx('analysis.old.ipynb'), new: fx('analysis.new.ipynb'), patch: fx('analysis.ipynb.patch') },
     // pictures: pasted into a cell (new bytes behind the same text), and outputs added, removed (first, last, all, with the cell)
-    { filename: 'docs/pictures.ipynb', status: 'modified', old: fx('pictures.old.ipynb'), new: fx('pictures.new.ipynb'), patch: fx('pictures.ipynb.patch') },
+    // (GitHub leaves a patch this size, of long lines of pictures, out of the files list: Rico takes it from the whole diff)
+    { filename: 'docs/pictures.ipynb', status: 'modified', old: fx('pictures.old.ipynb'), new: fx('pictures.new.ipynb'), patch: fx('pictures.ipynb.patch'), tooLarge: true },
     // the example in examples/notebook (a quarter re-run: a DataFrame whose rows changed in several cells side by side)
     { filename: 'docs/revenue.ipynb', status: 'modified', old: ex('notebook/base/analysis/regional-revenue.ipynb'), new: ex('notebook/head/analysis/regional-revenue.ipynb'), patch: fx('revenue.ipynb.patch') },
     { filename: 'docs/scratch.ipynb', status: 'added', new: '{\n "cells": [\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "# Scratch\\n",\n    "\\n",\n    "Quick checks before the real run.\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "execution_count": null,\n   "metadata": {},\n   "outputs": [],\n   "source": [\n    "x = 1 + 1"\n   ]\n  }\n ],\n "metadata": {"language_info": {"name": "python"}},\n "nbformat": 4,\n "nbformat_minor": 5\n}\n' },
@@ -476,8 +477,11 @@ export async function startFake() {
           const rest = m[3] || '';
           const patchOf = (f) => f.patch ?? add8(f.new);
           const count = (f, sign) => patchOf(f).split('\n').filter((l) => l[0] === sign).length;
+          if (m[1] === 'pulls' && !rest && req.headers.accept === 'application/vnd.github.diff') { // the whole diff, as git writes it
+            return text(fp.files.map((f) => { const a = f.previous || f.filename; return `diff --git a/${a} b/${f.filename}\n${f.status === 'added' ? 'new file mode 100644\n' : ''}index 1111111..2222222 100644\n--- ${f.status === 'added' ? '/dev/null' : 'a/' + a}\n+++ b/${f.filename}\n${patchOf(f)}\n`; }).join(''));
+          }
           if (m[1] === 'pulls' && !rest) return cached('pull' + m[2], () => ({ title: fp.title, state: 'open', draft: false, merged: false, commits: 1, changed_files: fp.files.length, additions: 0, deletions: 0, comments: 0, review_comments: 0, created_at: '2026-12-07T09:00:00Z', html_url: `https://github.com/acme/docs/pull/${m[2]}`, body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: fp.sha, ref: 'fix' + m[2], repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: fp.base } }));
-          if (rest === '/files') return json(fp.files.map((f) => ({ filename: f.filename, ...(f.previous ? { previous_filename: f.previous } : {}), status: f.status, additions: count(f, '+'), deletions: count(f, '-'), patch: patchOf(f) })));
+          if (rest === '/files') return json(fp.files.map((f) => ({ filename: f.filename, ...(f.previous ? { previous_filename: f.previous } : {}), status: f.status, additions: count(f, '+'), deletions: count(f, '-'), ...(f.tooLarge ? {} : { patch: patchOf(f) }) })));
           if (rest === '/commits') return json([{ sha: `c${m[2]}c${m[2]}c${m[2]}c`, author: { login: 'bob', type: 'User' }, commit: { message: fp.title } }]);
           if (m[1] === 'pulls' && rest === '/comments') return json(state.comments.filter((c) => c.pr === Number(m[2]))); // (a test adds its own)
           if (rest === '/reviews' || rest === '/comments') return json([]);
