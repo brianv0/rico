@@ -174,7 +174,7 @@ try {
   }, [PLAN, from, to]);
   const selText = () => page.evaluate(() => getSelection().toString().replace(/\s+/g, ' ').trim());
 
-  await step('selecting text docks a bar at the bottom: where, how many words, grow, comment', async () => {
+  await step('selecting text docks a bar at the bottom: where, how many words, copy, comment. Nothing in it widens the selection', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
     await page.waitForSelector(`${PLAN} .rico-doc [data-l]`, { timeout: 10000 });
     assert.ok(await selectWords('paragraph here'));
@@ -185,7 +185,9 @@ try {
     assert.equal(Math.round(b.width), 390);
     assert.equal(Math.round(b.y + b.height), 844, 'docked to the bottom');
     assert.match(await page.textContent('#sb-info'), /^Line \d+ · 2 words selected$/);
-    for (const sel of ['#sb-comment', '#sb-suggest', '[data-grow="sentence"]', '[data-grow="paragraph"]', '[data-grow="section"]', '#sb-clear']) {
+    assert.deepEqual(await page.$$eval('#selbar button', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => b.id)), ['sb-copy', 'sb-clear', 'sb-comment', 'sb-suggest']);
+    assert.equal(await selText(), 'paragraph here', 'the selection is the one that was made');
+    for (const sel of ['#sb-comment', '#sb-suggest', '#sb-clear']) {
       const t = await page.locator(`#selbar ${sel}`).boundingBox();
       assert.ok(t.height >= 44, `${sel} is ${t.height}px tall`);
     }
@@ -207,33 +209,13 @@ try {
     await shot('7-selection');
   });
 
-  await step('Select: sentence and section measure from the hand-made selection, so they go back down too', async () => {
-    await page.evaluate(() => { window.__handText = getSelection().toString(); });
-    await page.locator('#selbar [data-grow="sentence"]').tap();
-    await page.waitForFunction(() => getSelection().toString().trim() === 'First paragraph here.');
-    await page.locator('#selbar [data-grow="section"]').tap();
-    await page.waitForFunction(() => /Plan/.test(getSelection().toString()) && /Far away paragraph/.test(getSelection().toString()));
-    await page.waitForFunction(() => /Lines \d+–\d+/.test(document.querySelector('#sb-info').textContent));
-    assert.ok(await page.locator('#selbar').isVisible());
-    const hand = await page.evaluate(() => window.__handText);
-    await page.locator('#selbar [data-grow="sentence"]').tap(); // back down from the section
-    await page.waitForFunction(() => getSelection().toString().trim() === 'First paragraph here.');
-    assert.equal(await page.getAttribute('#selbar [data-grow="sentence"]', 'aria-pressed'), 'true');
-    assert.equal(await page.getAttribute('#selbar [data-grow="section"]', 'aria-pressed'), 'false');
-    await page.locator('#selbar [data-grow="sentence"]').tap(); // pressed again: the selection made by hand
-    await page.waitForFunction((h) => getSelection().toString() === h, hand);
-  });
-
   await step('Comment from the bar opens the sheet with the selection quoted; the bar steps aside', async () => {
     await selectWords('across two lines');
     await page.waitForFunction(() => /^Line \d+ · 3 words selected$/.test(document.querySelector('#sb-info').textContent)); // the bar has caught up
-    await page.locator('#selbar [data-grow="paragraph"]').tap();
-    await page.waitForFunction(() => getSelection().toString().replace(/\s+/g, ' ').trim() === 'Second paragraph is hard wrapped across two lines for testing.');
-    await page.waitForFunction(() => /^Lines \d+–\d+ · 10 words/.test(document.querySelector('#sb-info').textContent));
     await page.locator('#sb-comment').tap();
     await page.locator('#composer').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#selbar').isVisible(), false);
-    assert.match(await page.textContent('#c-quote'), /Second paragraph/);
+    assert.equal((await page.textContent('#c-quote')).trim(), 'across two lines', 'the words that were selected, no more');
     await page.evaluate(() => { document.documentElement.style.setProperty('--kb', '336px'); }); // as the keyboard would
     const bottom = await page.locator('#composer').evaluate((e) => e.getBoundingClientRect().bottom);
     assert.equal(Math.round(bottom), 844 - 336, 'the sheet stands on the keyboard');

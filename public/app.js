@@ -13,7 +13,7 @@ import { detectSpec, buildSteps, referencePlan, referencesFromListing, reference
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
 import { instructionKind } from './instructions.js';
-import { createPhone, createBar, createInbox, selectionSummary, growRange, PHONE_QUERY } from './mobile.js';
+import { createPhone, createBar, createInbox, selectionSummary, PHONE_QUERY } from './mobile.js';
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
@@ -3336,11 +3336,8 @@ let sbPress = false; // a finger is on the bar: the selection may blink out, the
 selbar.addEventListener('pointerdown', (e) => { sbPress = true; e.preventDefault(); });
 for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (sbPress) setTimeout(() => { sbPress = false; const s = window.getSelection(); if (!selbar.hidden && !state.pending && (!s || s.isCollapsed || !s.rangeCount)) hideSelbar(); }, 400); }); // (a selection lost meanwhile takes the bar with it) // on the window: the press may be released off the bar
 // on a phone the selection settles after a pause: show the bar, and lift the page if the bar would cover the end of the selection
-// The selection the reader made by hand, kept so Sentence / Paragraph / Section always measure from it: Section then Sentence goes
-// back down, and pressing the chosen size again returns to the hand-made selection.
-let handSel = null; // a Range
-let ourSel = null; // the Range we last put in place (a size, or the hand-made one put back): not a new hand-made selection
-let grown = ''; // which size is on
+// The selection is the reader's own, as made: the bar says where it is and offers Comment and Suggest edit, and does not widen it.
+let ourSel = null; // the Range we last put in place (the hand-made one put back, a formula): not a new hand-made selection
 let fingers = 0;
 document.addEventListener('touchstart', (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
 for (const t of ['touchend', 'touchcancel']) document.addEventListener(t, (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
@@ -3351,24 +3348,20 @@ function putSelection(r) {
   s.removeAllRanges();
   s.addRange(r);
 }
-const markGrown = () => { for (const b of selbar.querySelectorAll('[data-grow]')) b.setAttribute('aria-pressed', String(b.dataset.grow === grown)); };
 function onTouchSelect() {
   if (state.pending || !phoneMq.matches) return;
   const s = window.getSelection();
   const live = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null;
   if (live && !sameRange(live, ourSel)) { // a new selection by hand
     if (fingers > 0) { clearTimeout(touchSel); touchSel = setTimeout(onTouchSelect, 220); return; } // still dragging a handle: wait
-    handSel = live.cloneRange();
-    grown = '';
     // Putting the same selection back from script makes the phone drop its own Copy / Look Up bubble, which would sit on the text
     // above while our bar offers what a reviewer came for. The selection itself stays.
-    // It goes back the way it was made (anchor and focus), so a selection made backwards still grows from the same end.
+    // It goes back the way it was made (anchor and focus), so a selection made backwards still has its handles the same way round.
     const { anchorNode, anchorOffset, focusNode, focusOffset } = s;
     ourSel = live.cloneRange();
     s.removeAllRanges();
     s.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
   }
-  markGrown();
   const was = !selbar.hidden;
   onSelect();
   if (was || selbar.hidden || !state.sel) return;
@@ -3376,18 +3369,6 @@ function onTouchSelect() {
   const room = innerHeight - selbar.offsetHeight - 16;
   if (r.bottom > room) window.scrollBy({ top: r.bottom - room, behavior: 'smooth' });
 }
-$('#selbar').addEventListener('click', (e) => { // Select: sentence, paragraph, section, each measured from the hand-made selection
-  const b = e.target.closest('[data-grow]');
-  if (!b || !state.sel || !cur) return;
-  const base = handSel && cur.doc.contains(handSel.commonAncestorContainer) ? handSel : state.sel.range;
-  if (!handSel || base !== handSel) handSel = base.cloneRange();
-  const back = grown === b.dataset.grow; // pressed again: back to the hand-made selection
-  const r = back ? handSel.cloneRange() : growRange(cur.doc, handSel, b.dataset.grow);
-  if (!r) return;
-  grown = back ? '' : b.dataset.grow;
-  markGrown();
-  putSelection(r);
-});
 $('#sb-copy').addEventListener('click', async () => { // the phone's own Copy went with its bubble: this one stands in
   const b = $('#sb-copy');
   const text = window.getSelection().toString() || state.sel?.quote || '';
