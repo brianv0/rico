@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import markdownit from 'markdown-it';
-import { parseJsonLines, readNotebook, renderNotebook, nbWords, nbCode, nbShown, nbLineText, ansiHtml, pickMime, htmlShowsSomething } from '../public/ipynb.js';
+import { parseJsonLines, readNotebook, renderNotebook, nbAttachment, nbWords, nbCode, nbShown, nbLineText, ansiHtml, pickMime, htmlShowsSomething } from '../public/ipynb.js';
 import { hiddenConstructs } from '../public/hidden.js';
 import { formatOf } from '../public/formats.js';
-import { removalPlan, parsePatchRows } from '../public/lib.js';
+import { removalPlan, parsePatchRows, newToOldLine } from '../public/lib.js';
 
 const NEW = fs.readFileSync(new URL('./fixtures/analysis.new.ipynb', import.meta.url), 'utf8');
 const LINES = NEW.replace(/\n$/, '').split('\n');
@@ -88,7 +88,8 @@ test('nothing an output brings runs or poses as a block: no stamps of its own, a
       { output_type: 'execute_result', execution_count: 1, metadata: {}, data: { 'text/html': ['<p data-l="0-999" data-k="fence">hi</p>'] } },
     ] },
   ]));
-  assert.match(html, /<img src="data:image\/png;base64,iVBOR" alt="plot">/);
+  // (and where its bytes are, which only Rico says: a picture in the cell's own HTML claiming to be one is not)
+  assert.match(html, /<img src="data:image\/png;base64,iVBOR" data-nba="\d+-\d+" data-nbatt="a b.png" alt="plot">/);
   assert.match(html, /<p class="nb-out nb-img" data-l="\d+-\d+"><img src="data:image\/png;base64,iVBOR" alt="Output image" width="300"><\/p>/);
   assert.doesNotMatch(html, /0-999|data-k="fence">hi/);
 });
@@ -137,4 +138,39 @@ test('removalPlan: a removed cell goes after the cell above it, though the file 
   const news = [B(1, 1), B(4, 5, 'CODE'), B(2, 3, 'CODE'), B(6, 6)];
   // before Y (3), not before X's output (2), which would put it between X's code and what the code printed
   assert.deepEqual(removalPlan(rows, olds, news).groups, [{ old: [3], before: 3, prev: 1, afterNew: 5 }]);
+});
+
+test('a picture pasted into a cell: where its bytes are, and the one the old notebook had there', () => {
+  const OLD = fs.readFileSync(new URL('./fixtures/pictures.old.ipynb', import.meta.url), 'utf8');
+  const NEWP = fs.readFileSync(new URL('./fixtures/pictures.new.ipynb', import.meta.url), 'utf8');
+  const html = render(NEWP);
+  const [, a, z] = /alt="diagram"|data-nba="(\d+)-(\d+)" data-nbatt="d.png"/.exec(html) || [];
+  const lines = NEWP.split('\n');
+  // the attachment's lines, 1-based and inclusive: from its name to its closing brace, the bytes inside
+  assert.match(lines[a - 1], /"d\.png": \{/);
+  assert.ok(lines.slice(a - 1, z).some((l) => /"image\/png": "iVBOR/.test(l)));
+  // the cell's text is on lines that did not change: in the old notebook, the cell there had another picture by that name
+  const rows = parsePatchRows(fs.readFileSync(new URL('./fixtures/pictures.ipynb.patch', import.meta.url), 'utf8'));
+  const textLine = lines.findIndex((l) => l.includes('![diagram](attachment:d.png)')) + 1;
+  const o = newToOldLine(rows, textLine);
+  assert.equal(OLD.split('\n')[o - 1], lines[textLine - 1]);
+  const was = nbAttachment(readNotebook(OLD), o, 'd.png');
+  assert.match(was, /^data:image\/png;base64,iVBOR/);
+  assert.notEqual(was, nbAttachment(readNotebook(NEWP), textLine, 'd.png'));
+  assert.equal(nbAttachment(readNotebook(OLD), o, 'nope.png'), null);
+  // HTML written in a cell cannot say it is one of Rico's pictures
+  const forged = render(nb([{ cell_type: 'markdown', metadata: {}, source: ['<img src="x.png" data-nba="1-2" data-nbatt="d.png">'] }]));
+  assert.doesNotMatch(forged, /data-nba/);
+});
+
+test('newToOldLine: unchanged lines before, inside and after hunks; added lines have none', () => {
+  const rows = parsePatchRows('@@ -2,3 +2,4 @@\n b\n-c\n+C\n+C2\n d\n@@ -10,2 +11,1 @@\n j\n-k');
+  assert.equal(newToOldLine(rows, 1), 1);
+  assert.equal(newToOldLine(rows, 2), 2);
+  assert.equal(newToOldLine(rows, 3), null);
+  assert.equal(newToOldLine(rows, 4), null);
+  assert.equal(newToOldLine(rows, 5), 4); // d
+  assert.equal(newToOldLine(rows, 8), 7); // between the hunks
+  assert.equal(newToOldLine(rows, 11), 10); // j
+  assert.equal(newToOldLine(rows, 12), 12); // after the last hunk (k went)
 });

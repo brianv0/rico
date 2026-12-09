@@ -1,0 +1,131 @@
+@@ -3,7 +3,7 @@
+   {
+    "attachments": {
+     "d.png": {
+-     "image/png": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAoCAIAAAAt2Q6oAAAAQUlEQVR4nO3OAQkAIBAAsY/z/fMYxhieMFiAzdn9zjwfSIdJS0sHSEtLB0hLSwdIS0sHSEtLB0hLSwdIS0sHfJm+UP79F1oPtGsAAAAASUVORK5CYII="
++     "image/png": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAoCAIAAAAt2Q6oAAAAQklEQVR4nO3OAQkAIBAAMeMYx/4Yxhjew2ABtva546zvA+kwaWnpAGlp6QBpaekAaWnpAGlp6QBpaekAaWnpgJHpBxQDdDXCZtz2AAAAAElFTkSuQmCC"
+     }
+    },
+    "cell_type": "markdown",
+@@ -22,16 +22,6 @@
+    "metadata": {},
+    "outputs": [
+     {
+-     "data": {
+-      "image/png": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAoCAIAAAAt2Q6oAAAAQUlEQVR4nO3OAQkAIBAAsY/z/fMYxhieMFiAzdn9zjwfSIdJS0sHSEtLB0hLSwdIS0sHSEtLB0hLSwdIS0sHfJm+UP79F1oPtGsAAAAASUVORK5CYII=",
+-      "text/plain": [
+-       "<Figure size 60x40>"
+-      ]
+-     },
+-     "metadata": {},
+-     "output_type": "display_data"
+-    },
+-    {
+      "name": "stdout",
+      "output_type": "stream",
+      "text": [
+@@ -49,6 +39,16 @@
+    "metadata": {},
+    "outputs": [
+     {
++     "data": {
++      "image/png": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAoCAIAAAAt2Q6oAAAAQklEQVR4nO3OAQkAIBAAMeMYwsSmNIb3MFiArX3POOv7QDpMWlo6QFpaOkBaWjpAWlo6QFpaOkBaWjpAWlo6YGT6AQd/48hUyaHxAAAAAElFTkSuQmCC",
++      "text/plain": [
++       "<Figure size 60x40>"
++      ]
++     },
++     "metadata": {},
++     "output_type": "display_data"
++    },
++    {
+      "name": "stdout",
+      "output_type": "stream",
+      "text": [
+@@ -79,7 +79,7 @@
+      "name": "stdout",
+      "output_type": "stream",
+      "text": [
+-      "took 3 s\n"
++      "took 4 s\n"
+      ]
+     }
+    ],
+@@ -88,10 +88,15 @@
+    ]
+   },
+   {
++   "attachments": {
++    "f.png": {
++     "image/png": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAoCAIAAAAt2Q6oAAAAQklEQVR4nO3OAQkAIBAAMeMYwsSmNIb3MFiArX3POOv7QDpMWlo6QFpaOkBaWjpAWlo6QFpaOkBaWjpAWlo6YGT6AQd/48hUyaHxAAAAAElFTkSuQmCC"
++    }
++   },
+    "cell_type": "markdown",
+    "metadata": {},
+    "source": [
+-    "F. See the figure."
++    "F. See the figure. ![f](attachment:f.png)"
+    ]
+   },
+   {
+@@ -105,16 +110,6 @@
+      "text": [
+       "drawn\n"
+      ]
+-    },
+-    {
+-     "data": {
+-      "image/png": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAoCAIAAAAt2Q6oAAAAQUlEQVR4nO3OAQkAIBAAsY/z/fMYxhieMFiAzdn9zjwfSIdJS0sHSEtLB0hLSwdIS0sHSEtLB0hLSwdIS0sHfJm+UP79F1oPtGsAAAAASUVORK5CYII=",
+-      "text/plain": [
+-       "<Figure size 60x40>"
+-      ]
+-     },
+-     "metadata": {},
+-     "output_type": "display_data"
+     }
+    ],
+    "source": [
+@@ -125,43 +120,12 @@
+    "cell_type": "code",
+    "execution_count": 5,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "data": {
+-      "image/png": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAoCAIAAAAt2Q6oAAAAQUlEQVR4nO3OAQkAIBAAsY/z/fMYxhieMFiAzdn9zjwfSIdJS0sHSEtLB0hLSwdIS0sHSEtLB0hLSwdIS0sHfJm+UP79F1oPtGsAAAAASUVORK5CYII=",
+-      "text/plain": [
+-       "<Figure size 60x40>"
+-      ]
+-     },
+-     "metadata": {},
+-     "output_type": "display_data"
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "plot_e()  # I: all its outputs removed"
+    ]
+   },
+   {
+-   "cell_type": "code",
+-   "execution_count": 6,
+-   "metadata": {},
+-   "outputs": [
+-    {
+-     "data": {
+-      "image/png": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAoCAIAAAAt2Q6oAAAAQUlEQVR4nO3OAQkAIBAAsY/z/fMYxhieMFiAzdn9zjwfSIdJS0sHSEtLB0hLSwdIS0sHSEtLB0hLSwdIS0sHfJm+UP79F1oPtGsAAAAASUVORK5CYII=",
+-      "text/plain": [
+-       "<Figure size 60x40>"
+-      ]
+-     },
+-     "metadata": {},
+-     "output_type": "display_data"
+-    }
+-   ],
+-   "source": [
+-    "plot_f()  # J: removed whole"
+-   ]
+-  },
+-  {
+    "attachments": {
+     "s.png": {
+      "image/png": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAoCAIAAAAt2Q6oAAAARUlEQVR4nO3OQQ0AIAwAsfkXgF487FFCclXQOR+a14GN0kpppbRSWimtlFZKK6WV0kpppbRSWimtlFZKK6WV0kpppbRyAYeDe7E1jEW8AAAAAElFTkSuQmCC"

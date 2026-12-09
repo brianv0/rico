@@ -156,7 +156,9 @@ export function readNotebook(text) {
   const cells = get(root, 'cells').items.filter((c) => c.t === 'o').map((c) => {
     const type = plain(get(c, 'cell_type'));
     const src = multiline(get(c, 'source'));
-    const cell = { type, src, lang: type === 'code' ? cellLang(c, src.text, lang) : '', count: plain(get(c, 'execution_count')), outputs: [], attachments: plain(get(c, 'attachments')) || null, l: c.l, le: c.le };
+    const att = get(c, 'attachments');
+    const cell = { type, src, lang: type === 'code' ? cellLang(c, src.text, lang) : '', count: plain(get(c, 'execution_count')), outputs: [], attachments: plain(att) || null, l: c.l, le: c.le };
+    if (att?.t === 'o') cell.attLines = new Map([...att.props].map(([k, v]) => [k, [v.l, v.le]])); // where each picture's bytes are
     const outs = get(c, 'outputs');
     if (type === 'code' && outs?.t === 'a') {
       for (const o of outs.items) {
@@ -339,18 +341,33 @@ function markdownCell(cell, opts) {
     const e = ends[Math.min(n - 1, Math.max(Number(a), Number(b) - 1))];
     return s == null ? '' : ` data-l="${range(s, e)}"`;
   });
+  html = html.replace(/ data-nba(?:tt)?="[^"]*"/g, ''); // (only Rico says where a picture's bytes are: not HTML written in the cell)
   // pictures pasted into the cell (![x](attachment:plot.png)) are in the cell itself
   if (cell.attachments) {
     html = html.replace(/(<img\b[^>]*?\bsrc=")attachment:([^"]+)"/g, (m, pre, name) => {
       let key = name;
       try { key = decodeURIComponent(name); } catch { /* as written */ }
-      const a = cell.attachments[key];
-      const mime = a && Object.keys(a).find((k) => IMAGE.includes(k) || k === 'image/svg+xml');
-      if (!mime) return m;
-      return `${pre}${escAttr(dataUrl(mime, a[mime]))}"`;
+      const url = attachmentUrl(cell, key);
+      if (!url) return m;
+      // the picture's bytes are on other lines of the cell than the text that shows it: they are named, so the diff can see
+      // a new picture behind the same text
+      const [l, le] = cell.attLines.get(key);
+      return `${pre}${escAttr(url)}" data-nba="${l}-${le}" data-nbatt="${escAttr(key)}"`;
     });
   }
   return html;
+}
+
+function attachmentUrl(cell, name) {
+  const a = cell.attachments?.[name];
+  const mime = a && Object.keys(a).find((k) => IMAGE.includes(k) || k === 'image/svg+xml');
+  return mime ? dataUrl(mime, a[mime]) : null;
+}
+
+/** The picture pasted into the cell that holds line `line` of the notebook under `name`, as a data: URL; null if none. */
+export function nbAttachment(nb, line, name) {
+  const cell = nb?.cells.find((c) => c.l <= line && line <= c.le);
+  return cell ? attachmentUrl(cell, name) : null;
 }
 
 function dataUrl(mime, v) {

@@ -332,7 +332,8 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     placeholder, listed under *Not shown on the page*. Comments are on the notebook's JSON lines, as on GitHub; every block knows
     them (`public/ipynb.js` reads the JSON keeping each value's lines), so the diff reads as in markdown: changed words in a
     markdown cell, an edited cell or text output as a line diff, a DataFrame's changed rows, a re-drawn plot marked and compared
-    as it was and is, a removed cell in red after the cell it followed. A quote of code is the code, not its JSON strings.
+    as it was and is (also a picture pasted into a cell whose bytes changed behind the same text), a removed output in red
+    among its own cell's outputs, a removed cell after the cell it followed. A quote of code is the code, not its JSON strings.
 - **Diagrams (D2, Mermaid and Graphviz), rendered client-side.** `d2`, `mermaid` and `dot` (also `graphviz` / `gv`) code
   blocks render in the browser: D2 with the JavaScript port in `public/d2/` (see `docs/d2-port.md`), Mermaid as plain JS, Graphviz as WASM via
   `@viz-js/viz`. Mermaid and Graphviz are *optional* dependencies loaded on demand, and without a renderer the source is

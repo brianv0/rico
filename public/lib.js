@@ -1097,6 +1097,18 @@ export function removalPlan(rows, oldBlocks, newBlocks, similar = []) {
   return { moved, groups };
 }
 
+/** The old file's line that line `n` of the new file was, where it is unchanged; null where it was added. */
+export function newToOldLine(rows, n) {
+  let o = 1; // the next old and new line
+  let w = 1;
+  for (const r of rows) {
+    if (r.type === 'hunk') { if (r.newStart > n) break; o = r.oldStart; w = r.newStart; continue; }
+    if (r.type === 'del') o++;
+    else if (r.type === 'add') { if (w === n) return null; w++; } else if (r.type === 'ctx') { if (w === n) return o; o++; w++; }
+  }
+  return n - w + o; // between two hunks (or after the last): the lines kept their order
+}
+
 /** Old line number -> new line number for the unchanged (context) lines of a patch. */
 export function oldToNewMap(rows) {
   const m = new Map();

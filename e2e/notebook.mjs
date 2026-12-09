@@ -80,8 +80,8 @@ try {
   await step('the notebooks get cards; Jupyter\'s autosaved copy does not', async () => {
     await open(pr(18, `?file=${NB}`));
     await waitLoaded(NB);
-    assert.deepEqual(await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.dataset.path)), [NB, 'docs/scratch.ipynb', 'docs/broken.ipynb']);
-    assert.match(await R(() => document.getElementById('viewed-count').textContent), /^0 \/ 3 (documents|files) viewed$/);
+    assert.deepEqual(await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.dataset.path)), [NB, 'docs/pictures.ipynb', 'docs/scratch.ipynb', 'docs/broken.ipynb']);
+    assert.match(await R(() => document.getElementById('viewed-count').textContent), /^0 \/ 4 (documents|files) viewed$/);
   });
 
   await step('every block carries the JSON lines it came from', async () => {
@@ -176,6 +176,42 @@ try {
     const got = await R(() => { const d = document.querySelector('.file-card[data-path="docs/broken.ipynb"] .rico-doc'); return { note: d.querySelector('.render-err')?.textContent, code: d.querySelector('[data-k="fence"]')?.dataset.l }; });
     assert.match(got.note || '', /could not be rendered \(not valid JSON/);
     assert.equal(got.code, '0-9');
+  });
+
+  await step('pictures: one pasted behind the same text is changed; a removed output goes back into its own cell', async () => {
+    const P = 'docs/pictures.ipynb';
+    await open(pr(18, `?file=${P}`));
+    await waitLoaded(P);
+    const got = await R((sel) => {
+      const d = document.querySelector(sel + ' .rico-doc');
+      const what = (e) => (e.classList.contains('rm') ? 'gone ' : '') + (e.querySelector('img') ? 'picture' : e.textContent.trim().split('\n').pop()); // (a line diff: its new line)
+      return {
+        // each code cell, with what is drawn below its code; and what of the page is not a cell's
+        page: [...d.children].filter((e) => !e.matches('.rico-bars, .cmode-at, .hidden-block, .away')).map((e) => (e.classList.contains('nb-code')
+          ? `${e.querySelector('.nb-prompt').textContent} ${[...e.querySelectorAll(':scope > .nb-outs > :not(.away, .cmode-at)')].map(what).join(', ')}`
+          : e.classList.contains('rm') ? `gone ${e.textContent.trim() || 'picture'}` : e.tagName)),
+        pasted: [...d.querySelectorAll('img[data-nba]')].filter((i) => !i.closest('.rm, .away')).map((i) => `${i.alt} ${i.closest('.imgchg')?.dataset.ikind || '-'}`),
+      };
+    }, card(P));
+    assert.deepEqual(got.page, [
+      'H1', 'P', 'P', // A: the text did not change
+      'In [1]: gone picture, drawn', // C: the first output went: above the one that followed it, below the code
+      'In [2]: picture, drawn', // D
+      'In [3]: picture, took 4 s', // E
+      'P', // F
+      'In [4]: drawn, gone picture', // H: the last output went
+      'In [5]: gone picture', // I: every output went
+      'gone plot_f()  # J: removed whole', 'gone picture', // J: the cell went, and goes back as a cell
+      'P', 'P', // G
+    ]);
+    assert.deepEqual(got.pasted, ['diagram src', 'f added', 'same -']); // A: new bytes, same text; F: a picture added to the text; G
+    await page.locator(`${card(P)} .imgchg:has(img[alt="diagram"])`).click();
+    await page.waitForSelector('.ipop:not([hidden]) img', { timeout: 5000 });
+    const srcs = await R(() => [...document.querySelectorAll('.ipop:not([hidden]) img')].map((i) => i.getAttribute('src').slice(0, 22)));
+    assert.ok(srcs.filter((x) => x.startsWith('data:image/png;base64')).length >= 2, JSON.stringify(srcs));
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.ipop:not([hidden])'));
+    await page.locator(card(P)).screenshot({ path: path.join(root, 'e2e', 'notebook-pictures.png') });
   });
 
   await step('no page errors', async () => { assert.deepEqual(errors, []); });

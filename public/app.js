@@ -5,11 +5,11 @@ import {
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
 import { renderAsciidoc, adocWords, adocCode } from './asciidoc.js';
 import { renderHtml, htmlWords, htmlCode, notADocument } from './html.js';
-import { renderNotebook, nbWords, nbCode, nbShown } from './ipynb.js';
+import { renderNotebook, nbWords, nbCode, nbShown, notebookOf, nbAttachment } from './ipynb.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges, imageChanges, pixelDiff } from './lib.js';
+import { patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, newToOldLine, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges, imageChanges, pixelDiff } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -1139,7 +1139,9 @@ function drawRemoved(v, paired) {
   // (pairs by what the blocks say are for removed blocks alone: with nothing removed, every block against every block is wasted)
   const similar = v.rows.some((r) => r.type === 'del') ? pairBlocks(oldLeaves.map((l) => l.e.textContent), newLeaves.map((l) => l.e.textContent), 0.5).map(([i, j]) => [i, j]) : [];
   const plan = removalPlan(v.rows, oldLeaves.map((l) => desc(l, old)), newLeaves.map((l) => desc(l, v.doc)), similar);
-  for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1'; // unchanged lines in a new place: they count as changed
+  for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1';
+  const nbGone = v.fmt === 'notebook' ? new Set(plan.groups.filter((g) => g.pair === undefined).flatMap((g) => g.old)) : null;
+  const nbAfter = nbGone && removedAfter(v.rows); // (a group's afterNew is its first block's: blocks of two cells can share one) // unchanged lines in a new place: they count as changed
   if (v.clean) { // no marks: nothing of the old file is drawn. What is kept is where each removed block went, for the threads on it
     v.goneAt = plan.groups.flatMap((g) => g.old.map((j) => ({
       b: oldLeaves[j].b,
@@ -1160,7 +1162,10 @@ function drawRemoved(v, paired) {
         c = L.cloneNode(true);
         if (last[1].classList.contains('rm')) { c.classList.add('rm'); c.title = last[1].title; }
         last[1].after(c);
-      } else c = placeRemoved(v, old, L, target, prev, g.afterNew);
+      } else {
+        const spot = nbGone && g.pair === undefined ? nbOutputSpot(oldLeaves, newLeaves, j, nbAfter, nbGone) : null;
+        c = spot ? placeRemoved(v, old, L, spot.before ? { e: spot.before } : null, null, g.afterNew, spot.into) : placeRemoved(v, old, L, target, prev, g.afterNew);
+      }
       last = c ? [L, c] : null;
       if (prev && c && c.previousSibling === prev.e) { prev.e = c; prev.b.e = g.afterNew; } // the next one follows it, so they keep their order
       // word-level marks, between a removed block and the one that took its place (and its links that now go elsewhere)
@@ -1485,6 +1490,24 @@ function markImageFiles(v) {
   }
 }
 
+/** Pictures pasted into a notebook's markdown cell: the same text, and other bytes in the cell's attachments (other lines). */
+function markNbAttachments(v) {
+  if (v?.fmt !== 'notebook' || v.clean || !v.oldLines || v.file.status === 'added') return;
+  let nb;
+  for (const img of v.doc.querySelectorAll('img[data-nba]')) {
+    if (img.closest('.rm, .away, .imgchg')) continue;
+    const [a, z] = img.dataset.nba.split('-').map(Number);
+    let changed = false;
+    for (let l = a; l <= z && !changed; l++) changed = state.diff.added.has(l);
+    const b = changed && img.closest('[data-l]');
+    if (!b) continue;
+    const o = newToOldLine(v.rows, blockLines(b).s); // the cell as it was: its text is on lines that did not change
+    nb ??= notebookOf(v.oldLines);
+    const was = o == null ? null : nbAttachment(nb, o, img.dataset.nbatt);
+    if (was && was !== img.getAttribute('src')) wrapImage(img, { kind: 'src', old: was }); // (a new picture with new text is the text's change)
+  }
+}
+
 const IMG_MODES = [['two', '2-up'], ['swipe', 'Swipe'], ['onion', 'Onion skin'], ['diff', 'Difference']];
 let imgMode = (() => { try { return localStorage.getItem('rico:imgmode') || 'two'; } catch { return 'two'; } })();
 const sameOrigin = (u) => { try { return new URL(u, location.href).origin === location.origin; } catch { return false; } };
@@ -1744,7 +1767,7 @@ const isSection = (e) => e.nodeType === 1 && /^(sect[1-6]|sectionbody)$/.test(e.
 const isFlow = (e) => isSection(e) || (e.nodeType === 1 && (!!e.closest('.hdoc') && !/^(UL|OL|DL|MENU|TABLE|THEAD|TBODY|TFOOT|TR|COLGROUP)$/.test(e.tagName) || e.classList.contains('nb-outs')));
 // (An HTML page's blocks sit in boxes of its own design (cards, grid cells): a removed block goes back right before the one that
 // took its place, in the same box, not wrapped in copies of the boxes it was in, which would draw a second card inside the first.)
-function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
+function placeRemoved(v, oldRoot, L, target, prev, afterNew, into = v.doc) {
   const isDia = L.matches('figure.dia');
   let clone;
   if (isDia) { // a removed diagram is shown as its source
@@ -1771,8 +1794,44 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
   let top = target && target.e;
   // (before a section's heading is before the section: between it and the one above, not inside it)
   while (top && top.parentNode !== v.doc && (!isFlow(top.parentNode) || (isSection(top.parentNode) && top === top.parentNode.firstElementChild))) top = top.parentNode;
-  (top ? top.parentNode : v.doc).insertBefore(wrap, top || null);
+  (top ? top.parentNode : into).insertBefore(wrap, top || null);
   return clone;
+}
+
+/** Removed old line -> the new line it comes after. */
+function removedAfter(rows) {
+  const m = new Map();
+  let last = 0;
+  for (const r of rows) {
+    if (r.type === 'hunk') last = Math.max(0, (r.newStart || 1) - 1);
+    else if (r.type === 'del') m.set(r.old, last);
+    else if (r.type === 'add' || r.type === 'ctx') last = r.new;
+  }
+  return m;
+}
+
+// A notebook output removed from a cell that is still there goes back among that cell's outputs, where it was. The file holds a
+// cell's outputs above its code, so the order of the file would put it above the code: what follows it in the file is the
+// cell's next output, or else its code (then it was the last output). A cell that went whole goes back as a cell, as markdown.
+// -> {before: the new output it was above} | {into: the cell's outputs, at their end} | null (placed as any block)
+function nbOutputSpot(oldLeaves, newLeaves, j, after, gone) {
+  const L = oldLeaves[j].e;
+  if (!L.closest('.nb-outs')) return null;
+  let afterNew;
+  for (let n = oldLeaves[j].b.s; n <= oldLeaves[j].b.e && afterNew === undefined; n++) afterNew = after.get(n);
+  if (afterNew === undefined) return null;
+  const input = L.closest('.nb-cell')?.querySelector('.nb-in [data-l]');
+  const k = oldLeaves.findIndex((l) => l.e === input);
+  if (k < 0 || gone.has(k)) return null;
+  let next = null;
+  for (const l of newLeaves) if (l.b.s > afterNew && (!next || l.b.s < next.b.s)) next = l;
+  if (!next) return null;
+  if (next.e.closest('.nb-outs')) return { before: next.e };
+  const cell = next.e.closest('.nb-in') && next.e.closest('.nb-cell');
+  if (!cell) return null;
+  let outs = cell.querySelector(':scope > .nb-outs');
+  if (!outs) { outs = el('div', 'nb-outs'); cell.append(outs); }
+  return { into: outs };
 }
 
 // ----- document formats (see formats.js) -----
@@ -1832,7 +1891,8 @@ const DOCS = {
 function ownHtml(h) {
   const t = document.createElement('template');
   t.innerHTML = String(h);
-  for (const e of t.content.querySelectorAll('[data-l], [data-k], [data-lo], [data-mv]')) for (const a of ['data-l', 'data-k', 'data-lo', 'data-mv']) e.removeAttribute(a);
+  const ours = ['data-l', 'data-k', 'data-lo', 'data-mv', 'data-nba', 'data-nbatt'];
+  for (const e of t.content.querySelectorAll(ours.map((a) => `[${a}]`).join(', '))) for (const a of ours) e.removeAttribute(a);
   return t.innerHTML;
 }
 const diagramOf = (lang, lines, src) => { const l = diagramLang(lang); return l ? diagramFigure(l, lines, src) : ''; };
@@ -1890,6 +1950,7 @@ function renderDoc(text) {
   decorateSpec(cur);
   paintBlocks();
   markImageFiles(cur);
+  markNbAttachments(cur);
   repaintSince(cur);
   renderDiagrams(cur); // async; diagrams fill in when their renderer is ready
 }

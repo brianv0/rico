@@ -155,6 +155,8 @@ const FIXPRS = {
   ] },
   18: { title: 'Re-run the revenue notebook', sha: SHA18, base: BASE18, files: [
     { filename: 'docs/analysis.ipynb', status: 'modified', old: fx('analysis.old.ipynb'), new: fx('analysis.new.ipynb'), patch: fx('analysis.ipynb.patch') },
+    // pictures: pasted into a cell (new bytes behind the same text), and outputs added, removed (first, last, all, with the cell)
+    { filename: 'docs/pictures.ipynb', status: 'modified', old: fx('pictures.old.ipynb'), new: fx('pictures.new.ipynb'), patch: fx('pictures.ipynb.patch') },
     { filename: 'docs/scratch.ipynb', status: 'added', new: '{\n "cells": [\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "# Scratch\\n",\n    "\\n",\n    "Quick checks before the real run.\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "execution_count": null,\n   "metadata": {},\n   "outputs": [],\n   "source": [\n    "x = 1 + 1"\n   ]\n  }\n ],\n "metadata": {"language_info": {"name": "python"}},\n "nbformat": 4,\n "nbformat_minor": 5\n}\n' },
     { filename: 'docs/broken.ipynb', status: 'added', new: '{\n "cells": [\n<<<<<<< HEAD\n  {"cell_type": "markdown", "metadata": {}, "source": ["# Ours"]}\n=======\n  {"cell_type": "markdown", "metadata": {}, "source": ["# Theirs"]}\n>>>>>>> main\n ]\n}\n' },
     { filename: 'docs/.ipynb_checkpoints/analysis-checkpoint.ipynb', status: 'added', new: fx('analysis.new.ipynb') },
