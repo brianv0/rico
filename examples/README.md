@@ -7,6 +7,8 @@ examples/<name>/
   pr.md        first line "# title", the rest is the pull request description
   base/        files on the base branch  (<name>/base, made from main)
   head/        files the pull request adds or changes (<name>/pr, made from <name>/base)
+  remove.txt   optional: files of base/ the pull request deletes, one a line (a file of the same bytes in head/ makes it a rename)
+  comments.json optional: a review posted once the pull request is open, [{path, line, start_line?, body}]
 ```
 
 | Example | Review flow |
@@ -18,6 +20,9 @@ examples/<name>/
 | `agent-instructions/` | Layer *Agent instructions*: a Cursor rule, a skill with `allowed-tools`, a `REVIEW.md` |
 | `multi-round/` | Layer *Since your review*: a review comment (`comments.json`), then a second commit (`head2/`) that also edits something unasked |
 | `interleaved/` | A diff that alternates removed and added lines while the rendered page does not (prose turned into `<details>` sections): for trying which lines and which side a comment lands on. The README is copied from conda-forge/ndarray-feedstock#32 (BSD-3-Clause) |
+| `math/` | Math that changed: formulas inside sentences, a display formula, a ```` ```math ```` block, prices that stay text |
+| `images/` | Pictures that changed: redrawn at the same address, a new address, a linked badge, a link around the same picture, a rename (`remove.txt`), a picture taken out |
+| `html-report/` | An **HTML page** that changed: a status report written by an agent that was asked for "a nice HTML report" and knew nothing of Rico, then updated by the same agent. Its own CSS, tiles and cards, and charts drawn by a script (which Rico does not run). A review of seven comments (`comments.json`) |
 | `out-of-diff/` | Comments on text **outside the diff**: one sentence changed per file; `docs/runbook.md` was seeded by hand with two file-level comments and one PR comment (see `pr.md`) |
 
 `repo-README.md` is the README of the examples repository itself.

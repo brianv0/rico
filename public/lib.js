@@ -242,8 +242,9 @@ export function trimBlock(lines, start0, end0) {
 /**
  * Locate the source line for one end of a selection inside a block.
  *  block: {s, e} 1-based inclusive; lines: all source lines
- *  info: {fence, renderedTotal, wordsBefore (words fully/partly before the point),
- *         newlinesBefore (code blocks), midWord, which: 'start'|'end'}
+ *  info: {fence, first (the code's first line, when not the line after s), renderedTotal, wordsBefore (words fully/partly before the point),
+ *         newlinesBefore (code blocks), midWord, which: 'start'|'end',
+ *         words: the words a source line shows (srcWords for markdown; each format has its own markers)}
  * Falls back to the block's own bounds whenever the rendered text and the source disagree.
  */
 export function locateLine(lines, block, info) {
@@ -252,9 +253,10 @@ export function locateLine(lines, block, info) {
   if (s === e) return s;
   if (info.fence) {
     const body = Math.max(0, info.newlinesBefore);
-    return Math.min(e, Math.max(s, s + 1 + body));
+    const first = info.first ?? s + 1; // the code's first line: below the fence line, unless the block is its code alone
+    return Math.min(e, Math.max(s, first + body));
   }
-  const counts = lines.slice(s - 1, e).map(srcWords);
+  const counts = lines.slice(s - 1, e).map(info.words || srcWords);
   const total = counts.reduce((a, b) => a + b, 0);
   if (!total || total !== info.renderedTotal) return fallback;
   const idx =
@@ -336,9 +338,9 @@ export function formatQuote(segments, { max = 700, maxCodeLines = 12 } = {}) {
 /** The selection as plain text (code is raw), for previews and the sidebar. */
 export const plainQuote = (segments) => (segments || []).map((x) => String(x.text).trim()).filter(Boolean).join('\n\n');
 
-/** Does the selection cover its anchored source lines entirely? (then a quote adds nothing) */
-export function coversWholeLines(selectedText, srcLines) {
-  const total = srcLines.reduce((n, l) => n + srcWords(l), 0);
+/** Does the selection cover its anchored source lines entirely? (then a quote adds nothing) `words`: as for locateLine. */
+export function coversWholeLines(selectedText, srcLines, words = srcWords) {
+  const total = srcLines.reduce((n, l) => n + words(l), 0);
   return total > 0 && wordCount(selectedText) === total;
 }
 
@@ -1307,6 +1309,47 @@ export function linkChanges(oldLinks, newLinks, oldText = '') {
   return out;
 }
 
+// ---------- an image that changed ----------
+
+/**
+ * The images of a block that changed address, against the same block before: [{i, old}] (i: index in newImgs; old: index in
+ * oldImgs, or null for an image the block did not have). Images are [{alt, src}] in page order. An image is the same one when
+ * its alt text is (the first unused with that alt), else the one at the same place among the rest. An image whose address is
+ * the same is not listed here: whether its file changed is for the caller, who has the PR's files.
+ */
+export function imageChanges(oldImgs, newImgs) {
+  const used = new Set();
+  const pair = new Map();
+  newImgs.forEach((n, i) => {
+    if (!n.alt) return;
+    const j = oldImgs.findIndex((o, k) => !used.has(k) && o.alt === n.alt);
+    if (j >= 0) { used.add(j); pair.set(i, j); }
+  });
+  const restOld = oldImgs.map((_, k) => k).filter((k) => !used.has(k));
+  const restNew = newImgs.map((_, i) => i).filter((i) => !pair.has(i));
+  restNew.forEach((i, k) => { if (k < restOld.length) pair.set(i, restOld[k]); });
+  const out = [];
+  newImgs.forEach((n, i) => {
+    const j = pair.has(i) ? pair.get(i) : null;
+    if (j === null) out.push({ i, old: null });
+    else if (oldImgs[j].src !== n.src) out.push({ i, old: j });
+  });
+  return out;
+}
+
+/**
+ * How two images differ, pixel by pixel: RGBA arrays of the same size (the old one drawn at the new one's size). A pixel has
+ * changed when a channel moved by more than `tol` (re-encoding and scaling blur edges by a few levels). -> {changed, total}
+ */
+export function pixelDiff(a, b, tol = 24) {
+  let changed = 0;
+  const total = Math.min(a.length, b.length) / 4;
+  for (let p = 0; p < total * 4; p += 4) {
+    if (Math.abs(a[p] - b[p]) > tol || Math.abs(a[p + 1] - b[p + 1]) > tol || Math.abs(a[p + 2] - b[p + 2]) > tol || Math.abs(a[p + 3] - b[p + 3]) > tol) changed++;
+  }
+  return { changed, total };
+}
+
 // ---------- synced margin: text position -> margin position ----------
 
 /**
@@ -1513,7 +1556,7 @@ const NOT_REVIEWED = 'not reviewed';
  *   - Files viewed: 3 of 5
  *   - Never opened: Research, Tasks
  *   - Open questions: 3 answered, 1 open
- *   - Not shown in Rico: 2 non-markdown files (contracts/api.yaml, src/x.ts)
+ *   - Not shown in Rico: 2 other files (contracts/api.yaml, src/x.ts)
  * steps: the flow's steps; verdicts: {stepId: 'ok' | 'changes'}; viewed: Set of paths; questions: [{state: 'open' | 'answered' | 'settled'}];
  * allFiles: every changed file ({filename, status}); meta: {head, flowName, opened: Set of step ids, reviewable: Set of paths shown in Rico}.
  * Returns '' when there is nothing true to say (no steps).
@@ -1544,7 +1587,7 @@ export function buildReceipt(steps, verdicts = {}, viewed = new Set(), questions
   }
   const shownPaths = meta.reviewable || new Set((steps || []).map((s) => s.path).filter(Boolean));
   const outside = (allFiles || []).filter((f) => f.status !== 'removed' && !shownPaths.has(f.filename)).map((f) => f.filename);
-  if (outside.length) lines.push(`- Not shown in Rico: ${outside.length} non-markdown file${outside.length === 1 ? '' : 's'} (${outside.slice(0, 3).join(', ')}${outside.length > 3 ? ', …' : ''})`);
+  if (outside.length) lines.push(`- Not shown in Rico: ${outside.length} other file${outside.length === 1 ? '' : 's'} (${outside.slice(0, 3).join(', ')}${outside.length > 3 ? ', …' : ''})`);
   return lines.join('\n');
 }
 

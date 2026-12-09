@@ -798,7 +798,7 @@ test('buildReceipt: counts only what is true, in fixed line formats', () => {
     '- Files viewed: 2 of 3',
     '- Never opened: Tasks',
     '- Open questions: 2 answered, 1 open',
-    '- Not shown in Rico: 1 non-markdown file (api.yaml)',
+    '- Not shown in Rico: 1 other file (api.yaml)',
   ].join('\n'));
   assert.equal(buildReceipt([], {}, new Set()), '');
   assert.equal(buildReceipt([step('a', 'Spec', 'spec.md')]).split('\n').length, 3); // title, the step, files viewed: no questions, no other files
@@ -975,4 +975,27 @@ test('mixedSpan: a thread from one side of the diff to the other covers the rows
   assert.equal(mixedSpan(rows, { side: 'LEFT', line: 40 }, { side: 'RIGHT', line: 7 }), null);
   assert.equal(mixedSpan(rows, { side: 'RIGHT', line: 9 }, { side: 'LEFT', line: 11 }), null); // "New words." comes after "Old words."
   assert.equal(mixedSpan(rows, { side: 'RIGHT', line: 7 }, { side: 'RIGHT', line: 5 }), null);
+});
+
+import { imageChanges, pixelDiff } from '../public/lib.js';
+test('imageChanges: images pair by alt text, then by order; a new address or a new image is a change', () => {
+  const I = (alt, src) => ({ alt, src });
+  assert.deepEqual(imageChanges([I('Flow', 'a.png')], [I('Flow', 'b.png')]), [{ i: 0, old: 0 }]);
+  assert.deepEqual(imageChanges([I('Flow', 'a.png')], [I('Flow', 'a.png')]), []);
+  // reordered: alt text keeps each with its own old self, so a swap is no change
+  assert.deepEqual(imageChanges([I('A', 'a.png'), I('B', 'b.png')], [I('B', 'b.png'), I('A', 'a.png')]), []);
+  // no alt text: by order among the rest
+  assert.deepEqual(imageChanges([I('', 'x.png'), I('Logo', 'l.png')], [I('Logo', 'l.png'), I('', 'y.png')]), [{ i: 1, old: 0 }]);
+  // one more than before: the extra one is new
+  assert.deepEqual(imageChanges([I('A', 'a.png')], [I('A', 'a.png'), I('B', 'b.png')]), [{ i: 1, old: null }]);
+  // renamed alt text, same order: paired by order, the address compared
+  assert.deepEqual(imageChanges([I('Old caption', 'a.png')], [I('New caption', 'a.png')]), []);
+});
+
+test('pixelDiff: a pixel changed when a channel moved by more than the tolerance', () => {
+  const px = (...rgba) => Uint8ClampedArray.from(rgba);
+  assert.deepEqual(pixelDiff(px(0, 0, 0, 255, 10, 10, 10, 255), px(0, 0, 0, 255, 10, 10, 10, 255)), { changed: 0, total: 2 });
+  assert.deepEqual(pixelDiff(px(0, 0, 0, 255, 10, 10, 10, 255), px(20, 0, 0, 255, 10, 10, 200, 255)), { changed: 1, total: 2 }); // 20 is within 24
+  assert.deepEqual(pixelDiff(px(0, 0, 0, 255), px(0, 0, 0, 0)), { changed: 1, total: 1 }); // transparency counts
+  assert.deepEqual(pixelDiff(px(0, 0, 0, 255), px(5, 0, 0, 255), 0), { changed: 1, total: 1 });
 });

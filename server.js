@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createGithub, HttpError } from './src/github.js';
-import { vendorFiles } from './src/vendor-map.js';
+import { vendorFiles, VENDOR_REWRITES, rewriteVendor } from './src/vendor-map.js';
 import { SEC, secure } from './src/security.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -30,7 +30,7 @@ function token() {
 
 const github = createGithub({ getToken: token, apiUrl: API });
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.json': 'application/json', '.ttf': 'font/ttf', '.wasm': 'application/wasm' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.wasm': 'application/wasm' };
 
 // Diagram renderers are optional dependencies, served from node_modules when installed.
 const VENDOR = vendorFiles(path.join(path.dirname(fileURLToPath(import.meta.url)), 'node_modules'));
@@ -54,7 +54,10 @@ function serveStatic(req, res) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SEC }).end('not found');
     return;
   }
+  // (rewritten before any header is sent: a rewrite that no longer fits its file throws, and is then a 500, not a crash)
+  const body = vendor && Object.hasOwn(VENDOR_REWRITES, rel) ? rewriteVendor(rel, fs.readFileSync(file, 'utf8')) : null;
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ...SEC });
+  if (body != null) { res.end(body); return; }
   stream(file);
 }
 

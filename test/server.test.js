@@ -54,6 +54,13 @@ test('GET /api/pr lists only non-removed markdown files, with patches', async ()
   assert.match(j.files[0].patch, /^@@ -1,8 \+1,10 @@/);
 });
 
+test('GET /api/pr lists AsciiDoc and diagram files as documents; a code file only in the file tree', async () => {
+  const j = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#16'))).body);
+  assert.deepEqual(j.files.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot', 'docs/notes.adoc']);
+  assert.deepEqual(j.allFiles.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot', 'src/x.ts', 'docs/notes.adoc']);
+  assert.deepEqual(j.files.at(-1), { ...j.files.at(-1), status: 'renamed', previous: 'docs/notes.md' }); // (the server says what GitHub says; the page draws it as new)
+});
+
 test('GET /api/pr carries the description, who opened it, where it came from and its commits with their trailers', async () => {
   const j = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#7'))).body);
   assert.match(j.body, /^Rewrites the plan\./);
@@ -185,12 +192,14 @@ test('GET /api/raw serves repo images byte-for-byte, and only images', async () 
   assert.equal((await get(port, q({ path: 'docs/img/missing.png' }))).status, 404);
 });
 
-test('GET /vendor/d2.js serves the optional D2 bundle when it is installed', { skip: !fs.existsSync(path.join(root, 'node_modules/@terrastruct/d2/dist/browser/index.js')) && 'optional dependency not installed' }, async () => {
-  const r = await get(port, '/vendor/d2.js');
-  assert.equal(r.status, 200);
-  assert.match(r.type, /javascript/);
-  assert.ok(r.raw.length > 1_000_000, 'bundle should be several MB');
-  assert.match(r.body.slice(0, 200000), /export|D2/);
+test('GET /vendor/parse5/… serves parse5 with the imports a browser cannot resolve rewritten to the served entities', async () => {
+  const tok = await get(port, '/vendor/parse5/tokenizer/index.js');
+  assert.equal(tok.status, 200);
+  assert.match(tok.body, /from '\.\.\/\.\.\/entities\/decode\.js'/);
+  assert.doesNotMatch(tok.body, /from 'entities\//);
+  assert.match((await get(port, '/vendor/parse5/serializer/index.js')).body, /from '\.\.\/\.\.\/entities\/escape\.js'/);
+  assert.equal((await get(port, '/vendor/entities/decode.js')).status, 200);
+  assert.equal((await get(port, '/vendor/csstree.js')).status, 200);
 });
 
 test('other /vendor paths are not served', async () => {

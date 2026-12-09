@@ -1,5 +1,6 @@
 // A tiny fake of the GitHub REST endpoints Rico uses. Shared by the server tests and the e2e run.
 import http from 'node:http';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 
 export const COMPLEX = fs.readFileSync(new URL('./fixtures/complex.md', import.meta.url), 'utf8');
@@ -79,6 +80,41 @@ export const BASE11 = 'b11b11b11b11b1';
 export const CODE_OLD = fx('code.old.md');
 export const CODE_NEW = fx('code.new.md');
 export const CODE_PATCH = fx('code.patch');
+// PR 15: images that changed (img/chart.png is redrawn at the same address; others change address, or move)
+export const SHA15 = 'a15a15a15a15a1';
+export const BASE15 = 'b15b15b15b15b1';
+export const IMAGES_OLD = fx('images.old.md');
+export const IMAGES_NEW = fx('images.new.md');
+export const IMAGES_PATCH = fx('images.patch');
+const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+/** A PNG of w x h pixels, px(x, y) -> [r, g, b]: small pictures for the image tests, made here rather than checked in. */
+export function png(w, h, px) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b] = px(x, y); const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; }
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td)); return Buffer.concat([len, td, crc]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const WHITE = [255, 255, 255];
+const bars = (hs) => (x, y) => { const i = Math.floor(x / 40); const top = 80 - hs[i]; return x % 40 >= 8 && x % 40 < 32 && y >= top ? [9, 105, 218] : WHITE; };
+const disc = (rgb, cx = 60, cy = 40, r = 30) => (x, y) => ((x - cx) ** 2 + (y - cy) ** 2 < r * r ? rgb : WHITE);
+const flat = (rgb) => () => rgb;
+const LOGO = png(60, 40, disc([130, 80, 223], 30, 20, 16));
+const ARCH = png(120, 80, (x, y) => (Math.abs(x - y) < 6 ? [26, 127, 55] : WHITE));
+export const IMAGES15 = { // `${ref}:${path}` -> PNG
+  [`${BASE15}:docs/img/chart.png`]: png(120, 80, bars([30, 50, 40])),
+  [`${SHA15}:docs/img/chart.png`]: png(120, 80, bars([30, 70, 40])),
+  [`${BASE15}:docs/img/flow-v1.png`]: png(120, 80, disc([209, 36, 47])),
+  [`${SHA15}:docs/img/flow-v2.png`]: png(120, 80, disc([26, 127, 55])),
+  [`${BASE15}:docs/img/badge.png`]: png(90, 20, flat([209, 36, 47])),
+  [`${SHA15}:docs/img/badge-green.png`]: png(90, 20, flat([26, 127, 55])),
+  [`${BASE15}:docs/img/logo.png`]: LOGO,
+  [`${BASE15}:docs/img/menu.png`]: png(120, 80, flat([154, 103, 0])),
+  [`${SHA15}:docs/img/logo.png`]: LOGO,
+  [`${BASE15}:docs/img/old-name.png`]: ARCH,
+  [`${SHA15}:docs/img/new-name.png`]: ARCH,
+};
 // PRs 12 and 13 (e2e/fixes.mjs): fixtures for fixes found in review.
 // 12: a file whose only change is two lines added to a code block; a paragraph removed right above an edited code block; a file
 // moved to another folder that dropped an image (the old text's image is in the old folder, at the base commit).
@@ -87,6 +123,14 @@ export const BASE12 = 'b12b12b12b12b1';
 // 13: fourteen long new pages, more than are loaded up front.
 export const SHA13 = 'a13a13a13a13a1';
 export const BASE13 = 'b13b13b13b13b1';
+// 16 (e2e/formats.mjs): documents that are not markdown: an AsciiDoc file edited, diagram files added and edited, a code file,
+// and a markdown file renamed to AsciiDoc.
+export const SHA16 = 'a16a16a16a16a1';
+export const BASE16 = 'b16b16b16b16b1';
+// 17 (e2e/html.mjs): an HTML report edited (with scripts, remote CSS and a fixed header in it), a second report in another folder
+// (its CSS has an image of the repo), an app's page, and a template.
+export const SHA17 = 'a17a17a17a17a1';
+export const BASE17 = 'b17b17b17b17b1';
 const pageText = (n) => `# Page ${n}\n\n` + Array.from({ length: 40 }, (_, k) => `Page ${n}, paragraph ${k + 1}: enough words here to fill a line of the rendered page.`).join('\n\n') + '\n';
 const FIXPRS = {
   12: { title: 'Grow, reorder and move', sha: SHA12, base: BASE12, files: [
@@ -95,7 +139,30 @@ const FIXPRS = {
     { filename: 'docs/guide.md', previous: 'docs/old/guide.md', status: 'renamed', old: fx('guide.old.md'), new: fx('guide.new.md'), patch: fx('guide.patch') },
   ] },
   13: { title: 'Many long pages', sha: SHA13, base: BASE13, files: Array.from({ length: 14 }, (_, i) => { const n = String(i + 1).padStart(2, '0'); return { filename: `docs/p${n}.md`, status: 'added', new: pageText(n) }; }) },
+  16: { title: 'Other formats', sha: SHA16, base: BASE16, files: [
+    { filename: 'docs/guide.adoc', status: 'modified', old: fx('guide.old.adoc'), new: fx('guide.new.adoc'), patch: fx('guide.adoc.patch') },
+    { filename: 'docs/flow.mmd', status: 'added', new: fx('flow.mmd') },
+    { filename: 'docs/arch.d2', status: 'added', new: fx('arch.d2') },
+    { filename: 'docs/deps.dot', status: 'modified', old: fx('deps.old.dot'), new: fx('deps.new.dot'), patch: fx('deps.dot.patch') },
+    { filename: 'src/x.ts', status: 'added', new: 'export const x = 1;\n' },
+    { filename: 'docs/notes.adoc', previous: 'docs/notes.md', status: 'renamed', old: fx('notes.old.md'), new: fx('notes.new.adoc'), patch: fx('notes.adoc.patch') }, // renamed into another format
+  ] },
+  17: { title: 'An HTML report', sha: SHA17, base: BASE17, files: [
+    { filename: 'docs/report.html', status: 'modified', old: fx('report.old.html'), new: fx('report.new.html'), patch: fx('report.html.patch') },
+    { filename: 'reports/q3.html', status: 'modified', old: fx('q3.old.html'), new: fx('q3.new.html'), patch: fx('q3.html.patch') }, // its CSS has url(img/bg.png): reports/img/bg.png
+    { filename: 'web/app.html', status: 'added', new: fx('app.html') },
+    { filename: 'templates/base.html', status: 'added', new: '<html><body>{% block content %}{% endblock %}</body></html>\n' },
+  ] },
 };
+// the background of reports/q3.html, a picture of its own at each commit
+IMAGES15[`${BASE17}:reports/img/bg.png`] = png(40, 40, flat([209, 36, 47]));
+IMAGES15[`${SHA17}:reports/img/bg.png`] = png(40, 40, flat([26, 127, 55]));
+// PR 14: math
+export const SHA14 = 'a14a14a14a14a1';
+export const BASE14 = 'b14b14b14b14b1';
+export const MATH_OLD = fx('math.old.md');
+export const MATH_NEW = fx('math.new.md');
+export const MATH_PATCH = fx('math.patch');
 export const FILES9 = { '.cursor/rules/docs.mdc': RULE9, 'REVIEW.md': REVIEW9, 'docs/notes.md': NOTES9 };
 const lines8 = (t) => t.replace(/\n$/, '').split('\n');
 const add8 = (t) => `@@ -0,0 +1,${lines8(t).length} @@\n` + lines8(t).map((l) => '+' + l).join('\n');
@@ -150,6 +217,7 @@ export async function startFake() {
     reviews: [], // submitted reviews on PR 7, as GitHub lists them
     reviews10: [], // and on PR 10
     comments11: [], // review comments on PR 11
+    comments14: [], // review comments on PR 14
     viewedFiles: null, // {path: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'}; null = GraphQL has no viewed state (the field is missing)
     pending: null, // {id, databaseId}
     resolved: new Set(),
@@ -205,7 +273,7 @@ export async function startFake() {
         bump();
         return data({ [on ? 'markFileAsViewed' : 'unmarkFileAsViewed']: { clientMutationId: null } });
       }
-      if (q.includes('reviewThreads') && (v.number === 8 || v.number === 9 || v.number === 10 || v.number === 11 || FIXPRS[v.number])) return data({ viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_8', reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
+      if (q.includes('reviewThreads') && (v.number === 8 || v.number === 9 || v.number === 10 || v.number === 11 || v.number === 14 || v.number === 15 || FIXPRS[v.number])) return data({ viewer: { login: 'me' }, repository: { pullRequest: { id: 'PR_8', reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
       if (q.includes('reviewThreads')) {
         const roots = state.comments.filter((c) => !c.in_reply_to_id);
         const nodes = roots.map((r) => {
@@ -214,7 +282,7 @@ export async function startFake() {
             id: 'PRRT_' + r.id, path: r.path, line: r.line, originalLine: r.original_line ?? r.line, startLine: r.start_line ?? null, originalStartLine: r.original_start_line ?? r.start_line ?? null, diffSide: r.side, startDiffSide: r.start_side ?? null, subjectType: r.subject_type === 'file' ? 'FILE' : 'LINE', isResolved: state.resolved.has(r.id), isOutdated: r.line == null, viewerCanResolve: true, viewerCanUnresolve: true, viewerCanReply: !state.locked,
             comments: { nodes: msgs.map((c) => ({
               id: 'PRRC_' + c.id, databaseId: c.id, state: c.pending ? 'PENDING' : 'SUBMITTED', lastEditedAt: c.edited_at || null, body: c.body, createdAt: c.created_at, updatedAt: c.updated_at || c.created_at, url: c.html_url, authorAssociation: c.author_association, author: { login: c.user.login, avatarUrl: c.user.avatar_url }, replyTo: c.in_reply_to_id ? { databaseId: c.in_reply_to_id } : null, viewerCanUpdate: c.user.login === 'me', viewerCanDelete: c.user.login === 'me', viewerCanReact: true,
-              reactionGroups: Object.entries(Object.groupBy(state.reactions.get(c.id) || [], (x) => x.content)).map(([content, list]) => ({ content: Object.entries({ '+1': 'THUMBS_UP', '-1': 'THUMBS_DOWN', laugh: 'LAUGH', hooray: 'HOORAY', confused: 'CONFUSED', heart: 'HEART', rocket: 'ROCKET', eyes: 'EYES' }).find(([k]) => k === content)[1], viewerHasReacted: list.some((x) => x.mine), reactors: { totalCount: list.length } })),
+              reactionGroups: Object.entries((state.reactions.get(c.id) || []).reduce((g, x) => { (g[x.content] ||= []).push(x); return g; }, {})).map(([content, list]) => ({ content: Object.entries({ '+1': 'THUMBS_UP', '-1': 'THUMBS_DOWN', laugh: 'LAUGH', hooray: 'HOORAY', confused: 'CONFUSED', heart: 'HEART', rocket: 'ROCKET', eyes: 'EYES' }).find(([k]) => k === content)[1], viewerHasReacted: list.some((x) => x.mine), reactors: { totalCount: list.length } })),
             })) },
           };
         });
@@ -386,8 +454,8 @@ export async function startFake() {
         if (u.searchParams.get('ref') === SHA10) return text(LINKS_NEW);
         if (u.searchParams.get('ref') === BASE10) return text(LINKS_OLD);
       }
-      { // PRs 12 and 13: one table, the same routes
-        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[23])(\/[a-z]+)?$/.exec(u.pathname);
+      { // PRs 12, 13, 16 and 17: one table, the same routes
+        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[2367])(\/[a-z]+)?$/.exec(u.pathname);
         const fp = m && FIXPRS[m[2]];
         if (fp && req.method === 'GET') {
           const rest = m[3] || '';
@@ -420,6 +488,35 @@ export async function startFake() {
         if (u.searchParams.get('ref') === SHA11) return text(CODE_NEW);
         if (u.searchParams.get('ref') === BASE11) return text(CODE_OLD);
       }
+      if (u.pathname === '/repos/acme/docs/pulls/14' && req.method === 'GET') return cached('pull14', () => ({ title: 'Elasticity per channel', state: 'open', draft: false, merged: false, commits: 1, changed_files: 1, additions: 3, deletions: 3, comments: 0, review_comments: 0, created_at: '2026-12-06T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/14', body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: SHA14, ref: 'math', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE14 } }));
+      if (u.pathname === `/repos/acme/docs/compare/${BASE14}...${SHA14}`) return json({ merge_base_commit: { sha: BASE14 } });
+      if (u.pathname === '/repos/acme/docs/pulls/14/files') return json([{ filename: 'docs/math.md', status: 'modified', additions: 3, deletions: 3, patch: MATH_PATCH }]);
+      if (u.pathname === '/repos/acme/docs/pulls/14/commits') return json([{ sha: 'c14c14c14c', author: { login: 'bob', type: 'User' }, commit: { message: 'Elasticity per channel' } }]);
+      if (u.pathname === '/repos/acme/docs/pulls/14/reviews' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/pulls/14/comments' && req.method === 'GET') return json(state.comments14);
+      if (u.pathname === '/repos/acme/docs/issues/14/comments' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/contents/docs/math.md') {
+        if (u.searchParams.get('ref') === SHA14) return text(MATH_NEW);
+        if (u.searchParams.get('ref') === BASE14) return text(MATH_OLD);
+      }
+      if (u.pathname === '/repos/acme/docs/pulls/15' && req.method === 'GET') return cached('pull15', () => ({ title: 'New screenshots', state: 'open', draft: false, merged: false, commits: 1, changed_files: 5, additions: 5, deletions: 5, comments: 0, review_comments: 0, created_at: '2026-12-07T09:00:00Z', html_url: 'https://github.com/acme/docs/pull/15', body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: SHA15, ref: 'images', repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: BASE15 } }));
+      if (u.pathname === `/repos/acme/docs/compare/${BASE15}...${SHA15}`) return json({ merge_base_commit: { sha: BASE15 } });
+      if (u.pathname === '/repos/acme/docs/pulls/15/files') return json([
+        { filename: 'docs/images.md', status: 'modified', additions: 5, deletions: 5, patch: IMAGES_PATCH },
+        { filename: 'docs/img/chart.png', status: 'modified', additions: 0, deletions: 0 }, // (GitHub counts no lines in a binary file)
+        { filename: 'docs/img/flow-v2.png', status: 'added', additions: 0, deletions: 0 },
+        { filename: 'docs/img/badge-green.png', status: 'added', additions: 0, deletions: 0 },
+        { filename: 'docs/img/new-name.png', status: 'renamed', previous_filename: 'docs/img/old-name.png', additions: 0, deletions: 0 },
+      ]);
+      if (u.pathname === '/repos/acme/docs/pulls/15/commits') return json([{ sha: 'c15c15c15c', author: { login: 'bob', type: 'User' }, commit: { message: 'New screenshots' } }]);
+      if (u.pathname === '/repos/acme/docs/pulls/15/reviews' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/pulls/15/comments' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/issues/15/comments' && req.method === 'GET') return json([]);
+      if (u.pathname === '/repos/acme/docs/contents/docs/images.md') {
+        if (u.searchParams.get('ref') === SHA15) return text(IMAGES_NEW);
+        if (u.searchParams.get('ref') === BASE15) return text(IMAGES_OLD);
+      }
+      { const k = `${u.searchParams.get('ref')}:${decodeURIComponent(u.pathname.replace('/repos/acme/docs/contents/', ''))}`; if (IMAGES15[k]) { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return res.end(IMAGES15[k]); } }
       if (u.pathname === `/repos/acme/docs/compare/${BASE9}...${SHA9}`) return json({ merge_base_commit: { sha: BASE9 } });
       if (u.pathname === '/repos/acme/docs/pulls/9/files') return json([...Object.entries(FILES9).map(([filename, t]) => ({ filename, status: 'added', additions: lines8(t).length, deletions: 0, patch: add8(t) })), { filename: 'src/x.ts', status: 'added', additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+export {}' }]);
       if (u.pathname === '/repos/acme/docs/pulls/9/commits') return json([{ sha: 'c9c9c9c9c9', author: { login: 'brian', type: 'User' }, commit: { message: 'Add docs rules\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_x9' } }]);

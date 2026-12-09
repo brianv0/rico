@@ -42,13 +42,24 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   summary and the verdict (Comment / Approve / Request changes; the last two are hidden on your own PR). The verdict lives only
   here: single comments never carry one. Submit sends GitHub's own pending review; *Discard review* deletes it.
 - **File tree** of *every* changed file (folders collapse and single-child chains merge like GitHub's), with
-  status icons, comment counts, a filter, and "viewed" progress. Non-markdown files link to their diff on GitHub.
+  status icons, comment counts, a filter, and "viewed" progress. Files Rico cannot render (code, data) link to their diff on GitHub.
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
   **Viewed** checkbox (collapses the file, remembered in this browser), and a **Rendered / Clean / Source diff** toggle.
 - **Rendered view** uses GitHub's own markdown CSS (`github-markdown-css`) and highlight.js's GitHub themes, light
   and dark. It also does what GitHub's renderer does: task lists, `> [!NOTE]` alerts, heading permalinks, aligned
   tables, `<details>` and other raw HTML (sanitized with DOMPurify), relative links to the file on GitHub at the
   PR's head commit, relative images served from it.
+- **Math**, as GitHub writes it: `$inline$`, `` $`inline`$ `` (for TeX that markdown would otherwise read), `$$display$$` in a
+  paragraph or on lines of its own, and ` ```math ` fences. `$5 and $10` stays text (a closing `$` is never followed by a digit),
+  as does `\$`. MathJax 3 draws them in the browser, as on GitHub, so the same commands work and the same ones fail: `\ce{H2O}`
+  and `\eqref` draw, `\bm` and `\argmax` (KaTeX's) show in red, a broken formula shows MathJax's error in place. It is loaded
+  the first time a page has a formula, from Rico's own server (`/vendor/mathjax/`, with the TeX extensions it loads by itself), and
+  with MathJax's `ui/safe` filter, so TeX cannot link to `javascript:` or style anything outside its formula. Without MathJax the
+  source shows, as on GitHub. A formula's text in the page is its source: MathJax draws into a shadow root on it, so word diffs, selections and quotes read the
+  TeX the file has. A formula that changed in a paragraph is marked whole, like a changed word (the old one struck through, the new
+  one underlined); a changed display formula is drawn old (red) above new (green). Selecting across a formula quotes it as
+  `$…$`, which GitHub renders as math again; a click on a formula (or a drag inside one) selects the whole formula. Comments render
+  math too.
 - **Removed sections, like GitHub's rich diff.** Deleted paragraphs, list items, table rows and code blocks are drawn in
   red, in place, from the PR's *merge-base* version (what GitHub actually diffs against), above their green replacements.
   Where they go follows the rendered page, not the line diff's order: a removed block sits by the block that replaced it
@@ -79,6 +90,13 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   there, or a `[label]: url` definition that changed far from the paragraph using it) are marked like a changed word. Click,
   tap or press Enter on one for a small box with the URL's own diff (only the changed segments marked) and the old and new
   targets as links. The same goes for links that changed since your review. A ⌘/Ctrl-click still opens the link itself.
+- **Pictures that changed.** The page shows each picture as it is now; one this PR changed has a green outline and a badge:
+  *Changed* (a new address, or a new file at the same address), *New image*, *Moved* (the file was renamed, the picture is the
+  same) or, for a picture that is a link going somewhere new, *Link changed*. Click, tap or press Enter on it for a box with the
+  picture as it was and is, four ways (remembered): side by side, a swipe, an onion skin, and *Difference*, the pixels that
+  differ in magenta with the share of them that do; then the old and new address, and where the picture links (old and new, when
+  that changed too). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
+  twice (old above new), so the picture that went is still seen.
 - **Source diff view:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
   existing threads inline under their lines (left-side ones under the removed line, outdated ones grouped), a hover
   **+** to comment on a line and shift-click to extend a range within the hunk. Comments on removed lines are posted on
@@ -261,7 +279,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   - Files viewed: 2 of 3
   - Never opened: Tasks
   - Open questions: 3 answered, 1 open
-  - Not shown in Rico: 2 non-markdown files (contracts/api.yaml, src/x.ts)
+  - Not shown in Rico: 2 other files (contracts/api.yaml, src/x.ts)
   ```
 
   With no verdict given on a longer flow, the step lines collapse to `- No verdicts given (N steps)` and `- Never opened: M of N steps`.
@@ -292,10 +310,25 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   person or an AI agent reading it on GitHub gets the full range. A collapsed `<details>` block under the comment holds the actual selected source lines and
   the commit they are from (each line cut to 240 characters, ranges over 40 lines to their head and tail). The quote is included only when it adds information (a partial line, a diagram, a clamped range, or
   text outside the diff). Long selections keep their head and tail with an ellipsis.
+- **Documents other than markdown** (`public/formats.js`; see `docs/formats-research.md`):
+  - **AsciiDoc** (`.adoc`, `.asciidoc`, `.asc`), rendered by Asciidoctor.js with GitHub's attributes and secure mode (no
+    includes), drawn with GitHub's CSS and looking as GitHub draws it (`NOTE:` as a two-cell table, `[x]` as ✓), `[source,mermaid]`
+    (d2, dot) blocks as diagrams. Every block knows its source lines (Asciidoctor's own source map, with its end lines added
+    and its one-line-late report after a one-line `ifdef::…[…]` corrected), so selecting, commenting and the rich diff work as
+    in markdown: changed words in place, an edited listing once, a removed block in red where it was. AsciiDoc comments
+    (`//`, `////`) are listed with the hidden content of the file.
+  - **Diagram files** (`.mmd`, `.mermaid`, `.d2`, `.dot`, `.gv`): the whole file is one diagram, commented on like a
+    diagram block (a node or edge to its line, empty space for the whole file).
+  - **HTML pages** (`.html`, `.htm`, `.xhtml`; not under `templates/`, `layouts/`, `dist/`… and not an app's empty page or a
+    template, which show as source), such as an AI-written report: drawn as a browser draws it with scripts off, with its own
+    CSS. Nothing in it runs or loads from another site except images (as in markdown): scripts, frames, handlers,
+    `javascript:` links, `@import`, web fonts and remote `url()` are dropped (and listed under *Not shown on the page*); its CSS
+    is scoped to its own box, which nothing can be drawn outside of; its classes and ids are renamed so it cannot pose as
+    Rico's parts; and Rico's diff marks outrank its CSS, `!important` included. Blocks know their lines as in markdown,
+    so a card's changed number is a changed word, and a `<canvas>` is a placeholder that can be commented on.
 - **Diagrams (D2, Mermaid and Graphviz), rendered client-side.** `d2`, `mermaid` and `dot` (also `graphviz` / `gv`) code
-  blocks render in the browser: D2 with the JavaScript port in `public/d2/` (see `docs/d2-port.md`; the WASM build
-  `@terrastruct/d2` is the fallback when the port cannot load), Mermaid as plain JS, Graphviz as WASM via `@viz-js/viz`.
-  D2-WASM, Mermaid and Graphviz are *optional* dependencies loaded on demand, and without a renderer the source is
+  blocks render in the browser: D2 with the JavaScript port in `public/d2/` (see `docs/d2-port.md`), Mermaid as plain JS, Graphviz as WASM via
+  `@viz-js/viz`. Mermaid and Graphviz are *optional* dependencies loaded on demand, and without a renderer the source is
   shown with an install hint. Click a **node or edge** to comment on the source
   line that defines it (the comment box names the element); click empty space to comment on the whole block;
   open "source" to comment on a specific line. Broken diagrams show their compile errors inline.
@@ -313,10 +346,11 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   are anchored to. Hover a thread to highlight its text; click highlighted text to jump to the thread; reply
   from the margin. Outdated threads are labelled. Your unposted drafts appear there too, dashed.
 - Comments live on GitHub (single or pending); only the review summary, "viewed" marks and unsent text are kept in `localStorage`.
-- **Backstop headers on every response:** a `Content-Security-Policy` (script stays same-origin; D2's WASM
-  fallback, its ELK layout worker and Graphviz's WASM are the only eval-shaped exceptions), `X-Frame-Options: DENY` and
+- **Backstop headers on every response:** a `Content-Security-Policy` (script stays same-origin; Graphviz's WASM
+  renderer is the only eval-shaped exception: no `'unsafe-eval'`, no `blob:` workers), `X-Frame-Options: DENY` and
   `X-Content-Type-Options: nosniff`. A sanitizer regression cannot run script in the page, and a remote
-  site cannot frame the app to clickjack a review. `.` and `..` are never accepted as owner/repo, since
+  site cannot frame the app to clickjack a review. If the sanitizer (DOMPurify) does not load, Rico fails closed: each
+  document is shown as its source, and each comment as its text. `.` and `..` are never accepted as owner/repo, since
   fetch would collapse them out of the `/repos/{owner}/{repo}/` API path.
 
 ## Tests
@@ -366,6 +400,10 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 - The Conversation, Commits and Checks tabs open on GitHub; Rico only reviews files.
 - No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes or footnotes.
 - Mermaid element mapping covers flowcharts and sequence diagrams; other types comment on the whole block.
+- Math: a changed formula is marked whole, not the part of it that changed, and a changed display formula is drawn twice (old
+  above new). A comment's highlight on words inside a formula is not drawn (the formula's block is).
+- Pictures: *Difference* only for pictures in the repository (another site's pixels cannot be read); a picture whose file
+  changed since your review is not marked as such (only its markdown is compared).
 - A PR gets one *base* flow (plus layers), found from paths at the repository root. A monorepo that runs several flows in different
   project directories (`packages/a/specs/…`, `services/b/openspec/…`) is not handled yet: those paths get no base flow, and a PR that
   mixes flows follows the one with the most files and lists the rest under *Other files*. A declared flow file and per-project
@@ -457,3 +495,15 @@ Never give `PREVIEW_TOKEN` access to private repositories: its responses are sha
 
 `npm run dev:cf` runs the Worker locally (`wrangler dev`, with the same variables in a `.dev.vars` file). Changing
 `SESSION_SECRET` signs everyone out. Locally, `npm start` is unchanged and uses your own token.
+
+## Tests
+
+- `npm test` — unit and server tests (fast). `npm run test:d2` — the D2 port's own suites (slow).
+- `npm run e2e` — real Chromium against a fake GitHub (`e2e/run.mjs`); runs on every pull request.
+- `npm run e2e:live` — real Chromium against **real GitHub** on the throwaway test PRs of `brianv0/rico`
+  (#1 prose and threads, #5 Mermaid, #6 D2, #8 Graphviz). Read-only by default; `RICO_WRITE=1` also posts comments,
+  a reply, an edit, resolve/reopen and a pending review on PR #1, every body prefixed `REAL-STAGE:`, with a cleanup pass
+  before and after that deletes them and discards any pending review. A *submitted* review cannot be deleted on GitHub,
+  so submitting is not part of it. Targets: `GITHUB_TOKEN=… npm run e2e:live` starts a local server; `RICO_URL=https://stage.ricorico.dev`
+  tests a deployment with a saved sign-in (`npm run e2e:live -- --login` once). `.github/workflows/live-e2e.yml` runs it after each
+  stage deploy and nightly (secret `RICO_TEST_TOKEN`).

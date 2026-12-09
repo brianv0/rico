@@ -1,9 +1,9 @@
 // The GitHub half of Rico, shared by the local Node server and the Cloudflare Worker.
 // Web-standard APIs only (fetch, Uint8Array): no Node built-ins, so it runs in both.
 import { parsePrRef, parseCommitRef, parseBranchRef, isBranchName, positionLine, parseTrailers } from '../public/lib.js';
+import { isDocument } from '../public/formats.js';
 import { fetchIcon } from './icon.js';
 
-const MD_RE = /\.(md|markdown|mdown|mdx|mdc)$/i; // .mdc: Cursor rules are markdown
 // '.' and '..' as owner/repo would normalise away in the API path (fetch collapses dot segments),
 // letting a crafted ref escape the /repos/{owner}/{repo}/ prefix.
 const NAME_RE = /^(?!\.+$)[\w.-]+$/;
@@ -295,7 +295,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     }
   }
 
-  /** Review comments (markdown files only), PR-level comments, and who may do what with them. */
+  /** Review comments (on the files Rico draws only: see public/formats.js), PR-level comments, and who may do what with them. */
   async function loadComments(owner, repo, number) {
     const base = `/repos/${owner}/${repo}`;
     const [rc, ic, g] = await Promise.all([pages(`${base}/pulls/${number}/comments`), pages(`${base}/issues/${number}/comments`).catch(() => []), graph(owner, repo, number)]);
@@ -308,7 +308,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       if (first) threadOf.set(first, { id: t.id, resolved: t.isResolved, canResolve: t.viewerCanResolve, canUnresolve: t.viewerCanUnresolve, canReply: t.viewerCanReply });
       for (const n of t.comments.nodes) caps.set(n.databaseId, n);
     }
-    const comments = rc.filter((c) => MD_RE.test(c.path || '')).map((c) => {
+    const comments = rc.filter((c) => isDocument(c.path)).map((c) => {
       const out = compact(c);
       const n = caps.get(c.id);
       out.canUpdate = n ? n.viewerCanUpdate : !!viewer && out.user === viewer;
@@ -325,7 +325,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     // pending review started here, on another device or on github.com shows up and survives a reload or a refresh.
     const haveIds = new Set(rc.map((c) => c.id));
     for (const t of g?.threads || []) {
-      if (!MD_RE.test(t.path || '')) continue;
+      if (!isDocument(t.path)) continue;
       for (const n of t.comments.nodes) {
         if (n.state !== 'PENDING' || haveIds.has(n.databaseId)) continue;
         const out = compact({
@@ -385,7 +385,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
         return o;
       };
       if (!c.path) { general.push(caps(compactIssue(c))); continue; } // on the commit as a whole
-      if (!MD_RE.test(c.path)) continue;
+      if (!isDocument(c.path)) continue;
       const patch = patches.get(c.path);
       const at = c.position != null && patch != null ? positionLine(patch, c.position) : null;
       const line = at ? at.line : c.position != null ? c.line ?? null : null;
@@ -461,9 +461,9 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       pulls: (Array.isArray(prs) ? prs : []).map((p) => ({ number: p.number, title: p.title, state: p.merged_at ? 'merged' : p.state, url: p.html_url })),
       headSha: sha,
       baseSha: commit.parents?.[0]?.sha || null, // what GitHub's commit page diffs against: the first parent
-      allFiles: files.map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions })),
+      allFiles: files.map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, previous: f.previous_filename || null })),
       files: files
-        .filter((f) => MD_RE.test(f.filename) && f.status !== 'removed')
+        .filter((f) => isDocument(f.filename) && f.status !== 'removed')
         .map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, previous: f.previous_filename || null, patch: f.patch ?? null })),
     };
   }
@@ -549,10 +549,10 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       baseSha,
       headRef: pull.head.ref,
       baseRef: pull.base.ref,
-      // every changed file, for the file tree (GitHub shows them all); only markdown gets reviewed here
-      allFiles: files.map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions })),
+      // every changed file, for the file tree (GitHub shows them all); only the documents Rico draws get reviewed here
+      allFiles: files.map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, previous: f.previous_filename || null })),
       files: files
-        .filter((f) => MD_RE.test(f.filename) && f.status !== 'removed')
+        .filter((f) => isDocument(f.filename) && f.status !== 'removed')
         .map((f) => ({
           filename: f.filename,
           status: f.status,
@@ -596,7 +596,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     return { ok: true };
   }
 
-  // Images referenced by relative path from a markdown file, served from the PR's head commit.
+  // Images referenced by relative path from a document, served from the PR's head commit.
   async function apiRaw(q) {
     const { owner, repo } = repoParams(q);
     const file = q.get('path') || '';

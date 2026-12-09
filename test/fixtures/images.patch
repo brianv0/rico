@@ -1,0 +1,23 @@
+@@ -1,16 +1,16 @@
+ # Screenshots
+ 
+-The quarterly chart, refreshed each quarter: ![Revenue chart](img/chart.png) for **Q3**.
++The quarterly chart, refreshed each quarter: ![Revenue chart](img/chart.png) for **Q4**.
+ 
+-![Flow](img/flow-v1.png)
++![Flow](img/flow-v2.png)
+ 
+-[![Build status](img/badge.png)](https://ci.example.com/acme/docs/builds/41)
++[![Build status](img/badge-green.png)](https://ci.example.com/acme/docs/builds/42)
+ 
+-[![Logo](img/logo.png)](https://old.example.com/home)
++[![Logo](img/logo.png)](https://new.example.com/home)
+ 
+-The diagram lives at ![Architecture](img/old-name.png).
++The diagram lives at ![Architecture](img/new-name.png).
+ 
+-Before the redesign, the menu looked like this: ![Old menu](img/menu.png) in Q3.
++Before the redesign, the menu looked like this in Q4.
+ 
+ Our mascot, unchanged: ![Mascot](img/logo.png)
+ 

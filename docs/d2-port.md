@@ -161,7 +161,7 @@ These are the places where the JS output is not (or cannot be) the same as Go's;
 - Swap `public/diagrams.js` from `/vendor/d2.js` to the JS port and keep the WASM build as a fallback for a
   release or two.
 - With no WASM and no ELK-by-default, `'wasm-unsafe-eval'` can leave the CSP in `src/security.js`. The vendored ELK (`vendor/elk.js`) needs neither `'unsafe-eval'` nor a
-  worker nor `blob:` (see "ELK stage"), so `'unsafe-eval'` can leave it too once the page uses the port.
+  worker nor `blob:` (see "ELK stage"), so `'unsafe-eval'` can leave it too once the page uses the port. (Done: `'unsafe-eval'` and `blob:` workers are gone from the CSP.)
 - Optional DOM output: build the SVG with `createElementNS` and `textContent` from the same renderer, and put
   source ranges on elements as `data-*` attributes for click-to-comment. Rico currently draws diagrams in a
   sandboxed, script-less iframe because diagram source is untrusted; drawing into the page loses that, so
