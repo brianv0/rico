@@ -58,16 +58,12 @@ test('the selection bar says the line and the word count', () => {
   assert.equal(selectionSummary({ start: 2, end: 2, side: 'LEFT', quote: 'a b' }), 'Removed line 2 · 2 words selected');
 });
 
-import { placePlus } from '../public/mobile.js';
-test('a "+" sits at its passage, below a chip that is in its way, or not at all when it would leave its passage', () => {
-  const span = (top, h) => ({ top, bottom: top + h });
-  assert.deepEqual(placePlus([span(0, 40), span(60, 40), span(200, 24)], []), [0, 60, 200], 'room for all: each at its own top');
-  assert.deepEqual(placePlus([span(100, 120)], [90]), [126], 'a chip is there: under it, still beside the passage');
-  assert.deepEqual(placePlus([span(100, 24)], [90]), [null], 'a one-line passage has no room under the chip');
-  assert.deepEqual(placePlus([span(100, 200)], [90, 126]), [162], 'under both chips');
-  assert.deepEqual(placePlus([span(0, 24), span(28, 24), span(56, 24)], []), [0, null, 56], 'rows too short for one each: never closer than a chip');
-  assert.deepEqual(placePlus([span(0, 24), span(28, 80)], []), [0, 36], 'a taller passage takes it a little lower');
-  assert.deepEqual(placePlus([span(300, 40)], [500, 0]), [300], 'chips elsewhere do not matter, in whatever order they come');
+test('a "+" asks for the selected line ahead of the chips: it has it, and a chip that wanted that place stands lower', () => {
+  // as the rail asks: the "+" (two of them for a list item: the item, the list) first, then the thread chips at their passages
+  assert.deepEqual(spreadChips([200, 100, 300]), [200, 100, 300], 'room for all: nothing moves');
+  assert.deepEqual(spreadChips([200, 190, 300]), [226, 190, 300], 'a chip a little above: the "+" is under it');
+  assert.deepEqual(spreadChips([200, 200, 230]), [200, 236, 272], 'a chip on that very line, and the next: both step down');
+  assert.deepEqual(spreadChips([200, 200, 210, 100]), [200, 236, 272, 100], 'two "+" stand together, the chip after them');
 });
 
 import { threadStatus, filterRows, countRows } from '../public/mobile.js';

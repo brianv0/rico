@@ -1,6 +1,7 @@
 // The phone layer: on a narrow screen the comments leave the margin.
 //   - Reading: a slim rail at the right edge of the text carries one chip per passage that has threads (count, coloured by state).
-//   - A passage that changed and has no threads yet has a faint "+" there instead: one tap comments on the whole of it.
+//   - While text is selected, a "+" stands there beside its paragraph (and one for the list, table or quote it is in): one tap
+//     comments on the whole of it. With nothing selected the rail has only the chips.
 //   - Tapping a chip opens that passage's threads on their own full screen, with the passage quoted at the top, arrows to the next
 //     and previous passage that has comments, and a button to comment on the passage.
 // The thread cards are the same elements the desktop margin uses (reply, edit, resolve, reactions all keep working): on a phone the
@@ -62,21 +63,6 @@ export function spreadChips(wants, gap = CHIP_GAP) {
   let y = -Infinity;
   for (const i of order) { y = Math.max(wants[i], y + gap); out[i] = y; }
   return out;
-}
-
-/** Where the "+" chips go. spans: [{top, bottom}] of the passages that could have one, in text order; taken: the tops of the thread
- * chips, which are placed first and do not move for these. A "+" sits at its passage's top, or lower where a chip is in the way, as
- * long as its middle is still beside the passage; a passage with no room for one gets none. -> tops, same order, null for none. */
-export function placePlus(spans, taken, gap = CHIP_GAP) {
-  const chips = [...taken].sort((a, b) => a - b);
-  let last = -Infinity;
-  return spans.map((s) => {
-    let t = Math.max(s.top, last + gap);
-    for (const c of chips) if (Math.abs(t - c) < gap) t = c + gap; // below that chip (the ones after it are lower still, and come next)
-    if (t !== s.top && t + gap / 2 > s.bottom) return null;
-    last = t;
-    return t;
-  });
 }
 
 export const chipLabel = (items, whole = false) => {
@@ -158,39 +144,96 @@ export function createPhone(api) {
     return v.rail;
   }
 
-  // The passages that get a "+": those the change touched (changed or removed text; every block of a file that is new) and that have
-  // no chip of their own. A passage is one block, as for the chips, but changed list items or table rows that follow one another are
-  // one passage: a "+" each would not fit beside rows that short, and the change is one. Blocks that are not on screen (folded away,
-  // the collapsed old half of a merged paragraph, anything while the source diff is up) have none.
+  // ----- "+": comment on the whole passage the selection is in -----
+  // Nothing of this shows until text is selected. Then the rail has a "+" beside the selection's line, for the whole of the block it
+  // is in ("this paragraph", "this list item"; every block the selection touches), and, where that block sits in a bigger one (a
+  // list, a table, a quote), a second one under it for all of that. A thread chip that would be in their way stands a place lower
+  // for as long (chips are pushed down past each other the same way). They go when the selection does.
+  let picked = null; // {v, range}: the selection that is up
+  const isLeaf = (b) => !b.querySelector('[data-l]');
   // inside a closed <details> (whose summary is the one line of it that shows): it has a box, but is not on the page
   const folded = (b) => { for (let d = b.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) if (!d.querySelector(':scope > summary')?.contains(b)) return true; return false; };
-  function plusPassages(v, groups) {
-    const allNew = v.file?.status === 'added';
-    const chipped = new Set(groups.map((g) => g.key));
+  const contents = (a, z = a) => { const r = document.createRange(); r.selectNodeContents(a); if (z !== a) { const t = document.createRange(); t.selectNodeContents(z); r.setEnd(t.endContainer, t.endOffset); } return r; };
+  const words = (r) => r.toString().replace(/\s+/g, ' ').trim();
+  const NOUN = { P: 'paragraph', LI: 'list item', TR: 'table row', PRE: 'code block', CODE: 'code block', FIGURE: 'figure', UL: 'list', OL: 'list', TABLE: 'table', BLOCKQUOTE: 'quote', DETAILS: 'section' };
+  const noun = (e) => NOUN[e.tagName] || (/^H[1-6]$/.test(e.tagName) ? 'heading' : e.classList.contains('markdown-alert') ? 'callout' : 'passage');
+  /** -> [{range, block, label, wide}]: the selection's own block(s) first, then the block they sit in. */
+  function plusPassages(v, range) {
+    if (!v.doc || !v.doc.contains(range.commonAncestorContainer)) return []; // the text was drawn again: that selection is gone
+    // the leaf blocks the selection has text of (a selection that ends at the very start of the next block does not have any of it)
+    const onPage = (b) => isLeaf(b) && !b.closest('.away') && b.getClientRects().length && !folded(b);
+    let hit = [...v.doc.querySelectorAll('[data-l]')].filter((b) => {
+      if (!range.intersectsNode(b) || !onPage(b)) return false;
+      const r = contents(b);
+      return range.compareBoundaryPoints(Range.START_TO_END, r) > 0 && range.compareBoundaryPoints(Range.END_TO_START, r) < 0;
+    });
+    if (!hit.length) return [];
+    const rm = !!hit[0].closest('.rm'); // removed blocks are the old file's: they are with a selection only if it began in one
+    hit = hit.filter((b) => !!b.closest('.rm') === rm);
+    const first = hit[0];
+    const last = hit[hit.length - 1];
+    const own = contents(first, last);
+    const said = words(range);
     const out = [];
-    let run = null; // the passage a following row would join
-    for (const b of v.doc?.querySelectorAll('[data-l]') || []) {
-      const rm = !!b.closest('.rm');
-      if (b.querySelector('[data-l]')) continue; // a container (a list, a table's body): its leaves speak for it, and it ends no run
-      if (!(allNew || rm || b.classList.contains('chg')) || b.closest('.away') || !b.getClientRects().length || folded(b) || chipped.has(keyOf(b))) { run = null; continue; }
-      const row = b.tagName === 'LI' || b.tagName === 'TR';
-      // (a table's heading row and its body rows have different parents: they are one run by their table)
-      if (row && run && run.rm === rm && (b.tagName === 'TR' ? run.last.closest('table') === b.closest('table') : run.last.nextElementSibling === b)) { run.last = b; continue; }
-      const p = { first: b, last: b, rm };
-      out.push(p);
-      run = row ? p : null;
+    if (words(own) !== said) out.push({ range: own, block: first, label: `Comment on ${first === last ? `this whole ${noun(first)}` : 'the whole of these passages'}`, wide: false });
+    const topOf = (b) => { let t = b; for (let e = b.parentElement; e && e !== v.doc; e = e.parentElement) if (e.dataset.l) t = e; return t; }; // the outermost block (what wraps removed blocks is not one)
+    const top = topOf(first);
+    const lines = (a, z = a) => `${a.dataset.l.split('-')[0]}-${z.dataset.l.split('-').pop()}`;
+    if (top !== first && top === topOf(last) && !folded(top) && lines(top) !== lines(first, last)) { // a callout is its one paragraph and a title that is not text of the file: the same lines
+      // all of it, less what is of the other file at either end (a list that begins with a removed item: the comment is on the new
+      // lines); and for removed text, only a block that was removed whole
+      const leaves = [...top.querySelectorAll('[data-l]')].filter(onPage);
+      const other = (b) => !!b.closest('.rm') !== rm;
+      if (rm && leaves.some(other)) return out;
+      const all = contents(top);
+      const a = leaves.findIndex((b) => !other(b));
+      const z = leaves.findLastIndex((b) => !other(b));
+      if (a > 0) all.setStartAfter(leaves[a - 1]);
+      if (z < leaves.length - 1) all.setEndBefore(leaves[z + 1]);
+      const t = words(all);
+      if (t !== words(own) && t !== said) out.push({ range: all, block: top, label: `Comment on this whole ${noun(top)}`, wide: true });
     }
     return out;
   }
 
-  // a comment on that whole passage, from the text: the same composer a selection opens
+  /** Everything on the rail gets its place: the "+" on the selection's line, each chip at its passage, pushed down so no two overlap. */
+  function arrange(v) {
+    if (!v.rail) return;
+    for (const x of v.rail.querySelectorAll('.m-plus')) x.remove();
+    const base = v.margin.parentElement.getBoundingClientRect().top;
+    const items = [];
+    const passages = picked && picked.v === v ? plusPassages(v, picked.range) : [];
+    if (passages.length) {
+      const line = [...picked.range.getClientRects()].find((r) => r.width > 0 && r.height > 0) || passages[0].block.getBoundingClientRect();
+      const want = (line.top + line.bottom) / 2 - base - CHIP_GAP / 2; // its middle on the middle of the selection's first line
+      // (the same place for both: they come first here, so they stand together, in this order, ahead of a chip that wants that place)
+      for (const p of passages) {
+        const b = makeBtn(`m-plus${p.wide ? ' wide' : ''}`, p.label, (p.wide ? icon('unfold', { size: 12 }) : '') + icon('plus', { size: 12 }), () => commentOn(v, p));
+        b.dataset.tip = p.label; b.dataset.tipHover = ''; // for a mouse in a narrow window; a finger has the comment box to say what it took
+        items.push({ b, want });
+      }
+    }
+    for (const c of v.chips || []) items.push({ b: c.chip, want: c.block.getBoundingClientRect().top - base });
+    const tops = spreadChips(items.map((it) => it.want)).map((t) => Math.max(0, t));
+    items.forEach((it, i) => { it.b.style.top = tops[i] + 'px'; });
+    v.rail.append(...items.map((it, i) => [tops[i], i, it.b]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2])); // down the page, for the keyboard and a screen reader
+  }
+
+  /** Called when a selection's bar goes up (v, its range) or away (nothing): the "+" follows the selection. */
+  function selection(v, range) {
+    const was = picked;
+    picked = v && range ? { v, range } : null;
+    // the same selection, said again (the bar is shown again when a selection settles): its "+" stays the button it is, for a finger already on it
+    const same = (a, b) => { try { return a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0; } catch { return false; } }; // (ranges of two documents do not compare)
+    if (was && picked && was.v === picked.v && same(was.range, picked.range) && v.rail?.querySelector('.m-plus')) return;
+    for (const x of new Set([was?.v, picked?.v])) if (x) arrange(x);
+  }
+
+  // a comment on that whole passage: the same composer a selection opens
   function commentOn(v, p) {
     if (document.querySelector('#composer:not([hidden])')) return; // a comment is being written: it keeps the box
-    const range = document.createRange();
-    range.selectNodeContents(p.first);
-    if (p.last !== p.first) { const tail = document.createRange(); tail.selectNodeContents(p.last); range.setEnd(tail.endContainer, tail.endOffset); }
     api.use(v);
-    const sel = api.describeSelection(range);
+    const sel = api.describeSelection(p.range);
     if (sel) api.showComposer(sel);
   }
 
@@ -199,29 +242,17 @@ export function createPhone(api) {
     if (!mq.matches) { v.rail?.remove(); v.rail = null; if (open && open.v === v) close(); return; }
     furniture(v);
     const rail = ensureRail(v);
-    const body = v.margin.parentElement;
     const groups = groupsOf(v);
     v.groups = groups;
-    const base = body.getBoundingClientRect().top;
-    const tops = spreadChips(groups.map((g) => g.block.getBoundingClientRect().top - base));
     rail.textContent = '';
-    groups.forEach((g, i) => {
+    v.chips = groups.map((g) => {
       const st = chipState(g.items);
       const chip = makeBtn(`m-chip ${st}`, chipLabel(g.items, g.key === WHOLE_FILE), `${icon(st === 'resolved' ? 'check' : 'comment', { size: 12 })}<span>${g.items.length}</span>`, () => openGroup(v, g.key));
-      chip.style.top = Math.max(0, tops[i]) + 'px';
       chip.dataset.key = g.key;
       if (open && open.v === v && open.key === g.key) chip.classList.add('on');
-      rail.append(chip);
+      return { chip, block: g.block };
     });
-    const passages = plusPassages(v, groups);
-    const spans = passages.map((p) => ({ top: Math.max(0, p.first.getBoundingClientRect().top - base), bottom: p.last.getBoundingClientRect().bottom - base }));
-    placePlus(spans, tops.map((t) => Math.max(0, t))).forEach((top, i) => {
-      if (top == null) return;
-      const plus = makeBtn('m-plus', 'Comment on this passage', icon('plus', { size: 12 }), () => commentOn(v, passages[i]));
-      plus.style.top = top + 'px';
-      rail.append(plus);
-    });
-    for (const c of [...rail.children].sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top))) rail.append(c); // down the page, for the keyboard and a screen reader
+    arrange(v);
     if (open && open.v === v) show(); // the cards were rebuilt (a reply, a refresh): show the same passage again
   }
 
@@ -311,7 +342,7 @@ export function createPhone(api) {
     return true;
   }
 
-  return { layoutRail, close: () => close(), isOpen: () => !!open, openThread };
+  return { layoutRail, close: () => close(), isOpen: () => !!open, openThread, selection };
 }
 
 /** The bottom bar's button for the sidebar: where you are in the review flow, or just the files. posText is the toolbar's own "Step 4 of 8 · Plan". */

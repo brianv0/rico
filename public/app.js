@@ -3311,8 +3311,9 @@ function showSelbar(sel, pt) {
   const lo = Math.max(8, dr.left - wrap.left);
   const hi = Math.max(lo, Math.min(dr.right - wrap.left, wrap.width) - w - 8);
   selbar.style.left = Math.max(lo, Math.min(pt.x - wrap.left - w / 2, hi)) + 'px';
+  phone.selection(sel.about || sel.rows ? null : cur, sel.range); // on a phone: a "+" on the rail, to comment on the whole of that paragraph
 }
-function hideSelbar() { selbar.hidden = true; state.sel = null; }
+function hideSelbar() { selbar.hidden = true; state.sel = null; phone.selection(null); }
 
 $('#sb-comment').addEventListener('mousedown', (e) => e.preventDefault()); // keep the text selection alive
 $('#sb-suggest').addEventListener('mousedown', (e) => e.preventDefault());
@@ -3334,6 +3335,9 @@ const phoneMq = matchMedia(PHONE_QUERY);
 let touchSel = 0;
 let sbPress = false; // a finger is on the bar: the selection may blink out, the bar stays until its button has been pressed
 selbar.addEventListener('pointerdown', (e) => { sbPress = true; e.preventDefault(); });
+// the same for the "+" a selection has on the phone's rail: it is that selection's button, and must still be there for its click
+document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('.m-plus')) { sbPress = true; e.preventDefault(); } });
+document.addEventListener('mousedown', (e) => { if (e.target.closest?.('.m-plus')) e.preventDefault(); }); // with a mouse: the press does not drop the selection
 for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (sbPress) setTimeout(() => { sbPress = false; const s = window.getSelection(); if (!selbar.hidden && !state.pending && (!s || s.isCollapsed || !s.rangeCount)) hideSelbar(); }, 400); }); // (a selection lost meanwhile takes the bar with it) // on the window: the press may be released off the bar
 // on a phone the selection settles after a pause: show the bar, and lift the page if the bar would cover the end of the selection
 // The selection is the reader's own, as made: the bar says where it is and offers Comment and Suggest edit, and does not widen it.
