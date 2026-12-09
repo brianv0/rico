@@ -177,7 +177,9 @@ export function createPhone(api) {
     const items = [];
     const passages = picked && picked.v === v && v.doc?.contains(picked.range.commonAncestorContainer) ? picked.passages : []; // (the text drawn again: that selection is gone)
     if (passages.length) {
-      const line = [...picked.range.getClientRects()].find((r) => r.width > 0 && r.height > 0) || picked.range.getBoundingClientRect();
+      // (a selection with no box of its own, as inside a formula, whose text is its source and is not drawn: the block it is in)
+      const at = picked.range.startContainer;
+      const line = [...picked.range.getClientRects()].find((r) => r.width > 0 && r.height > 0) || ((at.nodeType === 1 ? at : at.parentElement).closest('[data-l]') || v.doc).getBoundingClientRect();
       const want = (line.top + line.bottom) / 2 - base - CHIP_GAP / 2; // its middle on the middle of the selection's first line
       // (the same place for both: they come first here, so they stand together, in this order, ahead of a chip that wants that place)
       for (const p of passages) {

@@ -661,6 +661,27 @@ try {
     await cancel();
   });
 
+  await step('a selection that has no box of its own (the source of a formula): its "+" is beside the formula, not at the top of the file', async () => {
+    const MATH = '.file-card[data-path="docs/math.md"]';
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/14?file=docs/math.md`);
+    await page.waitForSelector(`${MATH} .rico-doc .math`, { timeout: 10000 });
+    await page.waitForTimeout(1500);
+    const want = await page.evaluate((c) => {
+      const m = [...document.querySelectorAll(`${c} .rico-doc [data-l]`)].find((b) => !b.querySelector('[data-l]') && b.matches('.rm, .rm *') && /hat\{y\}/.test(b.textContent));
+      m.scrollIntoView({ block: 'center' });
+      const tw = document.createTreeWalker(m, NodeFilter.SHOW_TEXT); const n = tw.nextNode(); const i = n.data.indexOf('hat');
+      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 3); getSelection().removeAllRanges(); getSelection().addRange(r);
+      const q = m.getBoundingClientRect(); const base = document.querySelector(`${c} .m-rail`).getBoundingClientRect().top;
+      return { top: q.top - base, bottom: q.bottom - base, boxes: [...r.getClientRects()].filter((x) => x.width > 0).length };
+    }, MATH);
+    await page.locator('#selbar').waitFor({ state: 'visible', timeout: 4000 });
+    await page.waitForFunction((c) => document.querySelector(`${c} .m-plus`), MATH, { timeout: 4000 });
+    const all = await pluses(MATH);
+    assert.equal(want.boxes, 0, 'the fixture: this selection draws nothing');
+    assert.ok(all.length >= 1 && all.every((x) => x.top + 18 >= want.top - 36 && x.top + 18 <= want.bottom + 72), `${JSON.stringify(all.map((x) => x.top))} beside ${JSON.stringify(want)}`);
+    await page.evaluate(() => getSelection().removeAllRanges());
+  });
+
   await step('a narrow desktop window, mouse and keyboard: the "+" are buttons like any other', async () => {
     const desk = await browser.newContext({ viewport: { width: 600, height: 800 } });
     const was = page;
