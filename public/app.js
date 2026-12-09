@@ -751,7 +751,7 @@ function makeView(f) {
 
   const v = {
     file: f, fmt: formatOf(f.filename) || 'markdown', card, lines: [], diff: { hunks: [], added: new Set() }, rows: [], loaded: false, loading: null, mode: 'rendered', marginItems: [],
-    doc: el('div', formatOf(f.filename) === 'html' ? 'rico-doc html-doc' : 'rico-doc markdown-body'), margin: el('div', 'rico-margin'), src: el('div', 'rico-src'), // (an HTML page brings its own CSS: not GitHub's markdown CSS)
+    doc: el('div', { html: 'rico-doc html-doc', notebook: 'rico-doc markdown-body nb-doc' }[formatOf(f.filename)] || 'rico-doc markdown-body'), margin: el('div', 'rico-margin'), src: el('div', 'rico-src'), // (an HTML page brings its own CSS: not GitHub's markdown CSS)
   };
   v.track = el('div', 'rico-track'); // the cards; in synced mode this slides inside the sticky margin
   v.margin.append(v.track);

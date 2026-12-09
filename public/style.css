@@ -1025,19 +1025,34 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 }
 
 /* ---------- a Jupyter notebook (public/ipynb.js) ----------
-   Drawn in the markdown column: markdown cells are markdown. A code cell is its In [n] prompt over its code, then what it printed
-   or drew, unboxed as Jupyter shows it. The prompts are labels above, not a column beside: the column can be narrow. */
+   Drawn in the markdown column, close to GitHub's own notebook view (JupyterLab's): markdown cells are markdown; a code cell is its
+   code in a square grey box, then what it printed or drew, unboxed. Where the column is wide enough the In [n]: / Out[n]: prompts
+   are a gutter on the left, with every cell (markdown too) indented past it; where it is narrow (a phone, or beside the margin at
+   some widths) they are labels above the code, and nothing is indented. The column's own width decides, not the window's. */
+.nb-doc { container: nbdoc / inline-size; --nb-g: 64px; }
 .markdown-body .nb-cell { margin: 0 0 16px; }
-.markdown-body .nb-prompt { margin: 0 0 2px; font: 12px/1.5 var(--mono); color: var(--fg-muted); user-select: none; }
+.markdown-body .nb-prompt { margin: 0 0 2px; font: 13px/1.52 var(--mono); color: var(--fg-muted); white-space: nowrap; user-select: none; }
 .markdown-body .nb-cell pre { margin-bottom: 0; }
+.markdown-body pre.nb-input { padding: 10px 16px; border: 1px solid var(--border-muted); border-radius: 0; }
 .markdown-body .nb-outs { margin-top: 6px; }
 .markdown-body .nb-outs > * + * { margin-top: 6px; }
 .markdown-body .nb-out-row > .nb-prompt + * { margin-top: 0; }
 .markdown-body pre.nb-out { padding: 4px 16px; background: none; border-radius: 0; }
-.markdown-body pre.nb-stderr { background: var(--bg-inset); border-radius: 6px; }
+.markdown-body pre:is(.nb-stderr, .nb-error):not(.chg) { background: var(--bg-inset); }
+@container nbdoc (min-width: 480px) {
+  .rico-doc.nb-doc > :not(.rico-bars) { margin-left: var(--nb-g); max-width: calc(100% - var(--nb-g)); }
+  .rico-doc.nb-doc > .rm { margin-left: calc(var(--nb-g) - 8px); max-width: calc(100% - var(--nb-g) + 16px); }
+  .markdown-body :is(.nb-in, .nb-out-row) { position: relative; }
+  .markdown-body :is(.nb-in, .nb-out-row) > .nb-prompt { position: absolute; top: 10px; right: 100%; margin: 0; padding-right: 8px; text-align: right; }
+  .markdown-body .nb-out-row > .nb-prompt { top: 4px; }
+}
+/* an output table (a pandas DataFrame) as Jupyter draws it: no grid, figures right-aligned, a rule under the header, striped rows */
 .markdown-body .nb-html { overflow-x: auto; }
-.markdown-body .nb-html table { margin: 0; font-size: 13px; }
-.markdown-body .nb-html table :is(td, th) { padding: 4px 10px; text-align: right; }
+.markdown-body .nb-html table { margin: 0; font-size: 13px; line-height: 1.6; border: 0; } /* (pandas writes border="1") */
+.markdown-body .nb-html table tr { border-top: 0; }
+.markdown-body .nb-html table :is(td, th) { padding: 6px 7px; text-align: right; vertical-align: middle; border: 0; }
+.markdown-body .nb-html table th { font-weight: 600; }
+.markdown-body .nb-html table thead { border-bottom: 1px solid var(--border); }
 .markdown-body .nb-md > :last-child { margin-bottom: 0; }
 .markdown-body p.nb-img { margin: 0; }
 /* a plot drawn on a transparent ground has black axes: on white, as in Jupyter, whatever the theme */
