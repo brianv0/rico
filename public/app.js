@@ -1123,9 +1123,11 @@ const overlaps = (b, s, e) => b.s <= e && b.e >= s;
 const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) => !e.querySelector('[data-l]'));
 // What a comment can be about, in page order: the leaves, and for a folded section its summary. The section's own lines
 // (<details>, <summary>) are no leaf, since what is folded away has blocks of its own, but they are drawn: as the summary.
-// (a list item that holds a nested list is one too, for the words of its own, which come before that list)
+const textBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : null)).filter(Boolean);
+// What a quote is made of: those, and a list item that holds a nested list, for the words of its own (they come before that list).
+// Only for quoting: a thread on a nested item's line is on that item, not also on the item it is in, whose lines cover it.
 const ownWords = (li) => { for (let n = li.firstChild; n; n = n.nextSibling) { if (n.nodeType === 1 && (n.dataset.l || n.querySelector('[data-l]'))) return false; if (/\S/.test(n.textContent)) return true; } return false; };
-const textBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : e.tagName === 'LI' && ownWords(e) ? e : null)).filter(Boolean);
+const quoteBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : e.tagName === 'LI' && ownWords(e) ? e : null)).filter(Boolean);
 const linesEl = (e) => (e.dataset.l ? e : e.parentElement); // a summary's lines are written on its <details>
 
 // Put the blocks that were removed back where they were, in red, like GitHub's rich diff; then mark the lines code blocks gained.
@@ -3195,7 +3197,7 @@ function fenceInfo(b, lines = state.lines) {
 // The relevant parts of a selection, one segment per block it touches, in order.
 // Prose is the selected text; code (fences, indented code, D2) is the source lines themselves.
 function segmentsFor(range, opts = {}) {
-  const leaves = textBlocks(doc).filter((e) => !e.closest('.away') && range.intersectsNode(e));
+  const leaves = quoteBlocks(doc).filter((e) => !e.closest('.away') && range.intersectsNode(e));
   const segs = [];
   const old = opts.side === 'LEFT'; // the comment is on the old file's lines
   const removedOld = new Set(opts.mixed ? (cur.rows || []).filter((x) => x.type === 'del').map((x) => x.old) : []); // a red block can also hold lines that only moved
