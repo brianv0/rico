@@ -1,0 +1,38 @@
+[
+  {
+    "path": "analysis/regional-revenue.ipynb",
+    "line": 10,
+    "body": "> net of VAT and of returns\n\nLast quarter's deck used gross numbers, so Q3 and Q4 no longer compare. Say so here, or rerun Q3 the same way (your next step 2) before this goes out."
+  },
+  {
+    "path": "analysis/regional-revenue.ipynb",
+    "line": 37,
+    "body": "`exports/returns.csv` is every return ever, not just Q4's. The `isin` below only drops orders in this export, so that is fine for orders, but the count printed further down is all-time. Filter it to the quarter."
+  },
+  {
+    "path": "analysis/regional-revenue.ipynb",
+    "line": 165,
+    "body": "Our decks use green for \"good\". Keep this chart blue, so the colour does not read as a verdict on the quarter."
+  },
+  {
+    "path": "analysis/regional-revenue.ipynb",
+    "line": 117,
+    "body": "Online was not a region in Q3. If these customers were split out of North, North's drop is a relabel, not a loss: worth a sentence under the table."
+  },
+  {
+    "path": "analysis/regional-revenue.ipynb",
+    "line": 215,
+    "body": "Nice to have this. The dip in week 4 is the checkout outage: could the chart mark it, so nobody reads it as demand?"
+  },
+  {
+    "path": "analysis/regional-revenue.ipynb",
+    "line": 320,
+    "body": "The notebook is committed with a failing cell. The check compares net Q4 with gross Q3, so it fails for North either way. Compare like with like, or leave the cell out until Q3 is rerun."
+  },
+  {
+    "path": "analysis/regional-revenue.ipynb",
+    "start_line": 336,
+    "line": 337,
+    "body": "Who does these, and before when? Without a name they tend to stay in the notebook for the next quarter too."
+  }
+]

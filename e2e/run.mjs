@@ -266,8 +266,18 @@ await step('quote option: off when the selection covers whole lines, on when it 
   assert.equal(await page.locator('#c-qinc').isChecked(), true);
   await page.keyboard.press('Escape');
 });
+await step('quote option: part of the code in one block quotes just that part, and goes along by itself', async () => {
+  await drag('a = 1', 'a = 1'); // part of one line: inline code
+  assert.equal(await page.locator('#c-qinc').isChecked(), true);
+  assert.equal(await page.locator('#c-qtext').inputValue(), '> `a = 1`');
+  await page.keyboard.press('Escape');
+  await drag('const a', 'const b'); // from one line into part of the next: those lines, as selected
+  assert.equal(await page.locator('#c-qinc').isChecked(), true);
+  assert.equal(await page.locator('#c-qtext').inputValue(), '```js\nconst a = 1;\nconst b\n```');
+  await page.keyboard.press('Escape');
+});
 await step('quote option: code selections quote their source lines as a fenced block, and the quote text is kept', async () => {
-  await drag('const a', 'const b');
+  await drag('const a', 'const b = 2;');
   assert.equal(await page.locator('#c-qinc').isChecked(), false); // GitHub already shows these lines
   assert.equal(await page.locator('#c-qtext').inputValue(), '```js\nconst a = 1;\nconst b = 2;\n```');
   await page.evaluate(() => { document.getElementById('c-qinc').checked = true; document.getElementById('c-qtext').value = '```js\nconst a = 1;\n```'; }); // (the composer no longer exposes these; this is the state the icons set)
@@ -1210,6 +1220,13 @@ await step('GitHub markdown: task lists, alerts, tables, anchors, details, relat
   assert.equal(await link.getAttribute('target'), '_blank');
   assert.match(await q('img[alt="relative image"]').getAttribute('src'), /^\/api\/raw\?/);
   await page.waitForFunction(() => { const i = document.querySelector('#doc img[alt="relative image"]'); return i && i.complete && i.naturalWidth > 0; });
+  // a picture has no words to select: a click comments on it, on the line that writes it, saying which picture
+  await q('img[alt="relative image"]').click();
+  const pic = await page.evaluate(() => { const p = window.__rico.state.pending; return p && [p.start, p.end, p.about, window.__rico.state.lines[p.start - 1]]; });
+  assert.deepEqual(pic.slice(0, 3), [28, 28, 'picture “relative image”']);
+  assert.match(pic[3], /img\/x\.png/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.__rico.state.pending && document.getElementById('composer').hidden);
   // an in-page anchor scrolls (it does not navigate away) and the address bar becomes a link to that heading
   const before = page.url();
   await q('a:has-text("anchor link")').click();

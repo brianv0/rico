@@ -1,6 +1,6 @@
 // The GitHub half of Rico, shared by the local Node server and the Cloudflare Worker.
 // Web-standard APIs only (fetch, Uint8Array): no Node built-ins, so it runs in both.
-import { parsePrRef, parseCommitRef, parseBranchRef, isBranchName, positionLine, parseTrailers } from '../public/lib.js';
+import { parsePrRef, parseCommitRef, parseBranchRef, isBranchName, positionLine, parseTrailers, splitDiff } from '../public/lib.js';
 import { isDocument } from '../public/formats.js';
 import { fetchIcon } from './icon.js';
 
@@ -345,6 +345,18 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     return { comments, prComments, viewer, pendingReview: g?.pending ? { id: g.pending.id, databaseId: g.pending.databaseId } : null, canThread: !!g };
   }
 
+  // GitHub leaves a file's patch out of the files list when it is too large (a notebook's pictures are very long lines), and the
+  // page then has no diff to mark or to comment on. The whole diff (one more request, only then) still has it.
+  async function fillPatches(files, diffPath) {
+    const need = files.filter((f) => f.patch == null && f.status !== 'removed' && f.additions + f.deletions > 0 && isDocument(f.filename));
+    if (!need.length) return files;
+    try {
+      const byPath = splitDiff(await gh(diffPath, { accept: 'application/vnd.github.diff' }));
+      for (const f of need) if (byPath.has(f.filename)) f.patch = byPath.get(f.filename);
+    } catch { /* best effort: GitHub refuses a diff that is too large; the file is still shown, unmarked */ }
+    return files;
+  }
+
   // ---- a single commit: GitHub's commit comments (flat, one line each, no reviews, no resolve) ----
   /** The commit's changed files (with patches), every page. */
   async function commitFiles(owner, repo, sha) {
@@ -354,7 +366,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
       const more = await ghJson(`/repos/${owner}/${repo}/commits/${sha}?per_page=100&page=${page}`);
       files.push(...(more.files || []));
     }
-    return { commit: first, files };
+    return { commit: first, files: await fillPatches(files, `/repos/${owner}/${repo}/commits/${sha}`) };
   }
 
   /**
@@ -509,7 +521,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
         files.push(...batch);
         if (batch.length < 100) break;
       }
-      return files;
+      return fillPatches(files, base);
     })());
     const loadedP = later(loadComments(owner, repo, number));
     const reviewsP = readOnly || !getToken() ? [] : pages(`${base}/reviews`).catch(() => []);

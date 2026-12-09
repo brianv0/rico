@@ -236,6 +236,10 @@ try {
     await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
     await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
     await page.waitForFunction(() => !document.querySelector('#m-threads .Counter').hidden);
+    // the tab is its icon and count: the word is only its name, for screen readers; a long press selects nothing in the bar
+    const tab = await page.evaluate(() => { const l = document.getElementById('m-threads-label').getBoundingClientRect(); return { w: l.width, h: l.height, sel: getComputedStyle(document.getElementById('m-bar')).userSelect }; });
+    assert.deepEqual([tab.w <= 1, tab.h <= 1, tab.sel], [true, true, 'none']);
+    assert.match(await page.locator('#m-threads').evaluate((b) => b.textContent.replace(/\s+/g, ' ').trim()), /^Threads \d+$/);
     await page.locator('#m-threads').tap();
     await page.locator('#m-inbox').waitFor({ state: 'visible' });
     const b = await page.locator('#m-inbox').boundingBox();

@@ -18,6 +18,7 @@
 
 import { adocComments } from './asciidoc.js';
 import { htmlHidden } from './html.js';
+import { notebookOf, notebookHidden } from './ipynb.js';
 
 /** Short human titles for the rows of the overlay. */
 export const HIDDEN_KINDS = {
@@ -47,6 +48,9 @@ export const HIDDEN_KINDS = {
   canvas: 'Canvas (drawn by a script)',
   video: 'Video (not played)',
   audio: 'Audio (not played)',
+  // a notebook (ipynb.js): outputs that only a script draws, or that Rico does not draw
+  'nb-script': 'Output drawn by a script (not shown)',
+  'nb-output': 'Output Rico does not draw',
 };
 const HTML_LAYOUT = new Set(['stylesheet', 'css-import', 'css-url', 'canvas', 'video', 'audio']);
 
@@ -251,6 +255,7 @@ function targetHost(dest) {
  */
 export function hiddenConstructs(lines, { changed = null, md = null, format = 'markdown' } = {}) {
   if (!lines?.length) return [];
+  if (format === 'notebook') { const nb = notebookOf(lines); if (nb) return notebookConstructs(nb, lines, { changed, md }); }
   const masked = maskCode(lines, md);
   const orig = lines.join('\n');
   const text = masked.lines.join('\n');
@@ -397,6 +402,33 @@ export function hiddenConstructs(lines, { changed = null, md = null, format = 'm
 
   out.sort((x, y) => x.line - y.line || x.o - y.o);
   return out.map(({ o, ...e }) => e);
+}
+
+// ---------- a notebook ----------
+
+// A notebook's cells are scanned as what they are (a markdown cell as markdown, a code cell for invisible characters), their lines
+// told in the file's (each line of a cell is a JSON string on a line of its own); then what its outputs hold that is not drawn.
+function notebookConstructs(nb, lines, { changed, md }) {
+  const out = [];
+  for (const c of nb.cells) {
+    const { text, starts, ends } = c.src;
+    if (!text) continue;
+    const cellLines = text.replace(/\n$/, '').split('\n');
+    let sub = null;
+    if (changed) {
+      sub = new Set();
+      cellLines.forEach((_, k) => { for (let n = starts[k]; n <= ends[k]; n++) if (changed.has(n)) { sub.add(k + 1); break; } });
+      if (!sub.size) continue;
+    }
+    for (const h of hiddenConstructs(cellLines, { changed: sub, md, format: c.type === 'markdown' ? 'markdown' : 'code' })) out.push({ ...h, line: starts[h.line - 1] ?? c.src.s });
+  }
+  for (const h of notebookHidden(nb)) {
+    if (changed) { let any = false; for (let n = h.line; n <= h.end && !any; n++) any = changed.has(n); if (!any) continue; }
+    const raw = clip(h.kind === 'script' ? (lines.slice(h.line - 1, h.end).join(' ').match(/<script\b[^>]*>[^"]*/i)?.[0] || h.what) : h.what);
+    // an output nothing draws here is content the reviewer cannot see (a chart's data); a script beside what an output shows is not
+    out.push({ line: h.line, kind: h.kind, raw, visible: raw, cls: h.kind === 'script' ? 'layout' : 'unknown' });
+  }
+  return out.sort((x, y) => x.line - y.line);
 }
 
 /** Counts per class, for the badge on the overlay's button. */
