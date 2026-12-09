@@ -3492,6 +3492,54 @@ function showSelbar(sel, pt) {
 }
 function hideSelbar() { selbar.hidden = true; state.sel = null; }
 
+// A comment button on the picture under the pointer, at its top right (a picture has no words to select; a click on it does the
+// same, but a changed one opens how it changed first). One button for the page; only where there is a pointer to hover with.
+const imgPlus = el('button', 'img-plus');
+imgPlus.type = 'button';
+imgPlus.hidden = true;
+imgPlus.title = 'Comment on this picture';
+imgPlus.setAttribute('aria-label', 'Comment on this picture');
+imgPlus.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${BUBBLE}${GLYPH_PLUS}</svg>`;
+document.body.append(imgPlus);
+const hoverMq = matchMedia('(hover: hover) and (pointer: fine)');
+let plusImg = null;
+function hidePlus() { imgPlus.hidden = true; plusImg = null; cancelAnimationFrame(imgPlus.raf); }
+// Kept on the picture every frame while shown: the page scrolls, the picture moves when cards above it load, or is redrawn.
+function placePlus() {
+  const img = plusImg;
+  if (!img) return;
+  const v = img.isConnected && !img.closest('.away') ? viewOfNode(img) : null;
+  const r = img.getBoundingClientRect();
+  if (!v || v.mode !== 'rendered' || r.width < 40 || r.height < 40) { hidePlus(); return; }
+  const below = v.card.querySelector('.file-header').getBoundingClientRect().bottom; // (the sticky file header covers the top of the card)
+  const size = imgPlus.offsetWidth || 28;
+  const top = Math.max(r.top + 6, below + 6);
+  if (top + size > r.bottom - 4) { imgPlus.style.visibility = 'hidden'; } else { imgPlus.style.visibility = ''; imgPlus.style.top = `${top}px`; imgPlus.style.left = `${r.right - 6 - size}px`; }
+  imgPlus.raf = requestAnimationFrame(placePlus);
+}
+$('#cards').addEventListener('mouseover', (e) => {
+  const t = e.target;
+  if (!hoverMq.matches || e.buttons || t.tagName !== 'IMG' || t === plusImg || !t.closest('.rico-doc') || t.closest('.away')) return;
+  if (state.pending && t === marked) return; // the comment box is open on it already
+  hidePlus();
+  plusImg = t;
+  imgPlus.hidden = false;
+  placePlus();
+});
+$('#cards').addEventListener('mouseout', (e) => { if (plusImg && e.target === plusImg && e.relatedTarget !== imgPlus && !imgPlus.contains(e.relatedTarget)) hidePlus(); });
+imgPlus.addEventListener('mouseleave', (e) => { if (e.relatedTarget !== plusImg) hidePlus(); });
+imgPlus.addEventListener('mousedown', (e) => e.preventDefault()); // (no focus, no selection change)
+imgPlus.addEventListener('click', () => {
+  const img = plusImg;
+  const v = img && viewOfNode(img);
+  hidePlus();
+  if (!v) return;
+  closeLinkPop();
+  use(v);
+  onImageClick(img);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePlus(); });
+
 $('#sb-comment').addEventListener('mousedown', (e) => e.preventDefault()); // keep the text selection alive
 $('#sb-suggest').addEventListener('mousedown', (e) => e.preventDefault());
 $('#sb-suggest').addEventListener('click', () => {

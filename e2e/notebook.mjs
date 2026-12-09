@@ -261,6 +261,39 @@ try {
     assert.equal(await R(() => { const r = document.getElementById('composer').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), true, 'the comment box is on screen');
     await page.keyboard.press('Escape');
     assert.ok(await closed());
+    // a pointer over a picture shows a comment button at its top right: it comments on that picture (a changed one too, with no
+    // box first), and goes when the pointer leaves, on Escape, and when it is used
+    const plus = () => R(() => { const b = document.querySelector('.img-plus'); return b.hidden ? null : b.getBoundingClientRect().toJSON(); });
+    const pic = page.locator(`${card(P)} .rico-doc img`).nth(a);
+    await pic.scrollIntoViewIfNeeded();
+    await page.mouse.move(5, 300); // (scrolling can bring the picture under a pointer that then does not move: no hover)
+    await pic.hover();
+    let b = await plus();
+    const r = await pic.boundingBox();
+    assert.ok(b, 'shown');
+    assert.ok(b.right <= r.x + r.width && r.x + r.width - b.right < 12 && b.top >= r.y && b.top - r.y < 12, `at the top right: ${JSON.stringify({ b, r })}`);
+    await page.mouse.move(5, 300);
+    assert.equal(await plus(), null, 'the pointer left');
+    await pic.hover();
+    assert.ok(await plus());
+    await page.keyboard.press('Escape');
+    assert.equal(await plus(), null, 'Escape');
+    await page.mouse.move(5, 300);
+    await pic.hover();
+    assert.ok(await plus());
+    await R((sel) => document.querySelector(sel + ' button[data-mode="source"]').click(), card(P)); // the picture goes, the pointer stays
+    await page.waitForFunction(() => document.querySelector('.img-plus').hidden, null, { timeout: 2000 });
+    await R((sel) => document.querySelector(sel + ' button[data-mode="rendered"]').click(), card(P));
+    await waitLoaded(P);
+    await page.mouse.move(5, 300);
+    await pic.hover();
+    await page.click('.img-plus');
+    p = await pending();
+    assert.deepEqual([p.side, p.about], ['RIGHT', `picture “${pics[a].alt}”`]);
+    assert.equal(await R(() => document.querySelectorAll('.lpop').length), 0, 'no box: straight to the comment');
+    assert.equal(await plus(), null, 'used');
+    await page.keyboard.press('Escape');
+    assert.ok(await closed());
     // a picture of a removed output: the old file's lines
     const g = pics.findIndex((x) => x.rm && !x.away);
     await page.locator(`${card(P)} .rico-doc img`).nth(g).click();
