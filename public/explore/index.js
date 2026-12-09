@@ -49,5 +49,15 @@ export const EXPLORE = [
     "draft": false,
     "author": "brianv0",
     "note": "A small edit to a guide: the changed words inside a sentence, and new D2 diagrams among text that stayed the same."
+  },
+  {
+    "owner": "brianv0",
+    "repo": "rico-examples",
+    "number": 15,
+    "title": "Notebook: the regional revenue analysis, re-run for Q4",
+    "state": "OPEN",
+    "draft": false,
+    "author": "brianv0",
+    "note": "A Jupyter notebook re-run on new data, read as the notebook: changed code, output, table rows and plots, with a review beside them."
   }
 ];

@@ -507,7 +507,7 @@ never shown without it. GitHub allows only 60 anonymous requests an hour per IP,
 limited to public repositories) that only lifts the rate limit. Good responses are cached at the edge for a minute.
 Never give `PREVIEW_TOKEN` access to private repositories: its responses are shared between visitors.
 
-**The Explore page's pull requests are saved in the app.** `/explore` lists five pull requests, and everything a
+**The Explore page's pull requests are saved in the app.** `/explore` lists a few pull requests, and everything a
 signed-out page reads from GitHub to show them (the pull request, each file at its commits, folders, pictures)
 ships as static files in `public/explore/`. The Worker answers those reads from there (`src/explore.js`), so opening one
 asks GitHub for nothing: it cannot hit the preview token's rate limit, and it uses none of it. The page says it is a saved
