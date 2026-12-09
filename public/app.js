@@ -3234,12 +3234,34 @@ function fenceInfo(b, lines = state.lines) {
   return m ? { lang: m[2], a: b.s + 1, b: closed ? b.e - 1 : b.e } : { lang: '', a: b.s, b: b.e };
 }
 
+// The text a range selects, as drawn (newlines and indentation kept), from the text nodes keep() accepts.
+function selectedText(r, keep = () => true) {
+  const w = document.createTreeWalker(r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  let out = '';
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (!r.intersectsNode(n) || n.parentElement.closest('.away') || !keep(n)) continue;
+    out += n.data.slice(n === r.startContainer ? r.startOffset : 0, n === r.endContainer ? r.endOffset : n.data.length);
+  }
+  return out;
+}
+// Code's quote: the lines it touches, unless it selects only part of them (a name, a call): then just that, so the reader sees which part.
+// One line of it is quoted inline; more keep their lines. (Whole lines need no quote: GitHub shows them; see finishSelection.)
+function codeSeg(lang, rows, picked) {
+  const bare = (t) => t.replace(/\s+/g, '');
+  if (picked == null || !bare(picked) || bare(picked) === bare(rows.join(''))) return { kind: 'code', lang, text: rows.join('\n') };
+  const text = picked.replace(/^\s*\n/, '').replace(/\s+$/, '').split('\n').map((l) => l.replace(/\s+$/, '')).join('\n');
+  return text.includes('\n') ? { kind: 'code', lang, text } : { kind: 'code', lang, text: text.trim(), inline: true };
+}
+
 // The relevant parts of a selection, one segment per block it touches, in order.
 // Prose is the selected text; code (fences, indented code, D2) is the source lines themselves.
 function segmentsFor(range, opts = {}) {
   const leaves = textBlocks(doc).filter((e) => !e.closest('.away') && range.intersectsNode(e));
   const segs = [];
   const old = opts.side === 'LEFT'; // the comment is on the old file's lines
+  // inside one block, where it starts and ends in code is meant; a drag across blocks, or across old and new lines (quoted as a diff
+  // of whole lines), takes code's whole lines
+  const alone = leaves.length === 1 && !opts.mixed;
   const removedOld = new Set(opts.mixed ? (cur.rows || []).filter((x) => x.type === 'del').map((x) => x.old) : []); // a red block can also hold lines that only moved
   for (const el of leaves) {
     const r = document.createRange();
@@ -3278,7 +3300,7 @@ function segmentsFor(range, opts = {}) {
         return z < a ? null : { lang: fi.lang, rows: shownRows(src.slice(a - 1, z)), src, a, z };
       };
       const [own, other] = old ? [part(true), part(false)] : [part(false), part(true)]; // the lines of the comment's file, then the other file's
-      if (own) segs.push({ kind: 'code', lang: own.lang, text: own.rows.join('\n') });
+      if (own) segs.push(codeSeg(own.lang, own.rows, alone ? selectedText(r, (n) => inDel(n) === old) : null));
       // (as everywhere: only the lines the diff adds or removes get the sign; the block's unchanged lines are context)
       if (other) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: old ? diffLines(other.src, other.a, other.z, '+', (n) => state.diff.added.has(n), docOf(cur).shown) : diffLines(other.src, other.a, other.z, '-', (n) => removedOld.has(n), docOf(cur).shown) } : { kind: 'code', lang: other.lang, text: other.rows.join('\n') });
       continue;
@@ -3294,13 +3316,14 @@ function segmentsFor(range, opts = {}) {
       let z = fi.b;
       const span = textSpan(r);
       // inside the code text itself: only the selected lines; on a rendered diagram: all of it
-      if (span && (k !== 'diagram' || span.first.node.parentElement.closest('.dia-src pre code'))) {
+      const inText = span && (k !== 'diagram' || span.first.node.parentElement.closest('.dia-src pre code'));
+      if (inText) {
         const la = lineAt(span.first.node, span.first.s, 'start');
         const lz = lineAt(span.last.node, span.last.e, 'end');
         if (la != null && lz != null) { a = Math.max(fi.a, Math.min(la, lz)); z = Math.min(fi.b, Math.max(la, lz)); }
         if (z < a) { a = fi.a; z = fi.b; }
       }
-      segs.push({ kind: 'code', lang: k === 'diagram' ? el.dataset.lang : fi.lang, text: shownRows(lines.slice(a - 1, z)).join('\n') });
+      segs.push(codeSeg(k === 'diagram' ? el.dataset.lang : fi.lang, shownRows(lines.slice(a - 1, z)), inText && alone ? selectedText(r) : null));
       continue;
     }
     let text;

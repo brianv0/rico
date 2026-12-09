@@ -158,6 +158,15 @@ try {
     assert.deepEqual([code.start, code.end], [33, 33]);
     assert.match(code.quoteMd, /```python\ndf = pd\.read_csv\("sales\.csv"\)\n```/);
     await clearSel();
+    // part of a line, in code and in an output: that part is the quote, inline, and it goes along
+    const name = await drag('read_csv', 'read_csv');
+    assert.deepEqual([name.start, name.end, name.quote, name.quoteMd], [33, 33, 'read_csv', '> `read_csv`']);
+    assert.equal(await R(() => window.__rico.state.sel.includeDefault), true);
+    await clearSel();
+    const count = await drag('1532', '1532');
+    assert.deepEqual([count.start, count.end, count.quoteMd], [26, 26, '> `1532`']);
+    assert.equal(await R(() => window.__rico.state.sel.includeDefault), true);
+    await clearSel();
     // from a cell's code into its output: the file holds the output (25-26) above the code (30-34)
     const both = await drag('df = pd', '1532 orders');
     assert.deepEqual([both.start, both.end], [26, 34]); // not 26 to 33: line 34 is selected too, though neither end is on it
@@ -235,6 +244,18 @@ try {
     })), card(P));
     assert.deepEqual(rows.map((r) => r.cells), Array(rows.length).fill('TH TD TD TD'));
     assert.deepEqual(rows.map((r) => `${r.kind} ${r.text}`.trim()).slice(0, 2), ['old North 412830 12031 34.31', 'new North 398115 11412 34.89']);
+  });
+
+  await step('a quote of part of a code line, posted as inline code, marks those words', async () => {
+    const P = 'docs/revenue.ipynb';
+    fake.state.comments.push({ id: 1802, pr: 18, side: 'RIGHT', path: P, line: 36, original_line: 36, author_association: 'MEMBER', user: { login: 'alice', avatar_url: '' }, created_at: '2026-12-09T10:00:00Z', html_url: 'https://github.com/acme/docs/pull/18#discussion_r1802', body: '> `read_csv`\n\nDoes this export already leave out the returns?' });
+    await open(pr(18, `?file=${P}`));
+    await waitLoaded(P);
+    const thread = page.locator(`${card(P)} .rico-track .thread`, { hasText: 'leave out the returns' });
+    await thread.hover();
+    assert.deepEqual(await R(() => [...(CSS.highlights.get('rico-hl') || [])].map((r) => r.toString())), ['read_csv']);
+    await page.mouse.move(5, 5);
+    fake.state.comments = fake.state.comments.filter((c) => c.id !== 1802);
   });
 
   await step('no page errors', async () => { assert.deepEqual(errors, []); });

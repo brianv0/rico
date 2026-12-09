@@ -273,6 +273,14 @@ export function quoteText(text, max = 600) {
   return t.split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
 }
 
+/** `text` as inline code: a run of backticks longer than any inside it (padded when it starts or ends with one). */
+export function inlineCode(text) {
+  const t = String(text).replace(/\s*\n\s*/g, ' ');
+  const n = Math.max(0, ...(t.match(/`+/g) || []).map((x) => x.length)) + 1;
+  const pad = /^`|`$/.test(t) ? ' ' : '';
+  return '`'.repeat(n) + pad + t + pad + '`'.repeat(n);
+}
+
 const fenceFor = (text) => { let n = 3; while (text.includes('`'.repeat(n))) n++; return '`'.repeat(n); };
 
 /** Keep the head and the tail of a long string: "start … end". */
@@ -309,8 +317,9 @@ export function formatQuote(segments, { max = 700, maxCodeLines = 12 } = {}) {
     let prevText = false;
     for (const x of list) {
       let piece;
-      const isText = x.kind !== 'code';
-      if (isText) piece = String(x.text).trim().split('\n').map((l) => (l.trim() ? '> ' + l : '>')).join('\n');
+      const isText = x.kind !== 'code' || x.inline;
+      if (x.inline) piece = '> ' + inlineCode(String(x.text).trim());
+      else if (isText) piece = String(x.text).trim().split('\n').map((l) => (l.trim() ? '> ' + l : '>')).join('\n');
       else {
         const t = clipLines(String(x.text).replace(/\s+$/, ''), maxCodeLines);
         const f = fenceFor(t);
@@ -567,7 +576,8 @@ export function normalizeWithMap(str) {
  */
 export function findQuote(hay, quote) {
   const h = normalizeWithMap(hay);
-  const parts = normalizeWithMap(String(quote || '').replace(/\n+/g, ' ')).text.split(/\s*…\s*/).filter(Boolean);
+  const code = /^(`+)\s?([^`][\s\S]*?)\s?\1$/.exec(String(quote || '').trim()); // a quote that is all inline code (part of a code line): its text is the code
+  const parts = normalizeWithMap((code && !code[2].includes(code[1]) ? code[2] : String(quote || '')).replace(/\n+/g, ' ')).text.split(/\s*…\s*/).filter(Boolean);
   if (!parts.length) return null;
   const head = parts[0];
   const i = h.text.indexOf(head);

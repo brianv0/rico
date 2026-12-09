@@ -999,3 +999,22 @@ test('pixelDiff: a pixel changed when a channel moved by more than the tolerance
   assert.deepEqual(pixelDiff(px(0, 0, 0, 255), px(0, 0, 0, 0)), { changed: 1, total: 1 }); // transparency counts
   assert.deepEqual(pixelDiff(px(0, 0, 0, 255), px(5, 0, 0, 255), 0), { changed: 1, total: 1 });
 });
+
+import { inlineCode } from '../public/lib.js';
+test('formatQuote: part of a line of code is quoted inline, in a blockquote with the prose around it', () => {
+  assert.equal(formatQuote([{ kind: 'code', lang: 'python', text: 'read_csv', inline: true }]), '> `read_csv`');
+  assert.equal(formatQuote([{ kind: 'text', text: 'Before.' }, { kind: 'code', lang: 'js', text: 'a = 1', inline: true }]), '> Before.\n>\n> `a = 1`');
+  assert.equal(plainQuote([{ kind: 'code', text: 'read_csv', inline: true }]), 'read_csv');
+});
+test('inlineCode: a run of backticks longer than any inside, padded where the code starts or ends with one', () => {
+  assert.equal(inlineCode('x'), '`x`');
+  assert.equal(inlineCode('a `b` c'), '``a `b` c``');
+  assert.equal(inlineCode('`x'), '`` `x ``');
+  assert.equal(inlineCode('a\n  b'), '`a b`');
+});
+test('findQuote: a quote that is all inline code is looked for as the code', () => {
+  const hay = 'orders = pd.read_csv("x.csv")';
+  assert.deepEqual(findQuote(hay, '`read_csv`'), { start: 12, end: 20 });
+  assert.deepEqual(findQuote('a `b` c', '``a `b` c``'), { start: 0, end: 7 });
+  assert.equal(findQuote(hay, '`read_csv` and `x`'), null); // two pieces of code with prose between: not one piece of code
+});

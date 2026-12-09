@@ -266,8 +266,18 @@ await step('quote option: off when the selection covers whole lines, on when it 
   assert.equal(await page.locator('#c-qinc').isChecked(), true);
   await page.keyboard.press('Escape');
 });
+await step('quote option: part of the code in one block quotes just that part, and goes along by itself', async () => {
+  await drag('a = 1', 'a = 1'); // part of one line: inline code
+  assert.equal(await page.locator('#c-qinc').isChecked(), true);
+  assert.equal(await page.locator('#c-qtext').inputValue(), '> `a = 1`');
+  await page.keyboard.press('Escape');
+  await drag('const a', 'const b'); // from one line into part of the next: those lines, as selected
+  assert.equal(await page.locator('#c-qinc').isChecked(), true);
+  assert.equal(await page.locator('#c-qtext').inputValue(), '```js\nconst a = 1;\nconst b\n```');
+  await page.keyboard.press('Escape');
+});
 await step('quote option: code selections quote their source lines as a fenced block, and the quote text is kept', async () => {
-  await drag('const a', 'const b');
+  await drag('const a', 'const b = 2;');
   assert.equal(await page.locator('#c-qinc').isChecked(), false); // GitHub already shows these lines
   assert.equal(await page.locator('#c-qtext').inputValue(), '```js\nconst a = 1;\nconst b = 2;\n```');
   await page.evaluate(() => { document.getElementById('c-qinc').checked = true; document.getElementById('c-qtext').value = '```js\nconst a = 1;\n```'; }); // (the composer no longer exposes these; this is the state the icons set)
