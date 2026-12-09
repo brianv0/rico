@@ -95,7 +95,9 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   same) or, for a picture that is a link going somewhere new, *Link changed*. Click, tap or press Enter on it for a box with the
   picture as it was and is, four ways (remembered): side by side, a swipe, an onion skin, and *Difference*, the pixels that
   differ in magenta with the share of them that do; then the old and new address, and where the picture links (old and new, when
-  that changed too). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
+  that changed too). The box has *Comment on this picture*. A picture has no words to select, so a pointer over any picture shows a
+  comment button at its top right (just outside it, for a small picture), and a click on any other picture (or on that button) opens the comment box on the line that writes it (a notebook's output: that output's lines; a picture pasted into a cell: its
+  bytes, when they changed), and the comment says which picture it is about (`_Re: picture “alt”_`). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
   twice (old above new), so the picture that went is still seen.
 - **Source diff view:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
   existing threads inline under their lines (left-side ones under the removed line, outdated ones grouped), a hover
@@ -137,7 +139,8 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   polls nothing; signed-out preview polls every 2 minutes. If the PR's head commit changes, a banner says so (*Reload*), and the
   comment box warns that lines may have moved.
 - **Exact words.** GitHub keeps whole lines; Rico's selections are word-precise. A partial-line comment carries a short blockquote of
-  the selected words, and when comments load Rico finds that quote in its line and highlights exactly those words (CSS Custom Highlight
+  the selected words (in code too: part of a line of code is quoted as inline code; part of several lines, as a fenced block of what
+  was selected; a selection across blocks, or across old and new lines, keeps code's whole lines), and when comments load Rico finds that quote in its line and highlights exactly those words (CSS Custom Highlight
   API; a comment without a findable quote highlights the block). Nothing is hidden in comment bodies. Outdated comments render faded, their quote struck through.
 - **Suggest edit.** The pill's second icon opens an editor with the *raw markdown source lines* the selection covers and a live
   red/green preview; it posts a GitHub ` ```suggestion ` comment (the author sees *Apply suggestion*). Suggestions replace whole
@@ -326,6 +329,14 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     is scoped to its own box, which nothing can be drawn outside of; its classes and ids are renamed so it cannot pose as
     Rico's parts; and Rico's diff marks outrank its CSS, `!important` included. Blocks know their lines as in markdown,
     so a card's changed number is a changed word, and a `<canvas>` is a placeholder that can be commented on.
+  - **Jupyter notebooks** (`.ipynb`; not Jupyter's `.ipynb_checkpoints/` copies), drawn as GitHub draws them: markdown cells
+    as markdown, code cells with their `In [n]` prompt and highlighting, and their outputs (text and errors in terminal colours,
+    pandas tables, plots, markdown and LaTeX). Nothing runs: an output only a script draws (a widget, a Plotly chart) is a
+    placeholder, listed under *Not shown on the page*. Comments are on the notebook's JSON lines, as on GitHub; every block knows
+    them (`public/ipynb.js` reads the JSON keeping each value's lines), so the diff reads as in markdown: changed words in a
+    markdown cell, an edited cell or text output as a line diff, a DataFrame's changed rows, a re-drawn plot marked and compared
+    as it was and is (also a picture pasted into a cell whose bytes changed behind the same text), a removed output in red
+    among its own cell's outputs, a removed cell after the cell it followed. A quote of code is the code, not its JSON strings.
 - **Diagrams (D2, Mermaid and Graphviz), rendered client-side.** `d2`, `mermaid` and `dot` (also `graphviz` / `gv`) code
   blocks render in the browser: D2 with the JavaScript port in `public/d2/` (see `docs/d2-port.md`), Mermaid as plain JS, Graphviz as WASM via
   `@viz-js/viz`. Mermaid and Graphviz are *optional* dependencies loaded on demand, and without a renderer the source is
@@ -341,6 +352,9 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     CSP that blocks **all network requests**, so a `javascript:` link, an `onclick`, or an `icon:` URL pointing at
     another host can do nothing (tested, including that the CSP blocks the icon fetch).
 - Relative images are served from the PR's head commit (images only).
+- GitHub leaves a file's patch out of the PR's (or commit's) file list when it is too large, as a notebook with pictures in it
+  often is. Rico then asks for the whole diff once and takes that file's hunks from it, so the file is marked and commented on as
+  any other (if GitHub refuses the whole diff too, the file is shown unmarked).
 - Gutter bars: green = changed, blue = commentable context, grey = outside the diff. A changed section (its heading, text, diagrams and subsections) is one bar; unchanged and context bars start again at each heading.
 - Existing review threads show in a margin beside the text (like Google Docs), aligned with the blocks they
   are anchored to. Hover a thread to highlight its text; click highlighted text to jump to the thread; reply
