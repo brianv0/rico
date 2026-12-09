@@ -375,6 +375,129 @@ try {
     const y = await page.evaluate(() => [...document.querySelectorAll('.rico-doc li')].find((e) => /item one/.test(e.textContent)).getBoundingClientRect().top);
     assert.ok(y > 0 && y < 844, `the passage is on screen (${y})`);
   });
+
+  // ----- the "+" on the rail: comment on a whole passage in one tap -----
+  const GH = '.file-card[data-path="docs/github.md"]';
+  // what is on a file's rail, down the page: each chip or "+" with the leaf block it stands beside
+  const rail = (card) => page.evaluate((c) => {
+    const r = document.querySelector(`${c} .m-rail`);
+    const base = r.getBoundingClientRect().top;
+    const leaves = [...document.querySelectorAll(`${c} .rico-doc [data-l]`)].filter((b) => !b.querySelector('[data-l]') && b.getClientRects().length && !b.closest('.away'));
+    return [...r.children].map((x) => {
+      // (the block that starts where it is; failing that, for one moved down past a chip, the block its middle is beside)
+      const mid = x.offsetTop + 18;
+      const b = leaves.find((l) => Math.abs(l.getBoundingClientRect().top - base - x.offsetTop) < 2) || leaves.find((l) => { const q = l.getBoundingClientRect(); return q.top - base <= mid && q.bottom - base >= mid; });
+      return { plus: x.classList.contains('m-plus'), top: x.offsetTop, w: x.offsetWidth, h: x.offsetHeight, label: x.getAttribute('aria-label'), shown: getComputedStyle(x).visibility !== 'hidden', text: b ? b.textContent.replace(/\s+/g, ' ').trim() : null, changed: !!b && (b.classList.contains('chg') || !!b.closest('.rm')), tag: b?.tagName };
+    });
+  }, card);
+  const tapPlusAt = async (card, text) => {
+    await page.evaluate(([c, text]) => {
+      const r = document.querySelector(`${c} .m-rail`);
+      const b = [...document.querySelectorAll(`${c} .rico-doc [data-l]`)].find((l) => !l.querySelector('[data-l]') && !l.closest('.away') && l.textContent.includes(text));
+      b.scrollIntoView({ block: 'center' });
+      const top = b.getBoundingClientRect().top - r.getBoundingClientRect().top;
+      for (const x of r.querySelectorAll('[data-pick]')) delete x.dataset.pick;
+      const plus = [...r.querySelectorAll('.m-plus')].find((x) => Math.abs(x.offsetTop - top) < 2);
+      if (!plus) throw new Error('no + beside ' + text);
+      plus.dataset.pick = '1';
+    }, [card, text]);
+    await page.waitForTimeout(300); // the scroll has come to rest
+    await page.locator(`${card} .m-plus[data-pick]`).tap();
+  };
+  const pending = () => page.evaluate(() => { const p = window.__rico.state.pending; return p && { side: p.side, start: p.start, end: p.end, quote: (p.quote || '').replace(/\s+/g, ' ').trim() }; });
+
+  await step('a "+" stands beside each changed passage that has no chip, and nowhere else', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+    await page.waitForSelector(`${PLAN} .m-plus`, { timeout: 10000 });
+    await page.waitForTimeout(1500); // the files above have loaded: the rail is where it stays
+    const all = await rail(PLAN);
+    const plus = all.filter((x) => x.plus);
+    assert.deepEqual(plus.map((x) => x.text), ['Second paragraph is hard wrapped across two lines for testing.', 'const a = 1; const b = 2;'], JSON.stringify(all));
+    for (const x of plus) assert.ok(x.changed && x.w >= 44 && x.h >= 36 && x.label === 'Comment on this passage' && x.shown, JSON.stringify(x));
+    for (let i = 1; i < all.length; i++) assert.ok(all[i].top - all[i - 1].top >= 36, `nothing on the rail overlaps: ${JSON.stringify(all.map((x) => x.top))}`);
+    assert.ok(!plus.some((x) => /Far away|First paragraph|item/.test(x.text)), 'none beside unchanged text, or text that has a chip');
+    assert.equal(await page.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth) - 390) <= 0, true, 'no sideways scroll');
+    await page.locator(`${PLAN} .file-header`).scrollIntoViewIfNeeded();
+    await shot('8-plus');
+  });
+
+  await step('a tap on a "+" opens the comment box on the whole passage; the others step aside until it closes', async () => {
+    await tapPlusAt(PLAN, 'Second paragraph');
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    assert.deepEqual(await pending(), { side: 'RIGHT', start: 5, end: 6, quote: 'Second paragraph is hard wrapped across two lines for testing.' });
+    assert.match(await page.innerText('#c-range'), /lines 5–6/);
+    assert.equal((await rail(PLAN)).filter((x) => x.plus && x.shown).length, 0, 'no "+" to tap while a comment is being written');
+    await shot('9-plus-compose');
+    await page.locator('#c-cancel').tap();
+    await page.locator('#composer').waitFor({ state: 'hidden' });
+    assert.equal((await rail(PLAN)).filter((x) => x.plus && x.shown).length, 2, 'they are back');
+    // with a selection of the reader's own up: the "+" is about its passage, and the selection's bar steps aside
+    await selectWords('item one');
+    await page.locator('#selbar').waitFor({ state: 'visible', timeout: 4000 });
+    await tapPlusAt(PLAN, 'const b');
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#selbar').isVisible(), false);
+    assert.match((await pending()).quote, /const b = 2;/);
+    await page.keyboard.press('Escape');
+    await page.locator('#composer').waitFor({ state: 'hidden' });
+  });
+
+  await step('a comment posted from a "+": the passage has a chip now, and no "+"', async () => {
+    const chips = (await rail(PLAN)).filter((x) => !x.plus).length;
+    await tapPlusAt(PLAN, 'Second paragraph');
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    await page.fill('#c-body', 'About the whole paragraph.');
+    await page.locator('#c-add').tap();
+    await page.waitForFunction(([c, n]) => document.querySelectorAll(`${c} .m-rail .m-chip`).length > n, [PLAN, chips], { timeout: 8000 });
+    await page.locator('#composer').waitFor({ state: 'hidden' });
+    const all = await rail(PLAN);
+    assert.deepEqual(all.filter((x) => /Second paragraph/.test(x.text || '')).map((x) => x.plus), [false], JSON.stringify(all));
+    assert.deepEqual(all.filter((x) => x.plus).map((x) => x.text), ['const a = 1; const b = 2;']);
+  });
+
+  await step('a file that is all new: every passage on the page has a "+", a list or a table has one for its rows, a folded section has none', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/github.md`);
+    await page.waitForSelector(`${GH} .m-plus`, { timeout: 10000 });
+    await page.waitForTimeout(1500);
+    const all = await rail(GH);
+    assert.ok(all.length >= 10 && all.every((x) => x.plus), JSON.stringify(all.map((x) => [x.plus, x.text])));
+    for (let i = 1; i < all.length; i++) assert.ok(all[i].top - all[i - 1].top >= 36, JSON.stringify(all.map((x) => x.top)));
+    assert.equal(all.filter((x) => x.tag === 'TR').length, 1, 'one for the table');
+    assert.equal(all.filter((x) => x.tag === 'LI' && /item/.test(x.text)).length, 1, 'one for the task list');
+    assert.ok(!all.some((x) => /Hidden markdown/.test(x.text || '')), 'none for what a closed section hides');
+    await tapPlusAt(GH, 'Left');
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    const p = await pending();
+    assert.ok(p.end - p.start === 2 && /Left/.test(p.quote) && /\bc\b/.test(p.quote), `the heading row and the body row: ${JSON.stringify(p)}`);
+    await page.locator('#c-cancel').tap();
+    await page.locator('#composer').waitFor({ state: 'hidden' });
+    await page.locator(`${GH} .file-header`).scrollIntoViewIfNeeded();
+    await shot('10-plus-new-file');
+    // the source diff has no passages: nothing to tap there
+    await page.locator(`${GH} .seg button[data-mode="source"]`).tap();
+    await page.waitForFunction((c) => ![...document.querySelectorAll(`${c} .m-plus`)].some((x) => x.getClientRects().length), GH, { timeout: 4000 });
+    await page.locator(`${GH} .seg button[data-mode="rendered"]`).tap();
+    await page.waitForFunction((c) => [...document.querySelectorAll(`${c} .m-plus`)].some((x) => x.getClientRects().length), GH, { timeout: 4000 });
+  });
+
+  await step('removed text has a "+" too, for a comment on the old lines; the reading view has none for it', async () => {
+    const REM = '.file-card[data-path="docs/removed.md"]';
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/removed.md`);
+    await page.waitForSelector(`${REM} .m-plus`, { timeout: 10000 });
+    await page.waitForTimeout(1500);
+    await tapPlusAt(REM, 'old();');
+    await page.locator('#composer').waitFor({ state: 'visible' });
+    assert.deepEqual(await pending(), { side: 'LEFT', start: 19, end: 19, quote: 'old();' });
+    await page.locator('#c-cancel').tap();
+    await page.locator('#composer').waitFor({ state: 'hidden' });
+    const before = (await rail(REM)).filter((x) => x.plus).length;
+    await page.locator(`${REM} .file-header`).scrollIntoViewIfNeeded();
+    await page.locator(`${REM} .seg button[data-mode="clean"]`).tap();
+    await page.waitForFunction((c) => document.querySelector(c).classList.contains('clean'), REM);
+    await page.waitForTimeout(500);
+    const clean = (await rail(REM)).filter((x) => x.plus);
+    assert.ok(clean.length > 0 && clean.length < before && clean.every((x) => x.text && !/old\(\)|removed/.test(x.text)), JSON.stringify(clean.map((x) => x.text)));
+  });
 } finally {
   await browser.close();
   srv.kill();

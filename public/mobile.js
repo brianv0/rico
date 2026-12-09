@@ -1,5 +1,6 @@
 // The phone layer: on a narrow screen the comments leave the margin.
 //   - Reading: a slim rail at the right edge of the text carries one chip per passage that has threads (count, coloured by state).
+//   - A passage that changed and has no threads yet has a faint "+" there instead: one tap comments on the whole of it.
 //   - Tapping a chip opens that passage's threads on their own full screen, with the passage quoted at the top, arrows to the next
 //     and previous passage that has comments, and a button to comment on the passage.
 // The thread cards are the same elements the desktop margin uses (reply, edit, resolve, reactions all keep working): on a phone the
@@ -61,6 +62,21 @@ export function spreadChips(wants, gap = CHIP_GAP) {
   let y = -Infinity;
   for (const i of order) { y = Math.max(wants[i], y + gap); out[i] = y; }
   return out;
+}
+
+/** Where the "+" chips go. spans: [{top, bottom}] of the passages that could have one, in text order; taken: the tops of the thread
+ * chips, which are placed first and do not move for these. A "+" sits at its passage's top, or lower where a chip is in the way, as
+ * long as its middle is still beside the passage; a passage with no room for one gets none. -> tops, same order, null for none. */
+export function placePlus(spans, taken, gap = CHIP_GAP) {
+  const chips = [...taken].sort((a, b) => a - b);
+  let last = -Infinity;
+  return spans.map((s) => {
+    let t = Math.max(s.top, last + gap);
+    for (const c of chips) if (Math.abs(t - c) < gap) t = c + gap; // below that chip (the ones after it are lower still, and come next)
+    if (t !== s.top && t + gap / 2 > s.bottom) return null;
+    last = t;
+    return t;
+  });
 }
 
 export const chipLabel = (items, whole = false) => {
@@ -142,6 +158,42 @@ export function createPhone(api) {
     return v.rail;
   }
 
+  // The passages that get a "+": those the change touched (changed or removed text; every block of a file that is new) and that have
+  // no chip of their own. A passage is one block, as for the chips, but changed list items or table rows that follow one another are
+  // one passage: a "+" each would not fit beside rows that short, and the change is one. Blocks that are not on screen (folded away,
+  // the collapsed old half of a merged paragraph, anything while the source diff is up) have none.
+  // inside a closed <details> (whose summary is the one line of it that shows): it has a box, but is not on the page
+  const folded = (b) => { for (let d = b.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) if (!d.querySelector(':scope > summary')?.contains(b)) return true; return false; };
+  function plusPassages(v, groups) {
+    const allNew = v.file?.status === 'added';
+    const chipped = new Set(groups.map((g) => g.key));
+    const out = [];
+    let run = null; // the passage a following row would join
+    for (const b of v.doc?.querySelectorAll('[data-l]') || []) {
+      const rm = !!b.closest('.rm');
+      if (b.querySelector('[data-l]')) continue; // a container (a list, a table's body): its leaves speak for it, and it ends no run
+      if (!(allNew || rm || b.classList.contains('chg')) || b.closest('.away') || !b.getClientRects().length || folded(b) || chipped.has(keyOf(b))) { run = null; continue; }
+      const row = b.tagName === 'LI' || b.tagName === 'TR';
+      // (a table's heading row and its body rows have different parents: they are one run by their table)
+      if (row && run && run.rm === rm && (b.tagName === 'TR' ? run.last.closest('table') === b.closest('table') : run.last.nextElementSibling === b)) { run.last = b; continue; }
+      const p = { first: b, last: b, rm };
+      out.push(p);
+      run = row ? p : null;
+    }
+    return out;
+  }
+
+  // a comment on that whole passage, from the text: the same composer a selection opens
+  function commentOn(v, p) {
+    if (document.querySelector('#composer:not([hidden])')) return; // a comment is being written: it keeps the box
+    const range = document.createRange();
+    range.selectNodeContents(p.first);
+    if (p.last !== p.first) { const tail = document.createRange(); tail.selectNodeContents(p.last); range.setEnd(tail.endContainer, tail.endOffset); }
+    api.use(v);
+    const sel = api.describeSelection(range);
+    if (sel) api.showComposer(sel);
+  }
+
   // Called by the margin layout when the margin is not beside the text. On a phone: draw the rail, and refresh the screen if it is open.
   function layoutRail(v) {
     if (!mq.matches) { v.rail?.remove(); v.rail = null; if (open && open.v === v) close(); return; }
@@ -157,9 +209,19 @@ export function createPhone(api) {
       const st = chipState(g.items);
       const chip = makeBtn(`m-chip ${st}`, chipLabel(g.items, g.key === WHOLE_FILE), `${icon(st === 'resolved' ? 'check' : 'comment', { size: 12 })}<span>${g.items.length}</span>`, () => openGroup(v, g.key));
       chip.style.top = Math.max(0, tops[i]) + 'px';
+      chip.dataset.key = g.key;
       if (open && open.v === v && open.key === g.key) chip.classList.add('on');
       rail.append(chip);
     });
+    const passages = plusPassages(v, groups);
+    const spans = passages.map((p) => ({ top: Math.max(0, p.first.getBoundingClientRect().top - base), bottom: p.last.getBoundingClientRect().bottom - base }));
+    placePlus(spans, tops.map((t) => Math.max(0, t))).forEach((top, i) => {
+      if (top == null) return;
+      const plus = makeBtn('m-plus', 'Comment on this passage', icon('plus', { size: 12 }), () => commentOn(v, passages[i]));
+      plus.style.top = top + 'px';
+      rail.append(plus);
+    });
+    for (const c of [...rail.children].sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top))) rail.append(c); // down the page, for the keyboard and a screen reader
     if (open && open.v === v) show(); // the cards were rebuilt (a reply, a refresh): show the same passage again
   }
 
@@ -215,7 +277,7 @@ export function createPhone(api) {
     v.card.classList.remove('m-active');
     if (!keepEntry) leave(fromPop);
     if (g && toText) g.block.scrollIntoView({ block: 'center' });
-    const chip = [...(v.rail?.children || [])][(v.groups || []).indexOf(g)];
+    const chip = g && [...(v.rail?.querySelectorAll('.m-chip') || [])].find((c) => c.dataset.key === g.key);
     if (!toText) chip?.focus({ preventScroll: true });
   }
 

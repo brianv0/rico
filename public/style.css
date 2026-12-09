@@ -714,13 +714,17 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .file-body .rico-doc { margin-right: 44px; }
   .rico-margin { display: none; }
   .m-rail { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; pointer-events: none; }
-  .m-chip { position: absolute; right: 0; width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
-  .m-chip::before { content: ''; position: absolute; inset: 5px 4px; border: 1px solid; border-radius: 6px; }
-  .m-chip > * { position: relative; }
+  .m-chip, .m-plus { position: absolute; right: 0; width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+  .m-chip::before, .m-plus::before { content: ''; position: absolute; inset: 5px 4px; border: 1px solid; border-radius: 6px; }
+  .m-chip > *, .m-plus > * { position: relative; }
   .m-chip.open { color: var(--accent); } .m-chip.open::before { background: var(--accent-subtle); border-color: var(--accent); }
   .m-chip.pending { color: var(--attention); } .m-chip.pending::before { background: var(--attention-subtle); border: 1px dashed var(--attention); }
   .m-chip.resolved { color: var(--fg-muted); } .m-chip.resolved::before { background: var(--bg-inset); border-color: var(--border); }
   .m-chip:focus-visible { outline: 0; } .m-chip:focus-visible::before, .m-chip.on::before { box-shadow: 0 0 0 2px var(--accent); }
+  /* "+": comment on this passage, where there are no threads yet. Faint, so a page of them stays a page of text */
+  .m-plus { color: var(--fg-muted); } .m-plus::before { background: var(--bg); border: 1px dashed var(--border); }
+  .m-plus:focus-visible { outline: 0; } .m-plus:focus-visible::before, .m-plus:active::before { border-style: solid; border-color: var(--accent); }
+  body:has(#composer:not([hidden])) .m-plus { visibility: hidden; } /* one comment at a time: they are back when the box closes */
 
   body.m-threads { overflow: hidden; }
   body.m-threads .file-card.m-active .rico-margin { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 80; width: auto; height: auto !important; background: var(--bg-inset); overflow-y: auto; overscroll-behavior: contain; }

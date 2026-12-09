@@ -2620,7 +2620,7 @@ const MAX_SLOPE = 4; // synced margin: the cards never move more than this many 
 const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
-const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s), startFileComment: (v) => startFileComment(v, null, { stay: true }) });
+const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => { hideSelbar(); showComposer(s); }, startFileComment: (v) => startFileComment(v, null, { stay: true }) });
 
 createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
 const inbox = createInbox({ // every thread in the PR on one screen; a tap goes to that passage's threads

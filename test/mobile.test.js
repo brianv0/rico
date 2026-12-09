@@ -58,6 +58,18 @@ test('the selection bar says the line and the word count', () => {
   assert.equal(selectionSummary({ start: 2, end: 2, side: 'LEFT', quote: 'a b' }), 'Removed line 2 · 2 words selected');
 });
 
+import { placePlus } from '../public/mobile.js';
+test('a "+" sits at its passage, below a chip that is in its way, or not at all when it would leave its passage', () => {
+  const span = (top, h) => ({ top, bottom: top + h });
+  assert.deepEqual(placePlus([span(0, 40), span(60, 40), span(200, 24)], []), [0, 60, 200], 'room for all: each at its own top');
+  assert.deepEqual(placePlus([span(100, 120)], [90]), [126], 'a chip is there: under it, still beside the passage');
+  assert.deepEqual(placePlus([span(100, 24)], [90]), [null], 'a one-line passage has no room under the chip');
+  assert.deepEqual(placePlus([span(100, 200)], [90, 126]), [162], 'under both chips');
+  assert.deepEqual(placePlus([span(0, 24), span(28, 24), span(56, 24)], []), [0, null, 56], 'rows too short for one each: never closer than a chip');
+  assert.deepEqual(placePlus([span(0, 24), span(28, 80)], []), [0, 36], 'a taller passage takes it a little lower');
+  assert.deepEqual(placePlus([span(300, 40)], [500, 0]), [300], 'chips elsewhere do not matter, in whatever order they come');
+});
+
 import { threadStatus, filterRows, countRows } from '../public/mobile.js';
 test('a thread is pending, resolved, waiting on you, or just open, in that order of precedence', () => {
   assert.equal(threadStatus({ pending: true, info: { resolved: true } }, true), 'pending');
