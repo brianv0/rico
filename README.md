@@ -44,8 +44,10 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
 - **File tree** of *every* changed file (folders collapse and single-child chains merge like GitHub's), with
   status icons, comment counts, a filter, and "viewed" progress. Files Rico cannot render (code, data) link to their diff on GitHub.
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
-  **Viewed** checkbox (collapses the file, remembered in this browser), and a **Rendered / Clean / Source diff** toggle.
-- **Rendered view** uses GitHub's own markdown CSS (`github-markdown-css`) and highlight.js's GitHub themes, light
+  **Viewed** checkbox (collapses the file, remembered in this browser), and three icon buttons for the
+  view, GitHub's two and one more: **source diff** (`<>`), **reading view** (the open book) and **rich diff** (the document, the
+  default). Each says what it is in a tooltip under it, on hover or keyboard focus.
+- **The rich diff** uses GitHub's own markdown CSS (`github-markdown-css`) and highlight.js's GitHub themes, light
   and dark. It also does what GitHub's renderer does: task lists, `> [!NOTE]` alerts, heading permalinks, aligned
   tables, `<details>` and other raw HTML (sanitized with DOMPurify), relative links to the file on GitHub at the
   PR's head commit, relative images served from it.
@@ -70,11 +72,11 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   old line in red (`−`) above the new one in green (`+`), the words that differ a shade darker. The button on the block's
   corner switches it to changed words only (one line, the removed words struck through next to the new ones) and back;
   Settings → *Code diff* makes that smaller diff the default.
-  When the marks get in the way of reading (a paragraph with many changed words), **Clean** draws the file as it reads
+  When the marks get in the way of reading (a paragraph with many changed words), the **reading view** draws the file as it reads
   now, with none of them: no red blocks, no struck or underlined words, no diff rows in code. The bars beside the text still
   say where it changed, selecting text comments on the new file as usual, and a thread on removed text is a one-line
-  placeholder in the margin where that text was (*On removed text*, who, the first words), with *Show in Rendered* to go to the
-  thread and its text. On a phone it keeps its chip and opens whole. A file that is all new has nothing to hide and no Clean button.
+  placeholder in the margin where that text was (*On removed text*, who, the first words), with *Show in rich diff* to go to the
+  thread and its text. On a phone it keeps its chip and opens whole. A file that is all new has nothing to hide and no reading view.
   Comments work across the diff:
   - select inside removed text: a **left-side** comment on the *old* file's lines;
   - select kept or added text: a normal new-side comment;
@@ -97,7 +99,7 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   differ in magenta with the share of them that do; then the old and new address, and where the picture links (old and new, when
   that changed too). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
   twice (old above new), so the picture that went is still seen.
-- **Source diff view:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
+- **Source diff:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
   existing threads inline under their lines (left-side ones under the removed line, outdated ones grouped), a hover
   **+** to comment on a line and shift-click to extend a range within the hunk. Comments on removed lines are posted on
   the `LEFT` side.
@@ -390,7 +392,7 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 ## Known limits
 - Removed blocks are whole blocks: a paragraph with one changed line shows the full old paragraph in red above the new
   one (no word-level highlighting). A removed list item or table row is placed back in its list or table; everything
-  else becomes a standalone block. If the old file can't be fetched, removals are still visible in the Source diff.
+  else becomes a standalone block. If the old file can't be fetched, removals are still visible in the source diff.
 - Resolve, thread permissions and pending reviews need GraphQL. If it is unavailable (some proxies block it) Rico still loads and
   comments, but resolve/reopen and *Start a review* are not offered or fail with GitHub's message.
 - Replying inside a thread while you have a pending review adds the reply to that review (GitHub refuses a separate one), so it is
@@ -398,7 +400,7 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 - GitHub doesn't document that a multi-line comment may span hunks, but it accepts one on either side of the diff (checked
   against github.com, hunks far apart included), so Rico posts them. A suggestion is still kept to one hunk.
 - The Conversation, Commits and Checks tabs open on GitHub; Rico only reviews files.
-- No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes or footnotes.
+- No expandable hidden context between hunks in the source diff yet, no emoji shortcodes or footnotes.
 - Mermaid element mapping covers flowcharts and sequence diagrams; other types comment on the whole block.
 - Math: a changed formula is marked whole, not the part of it that changed, and a changed display formula is drawn twice (old
   above new). A comment's highlight on words inside a formula is not drawn (the formula's block is).

@@ -731,11 +731,16 @@ function makeView(f) {
   const seg = el('div', 'seg');
   seg.setAttribute('role', 'group');
   seg.setAttribute('aria-label', 'Display');
-  const mk = (label, mode, pressed) => { const b = el('button', null, label); b.type = 'button'; b.dataset.mode = mode; b.setAttribute('aria-pressed', String(pressed)); return b; };
-  // "Clean" is the rendered file with no change marks in it, for reading and commenting; a file with nothing to mark has no use for it
-  const clean = mk('Clean', 'clean', false);
-  clean.title = 'The file as it reads now, without the change marks. Select text to comment, as in Rendered.';
-  seg.append(mk('Rendered', 'rendered', true), ...(f.ref || f.status === 'added' || f.status === 'removed' ? [] : [clean]), ...(f.ref ? [] : [mk('Source diff', 'source', false)]));
+  // Icons, as on GitHub's own file header, and its two where it has them: <> for the source diff first, the document for the rich
+  // diff last. Between them is ours: the open book, the file to read. Each has its name for a screen reader, and a tooltip worded as
+  // GitHub's are and under the button as GitHub's is. The tooltip is for a pointer or the keyboard (data-tip-hover): a tap on one of
+  // these is its action, and leaves nothing over the header.
+  const mk = (ico, name, tip, mode, pressed) => { const b = tipped(el('button'), tip); b.type = 'button'; b.dataset.mode = mode; b.dataset.tipHover = ''; b.dataset.tipAt = 'below'; b.innerHTML = icon(ico); b.setAttribute('aria-label', name); b.setAttribute('aria-pressed', String(pressed)); return b; };
+  const source = mk('code', 'Source diff', 'Display the source diff', 'source', false);
+  // The reading view is the rich diff with no change marks in it, for reading and commenting; a file with nothing to mark has no use for it
+  const clean = mk('book', 'Reading view', 'Display the file without the change marks', 'clean', false);
+  const rich = mk('file', 'Rich diff', 'Display the rich diff', 'rendered', true);
+  seg.append(...(f.ref ? [] : [source]), ...(f.ref || f.status === 'added' || f.status === 'removed' ? [] : [clean]), rich);
   const viewed = el('label', 'viewed');
   const vcb = el('input');
   vcb.type = 'checkbox';
@@ -1802,7 +1807,7 @@ const DOCS = {
     codeFirst: true, // a <pre> is stamped with exactly the lines of its text: no delimiter line above it
     render: async (text, path, ref) => {
       const why = notADocument(text);
-      if (why) return sourceOnly(text, `This HTML file is not drawn: ${why}. Its source is below; Source diff shows the changes.`);
+      if (why) return sourceOnly(text, `This HTML file is not drawn: ${why}. Its source is below; the source diff shows the changes.`);
       // (url(): the file's own folder at its own commit, not the active file's; key: the same text elsewhere is another sheet)
       const r = await renderHtml(text, { highlight, diagram: diagramOf, url: (u) => cssImage(u, path, ref), key: `${ref}:${path}`, scheme: themeNow() }); // (a pinned theme pins the page's too)
       useDocCss(r.scope, r.css);
@@ -1864,7 +1869,7 @@ const sourceOnly = (text, message) => `<p class="render-err">${esc(message)}</p>
   + `<pre data-l="0-${lineCount(text)}" data-k="fence"><code>${esc(text)}</code></pre>\n`;
 /** A document's HTML for the page: sanitized, or with no sanitizer its source, escaped. */
 const docHtml = (v, text, path) => (window.DOMPurify ? safeHtml(htmlOf(v, text, path)) : sourceOnly(text, NO_SANITIZER));
-const renderFailed = (text, e) => sourceOnly(text, `This file could not be rendered (${String(e?.message || e)}). Its source is below; Source diff shows the changes.`);
+const renderFailed = (text, e) => sourceOnly(text, `This file could not be rendered (${String(e?.message || e)}). Its source is below; the source diff shows the changes.`);
 
 function renderDoc(text) {
   closeLinkPop();
@@ -2412,8 +2417,8 @@ function writtenAt(th) {
 function goneMark(v, th) {
   const first = th.msgs[0];
   const m = el('div', 'gmark');
-  m.title = 'A thread on text this change removed. Clean does not draw that text';
-  const show = btn('Show in Rendered', 'linkish');
+  m.title = 'A thread on text this change removed, which this view does not draw';
+  const show = btn('Show in rich diff', 'linkish');
   show.addEventListener('click', async () => { setMode(v, 'rendered'); await focusThread(th); });
   m.append(el('span', 'gone-what', 'On removed text · '), el('b', null, first.user), el('span', 'rtext', ' ' + foldedText(first.body)), show);
   return m;
@@ -2485,7 +2490,7 @@ function renderMargin() {
     it.th.sinceChanged = !!(state.since && !it.whole && blocks.some((b) => b.classList.contains('since')));
     if (it.th.sinceChanged) it.card.querySelector('.who')?.append(tipped(el('span', 'badge changed', 'Text changed'), 'The text this thread is on changed since the point you are comparing with'));
     if (it.gone) { // the clean view does not draw its text: beside the page the thread is one line that leads to it (see .gone-stub)
-      it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. Rendered and Source diff show it'));
+      it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. The rich diff and the source diff show it'));
       it.card.classList.add('gone-stub');
       it.card.prepend(goneMark(cur, it.th));
     }
@@ -2501,7 +2506,7 @@ function renderMargin() {
     marginItems.push(it);
   }
   if (unplaced) { // the old file was unavailable, or the line is not part of what is shown
-    const n = el('div', 'note', `${unplaced} thread${unplaced > 1 ? 's' : ''} on removed lines not shown here (see Source diff).`);
+    const n = el('div', 'note', `${unplaced} thread${unplaced > 1 ? 's' : ''} on removed lines not shown here (see the source diff).`);
     n.dataset.note = '1';
     cur.track.append(n);
   }
@@ -5003,25 +5008,41 @@ labelCode();
 const labelMerge = () => { const b = $('#merge-toggle'); if (b) { b.setAttribute('aria-pressed', String(mergeWordsOn)); b.textContent = `Word diff: ${mergeWordsOn ? 'inline' : 'separate blocks'}`; } };
 labelMerge();
 
-// One tooltip for everything that carries data-tip: it appears at once on hover or keyboard focus, and on a tap where there is no hover.
+// One tooltip for everything that carries data-tip: it appears at once on hover or keyboard focus, and on a tap where there is no hover
+// (unless it also carries data-tip-hover). It sits above its target where there is room, or below with data-tip-at="below".
 {
   const tip = el('div'); tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.append(tip);
   let on = null;
-  const hide = () => { on = null; tip.hidden = true; };
+  let watch = 0;
+  const hide = () => { on = null; tip.hidden = true; cancelAnimationFrame(watch); };
   const show = (t) => {
     if (on === t) return;
     on = t; tip.textContent = t.dataset.tip; tip.hidden = false;
+    tip.style.left = tip.style.top = '0px'; // measured with the whole window to lay out in: where the last one was, near the right edge, it would be narrower
     const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-    const top = r.top - h - 6 >= 4 ? Math.min(r.top, innerHeight - 4) - h - 6 : Math.max(r.top, 0) + Math.min(r.height, 24) + 6;
+    const above = Math.min(r.top, innerHeight - 4) - h - 6;
+    const below = Math.max(r.top, 0) + Math.min(r.height, 24) + 6; // (of a tall thing, a change bar: by its top, not under all of it)
+    const top = t.dataset.tipAt === 'below' ? (r.bottom + 6 + h <= innerHeight - 4 ? r.bottom + 6 : above) : r.top - h - 6 >= 4 ? above : below;
     tip.style.left = Math.max(4, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 4)) + 'px';
     tip.style.top = Math.max(4, top) + 'px';
+    // While it is up: gone with its target (redrawn, removed, folded away) and when its target moves from under it. A pointer
+    // would find out at its next move; a tip opened by keyboard or by a tap would stay.
+    cancelAnimationFrame(watch);
+    const tick = () => {
+      if (on !== t) return;
+      const n = t.getBoundingClientRect();
+      if (!t.isConnected || Math.abs(n.left - r.left) > 1 || Math.abs(n.top - r.top) > 1) return hide();
+      watch = requestAnimationFrame(tick);
+    };
+    watch = requestAnimationFrame(tick);
   };
   const find = (e) => e.target.closest?.('[data-tip]');
   let touched = 0; // a tap also sends mouse events, some of them on whatever is under the finger afterwards: taps go through click alone
   document.addEventListener('touchstart', () => { touched = Date.now(); }, { passive: true, capture: true });
   document.addEventListener('mouseover', (e) => { if (Date.now() - touched < 1000) return; const t = find(e); if (t) show(t); else hide(); });
-  document.addEventListener('focusin', (e) => { const t = find(e); if (t) show(t); else hide(); });
-  document.addEventListener('click', (e) => { const t = find(e); if (t && on !== t) show(t); else if (!t) hide(); });
+  const quiet = (t) => !!t && 'tipHover' in t.dataset && Date.now() - touched < 1000; // a control whose tap is its action: no tip by touch
+  document.addEventListener('focusin', (e) => { const t = find(e); if (t && !quiet(t)) show(t); else hide(); });
+  document.addEventListener('click', (e) => { const t = find(e); if (quiet(t)) hide(); else if (t && on !== t) show(t); else if (!t) hide(); });
   document.addEventListener('scroll', hide, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
 }

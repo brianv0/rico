@@ -171,7 +171,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 .viewed { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; user-select: none; }
 .viewed input { width: auto; margin: 0; }
 .seg { display: inline-flex; }
-.seg button { padding: 3px 8px; font-size: 12px; cursor: pointer; background: var(--bg); border: 1px solid var(--border); }
+.seg button { display: inline-flex; align-items: center; justify-content: center; padding: 4px 9px; font-size: 12px; color: var(--fg); cursor: pointer; background: var(--bg); border: 1px solid var(--border); } /* an icon each */
 .seg button { border-radius: 0; white-space: nowrap; } .seg button + button { margin-left: -1px; }
 .seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; } .seg button:only-child { border-radius: 6px; }
 .seg button[aria-pressed="true"] { background: var(--accent-subtle); border-color: var(--accent); position: relative; z-index: 1; }
@@ -774,7 +774,7 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .file-header .diffstat, .file-header .seg, .file-header .viewed { order: 3; }
   .file-header .diffstat { margin-left: auto; }
   .file-header .viewed { margin-left: auto; min-height: 36px; padding: 0 10px; } /* (at the right edge, also where it is alone on a third row: a 360px screen) */
-  .file-header .seg button { min-height: 36px; padding: 0 8px; }
+  .file-header .seg button { min-width: 44px; min-height: 36px; padding: 0 8px; }
 }
 
 /* phone: the bottom bar, the steps sheet and the review dialog as a screen */

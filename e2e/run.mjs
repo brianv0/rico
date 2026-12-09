@@ -245,9 +245,9 @@ await step('source diff: "+" comments on a line, shift-click extends inside the 
   assert.match(await c.locator('tr.d-del[data-old="2"]').locator('xpath=following-sibling::tr[1]').innerText(), /me[\s\S]*Why was this subtitle removed/);
   await deleteMine(c.locator('.thread-row .thread', { hasText: 'Why was this subtitle removed' })); // leave no trace
 });
-await step('source diff: switching back to Rendered restores the document and its margin threads', async () => {
+await step('source diff: switching back to the rich diff restores the document and its margin threads', async () => {
   const c = card('docs/plan.md');
-  await c.getByRole('button', { name: 'Rendered' }).click();
+  await c.getByRole('button', { name: 'Rich diff' }).click();
   assert.equal(await c.locator('.rico-doc').isVisible(), true);
   assert.equal(await c.locator('.rico-src').isHidden(), true);
   assert.equal(await c.locator('.rico-margin .thread').count(), 3);
@@ -1176,11 +1176,11 @@ await step('narrow window: long unbreakable code or text never makes the page sc
   assert.ok(r.doc <= r.fb, `the text column (${r.doc}) fits its card (${r.fb})`);
   await pn.close();
 });
-await step('removed sections: Source diff and Rendered show the same threads', async () => {
+await step('removed sections: the source diff and the rich diff show the same threads', async () => {
   const c = card('docs/removed.md');
   await c.getByRole('button', { name: 'Source diff' }).click();
   assert.match(await c.locator('tr.d-del[data-old="5"]').locator('xpath=following-sibling::tr[1]').innerText(), /Why drop this paragraph/);
-  await c.getByRole('button', { name: 'Rendered' }).click();
+  await c.getByRole('button', { name: 'Rich diff' }).click();
   assert.equal(await c.locator('.rico-margin .thread').count(), 2);
 });
 
@@ -1708,7 +1708,7 @@ await step('synced margin: sticky column, non-linear scroll keeps the thread at 
   assert.equal(await page.evaluate(() => document.getElementById('mmode').textContent), 'Comments: aligned');
 });
 
-await step('switching Rendered / Source diff, or the inline word diff, keeps the line being read where it is', async () => {
+await step('switching between the rich diff and the source diff, or the inline word diff, keeps the line being read where it is', async () => {
   await page.evaluate(() => window.__rico.setMarginMode('aligned'));
   await page.locator('#files button[data-path="docs/complex.md"]').click();
   await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/complex.md' && document.querySelector('#doc h1'));
@@ -1727,9 +1727,9 @@ await step('switching Rendered / Source diff, or the inline word diff, keeps the
   const card = page.locator('#cards .file-card[data-path="docs/complex.md"]');
   await card.getByRole('button', { name: 'Source diff' }).click();
   assert.ok(Math.abs(await rowTop(at.line) - at.y) < 4, `source row of line ${at.line} at ${await rowTop(at.line)}, its block was at ${at.y}`);
-  await card.getByRole('button', { name: 'Rendered' }).click();
+  await card.getByRole('button', { name: 'Rich diff' }).click();
   const back = await page.evaluate(() => document.getElementById('pinned').getBoundingClientRect().top);
-  assert.ok(Math.abs(back - at.y) < 4, `back in Rendered the block is at ${back}, was at ${at.y}`);
+  assert.ok(Math.abs(back - at.y) < 4, `back in the rich diff the block is at ${back}, was at ${at.y}`);
   await page.evaluate(() => document.getElementById('pinned').removeAttribute('id'));
   await page.evaluate(() => { document.body.style.paddingBottom = '1200px'; }); // room to bring the end of a short file up under its header
   // a paragraph the diff does not show: Source keeps the nearest changed line there, and coming straight back restores the paragraph itself
@@ -1740,7 +1740,7 @@ await step('switching Rendered / Source diff, or the inline word diff, keeps the
   assert.ok(far.y < 140, 'the paragraph is the one under the header: ' + far.y);
   const plan = page.locator('#cards .file-card[data-path="docs/plan.md"]');
   await plan.getByRole('button', { name: 'Source diff' }).click();
-  await plan.getByRole('button', { name: 'Rendered' }).click();
+  await plan.getByRole('button', { name: 'Rich diff' }).click();
   const farBack = await page.evaluate(() => document.getElementById('pinned').getBoundingClientRect().top);
   assert.ok(Math.abs(farBack - far.y) < 4, `the paragraph outside the diff is at ${farBack}, was at ${far.y}`);
   await page.evaluate(() => document.getElementById('pinned').removeAttribute('id'));
