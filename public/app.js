@@ -417,6 +417,9 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     if (state.linked && pr.kind === 'commit' && isDocument(wantFile) && !pr.files.some((f) => f.filename === wantFile)) {
       pr.files = [...pr.files, { filename: wantFile, status: 'unchanged', additions: 0, deletions: 0, previous: null, patch: null, ref: true }];
     }
+    // a file renamed into another format (notes.md -> notes.adoc): its old text would be read as the new format, so it is shown as
+    // a new file, as a badly formatted file that was fixed would be (Source diff still has the old lines)
+    pr.files = pr.files.map((f) => (f.previous && formatOf(f.previous) !== formatOf(f.filename) ? { ...f, status: 'added', previous: null } : f));
     state.pr = pr;
     if (pr.kind !== 'commit') rememberPr(pr);
     if (wantSha && pr.headSha && !pr.headSha.startsWith(wantSha)) {
@@ -694,6 +697,7 @@ function buildCards() {
   const host = $('#cards');
   host.textContent = '';
   views.clear();
+  dropDocCss(); // (the documents' stylesheets go with them: the new views make their own)
   cur = null; doc = null; margin = null;
   hideComposer();
   for (const f of orderedFiles()) {
@@ -854,14 +858,14 @@ async function loadView(v) {
       v.rows = parsePatchRows(v.file.patch);
       // removed blocks are drawn from the old version: asked for alongside the new one, not after it
       const q2 = new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, path: v.file.previous || v.file.filename, ref: state.pr.baseSha || '' });
-      const oldP = state.pr.baseSha && v.rows.some((r) => r.type === 'del')
+      const oldP = state.pr.baseSha && v.file.status !== 'added' && v.rows.some((r) => r.type === 'del') // (an added file can have removed rows: see loadPr)
         ? api('/api/file?' + q2).catch(() => null) // a bonus: without the old file the Source diff still shows removals
         : null;
       const text = await api('/api/file?' + q);
       v.lines = text.split(/\r?\n/);
       v.oldText = await oldP;
       v.oldLines = v.oldText == null ? null : v.oldText.split(/\r?\n/);
-      await Promise.all([prepareHtml(v, text, v.file.filename), prepareHtml(v, v.oldText, v.file.previous || v.file.filename)]);
+      await Promise.all([prepareHtml(v, text, v.file.filename, state.pr.headSha), prepareHtml(v, v.oldText, v.file.previous || v.file.filename, state.pr.baseSha)]);
       v.doc.textContent = '';
       v.text = text;
       v.loaded = true;
@@ -1796,10 +1800,11 @@ const DOCS = {
   html: {
     async: true,
     codeFirst: true, // a <pre> is stamped with exactly the lines of its text: no delimiter line above it
-    render: async (text) => {
+    render: async (text, path, ref) => {
       const why = notADocument(text);
       if (why) return sourceOnly(text, `This HTML file is not drawn: ${why}. Its source is below; Source diff shows the changes.`);
-      const r = await renderHtml(text, { highlight, diagram: diagramOf, url: cssImage, scheme: themeNow() }); // (a pinned theme pins the page's too)
+      // (url(): the file's own folder at its own commit, not the active file's; key: the same text elsewhere is another sheet)
+      const r = await renderHtml(text, { highlight, diagram: diagramOf, url: (u) => cssImage(u, path, ref), key: `${ref}:${path}`, scheme: themeNow() }); // (a pinned theme pins the page's too)
       useDocCss(r.scope, r.css);
       return r.html;
     },
@@ -1820,25 +1825,32 @@ function useDocCss(scope, css) {
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   } catch { /* a document without its styles is still readable */ }
 }
-// url() in a document's CSS: an image in the repo, read from the head commit as an <img> is; anything else is dropped (html.js)
-function cssImage(u) {
-  const path = state.pr ? resolveRepoPath(fileDir(), u) : null;
+function dropDocCss() {
+  if (!docCss.size) return;
+  const gone = new Set(docCss.values());
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => !gone.has(x));
+  docCss.clear();
+}
+// url() in a document's CSS: an image in the repo, beside the document (`file`) at its commit (`ref`), as an <img> is read; anything
+// else is dropped (html.js)
+function cssImage(u, file, ref) {
+  const path = state.pr ? resolveRepoPath(dirOf(file), u) : null;
   if (!path || !/\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(path)) return null;
-  return '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: state.pr.headSha, path });
+  return '/api/raw?' + new URLSearchParams({ owner: state.pr.owner, repo: state.pr.repo, ref: ref || state.pr.headSha, path });
 }
 // The file's lines, not counting the empty one after its last newline.
 const lineCount = (text) => String(text).replace(/\r?\n$/, '').split(/\r?\n/).length;
 const docOf = (v) => DOCS[v?.fmt] || DOCS.markdown;
 /** The code block's language and the source lines of its code, in the active file's format. */
 const codeInfo = (b, lines = state.lines) => docOf(cur).code(b, lines);
-/** Render `text` (the file at `path`, at some commit) ahead of drawing it, for a format that renders asynchronously. */
-async function prepareHtml(v, text, path) {
+/** Render `text` (the file at `path`, at commit `ref`) ahead of drawing it, for a format that renders asynchronously. */
+async function prepareHtml(v, text, path, ref) {
   const d = docOf(v);
   if (!d.async || text == null) return;
   v.html = v.html || new Map();
   if (v.html.has(text)) return;
   let html;
-  try { html = await d.render(text, path); } catch (e) { html = renderFailed(text, e); }
+  try { html = await d.render(text, path, ref); } catch (e) { html = renderFailed(text, e); }
   v.html.set(text, html);
 }
 /** The HTML of `text` in the view's format: drawn now, or as prepareHtml made it. */
@@ -4610,7 +4622,7 @@ async function paintSince(v) {
     return;
   }
   if (state.since !== since) return;
-  if (old) await prepareHtml(v, old.join('\n'), v.file.filename);
+  if (old) await prepareHtml(v, old.join('\n'), v.file.filename, since.sha);
   if (state.since !== since) return;
   v.sinceLines = { sha: since.sha, lines: old };
   paintSinceWith(v, old);
@@ -4678,7 +4690,7 @@ function paintSinceWith(v, old) {
 // Words that changed since the baseline: inserted words are underlined, removed words are drawn as ghost text from an
 // attribute (so they are not in the document's text: selecting, copying and anchoring never see them).
 function mergeSince(oldEl, newEl) {
-  if (oldEl.tagName !== newEl.tagName || !/^(P|H[1-6]|LI)$/.test(newEl.tagName) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.classList.contains('wmerge') || newEl.querySelector('.wdel')) return;
+  if (oldEl.tagName !== newEl.tagName || !(/^(P|H[1-6]|LI)$/.test(newEl.tagName) || htmlTextBlock(newEl)) || newEl.querySelector('ul,ol') || oldEl.querySelector('ul,ol') || newEl.classList.contains('wmerge') || newEl.querySelector('.wdel')) return;
   const oldText = oldEl.textContent;
   const { groups, same } = diffGroups(diffText(oldEl), diffText(newEl), 3); // (a formula is one word)
   if (!same || !groups.length) return; // rewritten: the whole block is marked, which says it

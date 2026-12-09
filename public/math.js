@@ -88,6 +88,7 @@ export function mathPlugin(md) {
   });
   md.block.ruler.before('fence', 'math_block', (state, startLine, endLine, silent) => {
     if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+    if (!state.src.startsWith('$$', state.bMarks[startLine] + state.tShift[startLine])) return false; // (before copying the lines: this runs on every line)
     const lines = [];
     for (let i = startLine; i < endLine; i++) lines.push(state.src.slice(state.bMarks[i] + state.tShift[i], state.eMarks[i]));
     const f = scanMathBlock(lines, 0);
