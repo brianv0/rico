@@ -1,0 +1,8 @@
+= Release notes
+
+== Install
+
+Run `npm install` and start the server with *npm start*.
+
+* Works on Linux, macOS and Windows
+* Needs Node 22

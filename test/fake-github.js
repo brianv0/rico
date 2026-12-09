@@ -124,10 +124,12 @@ export const BASE12 = 'b12b12b12b12b1';
 // 13: fourteen long new pages, more than are loaded up front.
 export const SHA13 = 'a13a13a13a13a1';
 export const BASE13 = 'b13b13b13b13b1';
-// 16 (e2e/formats.mjs): documents that are not markdown: an AsciiDoc file edited, diagram files added and edited, a code file.
+// 16 (e2e/formats.mjs): documents that are not markdown: an AsciiDoc file edited, diagram files added and edited, a code file,
+// and a markdown file renamed to AsciiDoc.
 export const SHA16 = 'a16a16a16a16a1';
 export const BASE16 = 'b16b16b16b16b1';
-// 17 (e2e/html.mjs): an HTML report edited (with scripts, remote CSS and a fixed header in it), an app's page, and a template.
+// 17 (e2e/html.mjs): an HTML report edited (with scripts, remote CSS and a fixed header in it), a second report in another folder
+// (its CSS has an image of the repo), an app's page, and a template.
 export const SHA17 = 'a17a17a17a17a1';
 export const BASE17 = 'b17b17b17b17b1';
 // 18 (e2e/notebook.mjs): Jupyter notebooks: one edited and re-run (prose, code, outputs, a plot, a cell added and one removed),
@@ -148,9 +150,11 @@ const FIXPRS = {
     { filename: 'docs/arch.d2', status: 'added', new: fx('arch.d2') },
     { filename: 'docs/deps.dot', status: 'modified', old: fx('deps.old.dot'), new: fx('deps.new.dot'), patch: fx('deps.dot.patch') },
     { filename: 'src/x.ts', status: 'added', new: 'export const x = 1;\n' },
+    { filename: 'docs/notes.adoc', previous: 'docs/notes.md', status: 'renamed', old: fx('notes.old.md'), new: fx('notes.new.adoc'), patch: fx('notes.adoc.patch') }, // renamed into another format
   ] },
   17: { title: 'An HTML report', sha: SHA17, base: BASE17, files: [
     { filename: 'docs/report.html', status: 'modified', old: fx('report.old.html'), new: fx('report.new.html'), patch: fx('report.html.patch') },
+    { filename: 'reports/q3.html', status: 'modified', old: fx('q3.old.html'), new: fx('q3.new.html'), patch: fx('q3.html.patch') }, // its CSS has url(img/bg.png): reports/img/bg.png
     { filename: 'web/app.html', status: 'added', new: fx('app.html') },
     { filename: 'templates/base.html', status: 'added', new: '<html><body>{% block content %}{% endblock %}</body></html>\n' },
   ] },
@@ -165,6 +169,9 @@ const FIXPRS = {
     { filename: 'docs/.ipynb_checkpoints/analysis-checkpoint.ipynb', status: 'added', new: fx('analysis.new.ipynb') },
   ] },
 };
+// the background of reports/q3.html, a picture of its own at each commit
+IMAGES15[`${BASE17}:reports/img/bg.png`] = png(40, 40, flat([209, 36, 47]));
+IMAGES15[`${SHA17}:reports/img/bg.png`] = png(40, 40, flat([26, 127, 55]));
 // PR 14: math
 export const SHA14 = 'a14a14a14a14a1';
 export const BASE14 = 'b14b14b14b14b1';

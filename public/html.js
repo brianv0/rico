@@ -88,14 +88,14 @@ export function notADocument(text) {
  * Render an HTML document: {html, css, scope, dropped}. html is the body's content inside the wrapper
  * (<div class="hdoc hd-SCOPE">), blocks stamped with data-l and code with data-k="fence"; css is the document's cleaned CSS,
  * already scoped; dropped lists what was not drawn ({kind, line, host}).
- * opts: {highlight(code, lang) -> html | '', diagram(lang, lines, source) -> html | '', url(path) -> url | null}
+ * opts: {highlight(code, lang) -> html | '', diagram(lang, lines, source) -> html | '', url(path) -> url | null, key, scheme}
  */
 export async function renderHtml(text, opts = {}) {
   const { parse5, csstree } = await library();
   const src = String(text);
   const lineOf = lineIndex(src);
   const doc = parse5.parse(src, { sourceCodeLocationInfo: true, scriptingEnabled: false });
-  const scope = 'hd-' + hash(src);
+  const scope = 'hd-' + hash((opts.key || '') + src); // (key: where the text is from, when the same text elsewhere styles differently)
   const dropped = [];
   const styles = []; // [css text, line]
   const inline = []; // [n, declarations, line]
@@ -365,10 +365,13 @@ function cleanCss(csstree, { styles, inline, bodyStyle, scope, dropped, keyframe
     });
   };
 
+  // every sheet is parsed and its keyframes named before any is rewritten: an animation can name keyframes of a later <style>
+  const sheets = [];
   for (const [text, line] of styles) {
-    let ast;
-    try { ast = csstree.parse(pinScheme(text, scheme), { parseValue: true, parseCustomProperty: false }); } catch { continue; }
-    csstree.walk(ast, { visit: 'Atrule', enter(node) { if (/keyframes$/i.test(node.name) && node.prelude) keyframes.add(csstree.generate(node.prelude).replace(/^["']|["']$/g, '')); } });
+    try { sheets.push([csstree.parse(pinScheme(text, scheme), { parseValue: true, parseCustomProperty: false }), line]); } catch { /* skipped */ }
+  }
+  for (const [ast] of sheets) csstree.walk(ast, { visit: 'Atrule', enter(node) { if (/keyframes$/i.test(node.name) && node.prelude) keyframes.add(csstree.generate(node.prelude).replace(/^["']|["']$/g, '')); } });
+  for (const [ast, line] of sheets) {
     renameNames(ast); // ids and classes first: the wrapper's own class is added after
 
     const fixRules = (list) => {

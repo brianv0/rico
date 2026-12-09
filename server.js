@@ -54,8 +54,10 @@ function serveStatic(req, res) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SEC }).end('not found');
     return;
   }
+  // (rewritten before any header is sent: a rewrite that no longer fits its file throws, and is then a 500, not a crash)
+  const body = vendor && Object.hasOwn(VENDOR_REWRITES, rel) ? rewriteVendor(rel, fs.readFileSync(file, 'utf8')) : null;
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ...SEC });
-  if (vendor && Object.hasOwn(VENDOR_REWRITES, rel)) { res.end(rewriteVendor(rel, fs.readFileSync(file, 'utf8'))); return; }
+  if (body != null) { res.end(body); return; }
   stream(file);
 }
 

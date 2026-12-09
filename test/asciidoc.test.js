@@ -33,8 +33,8 @@ test('the guide fixture: sections, lists, admonitions, tables (rows end before |
 
 test('without a DOM the HTML carries a marker before each block (the page turns them into data-l)', async () => {
   const html = await renderAsciidoc('Hello\nworld.\n\n* a\n* b\n');
-  assert.match(html, /<!--rico:0--><div class="paragraph">\n<p>Hello\nworld\.<\/p>/);
-  assert.match(html, /<!--rico:1--><div class="ulist">/);
+  assert.match(html, /<!--rico:[a-z0-9]+:0--><div class="paragraph">\n<p>Hello\nworld\.<\/p>/);
+  assert.match(html, /<!--rico:[a-z0-9]+:1--><div class="ulist">/);
 });
 
 test('secure mode, as on GitHub: an include is a link, not the file', async () => {

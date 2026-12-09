@@ -77,9 +77,9 @@ try {
   await step('only the documents get cards; the code file is a link to GitHub, and the counts say documents', async () => {
     await open(pr(16, '?file=docs/guide.adoc'));
     await waitLoaded('docs/guide.adoc');
-    assert.deepEqual(await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.dataset.path)), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot']);
+    assert.deepEqual(await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.dataset.path)), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot', 'docs/notes.adoc']);
     assert.equal(await R(() => document.querySelector('#files a.tree-file.dim')?.textContent.trim()), 'x.ts');
-    assert.equal(await R(() => document.getElementById('viewed-count').textContent), '0 / 4 documents viewed');
+    assert.equal(await R(() => document.getElementById('viewed-count').textContent), '0 / 5 documents viewed');
   });
 
   await step('AsciiDoc: blocks carry their source lines, after the one-line conditional too', async () => {
@@ -187,6 +187,38 @@ try {
     const p = await R(() => ({ start: window.__rico.state.pending.start, end: window.__rico.state.pending.end, file: window.__rico.state.file.filename }));
     assert.deepEqual(p, { start: 1, end: 3, file: 'docs/flow.mmd' });
     await page.keyboard.press('Escape');
+  });
+
+  await step('a file renamed into another format (.md to .adoc) is drawn as a new file: its old text is not read as AsciiDoc', async () => {
+    await page.evaluate(() => document.querySelector('.file-card[data-path="docs/notes.adoc"]').scrollIntoView());
+    await waitLoaded('docs/notes.adoc');
+    const got = await R(() => {
+      const c = document.querySelector('.file-card[data-path="docs/notes.adoc"]');
+      const d = c.querySelector('.rico-doc');
+      return { h1: d.querySelector('h1')?.textContent.trim(), marks: d.querySelectorAll('.rm, .wdel, .wa, .chg').length, clean: [...c.querySelectorAll('.seg button')].map((b) => b.textContent.trim()) };
+    });
+    assert.deepEqual(got, { h1: 'Release notes', marks: 0, clean: ['Rendered', 'Source diff'] });
+    await R(() => document.querySelector('.file-card[data-path="docs/notes.adoc"]').scrollIntoView());
+    await page.screenshot({ path: path.join(root, 'e2e', 'formats-renamed.png') });
+  });
+
+  await step('AsciiDoc: a marker comment written in a passthrough block does not stamp lines (only the renderer\'s own markers do)', async () => {
+    const got = await R(async () => {
+      const { renderAsciidoc } = await import('/asciidoc.js');
+      const src = ['First paragraph of the file.', '', '++++', '<!--rico:0--><p class="forged">forged</p>', '++++', '', 'Last paragraph of the file.'].join('\n');
+      const t = document.createElement('template');
+      t.innerHTML = await renderAsciidoc(src, {});
+      return { forged: t.content.querySelector('p.forged')?.dataset.l ?? null, stamped: [...t.content.querySelectorAll('p[data-l]')].map((p) => [p.textContent.trim(), p.dataset.l]) };
+    });
+    assert.deepEqual(got, { forged: null, stamped: [['First paragraph of the file.', '0-1'], ['Last paragraph of the file.', '6-7']] });
+    // a block inside an AsciiDoc table cell (a|) is a block of a document of its own: its marker is the file's all the same
+    const cell = await R(async () => {
+      const { renderAsciidoc } = await import('/asciidoc.js');
+      const t = document.createElement('template');
+      t.innerHTML = await renderAsciidoc(['Intro paragraph of the file.', '', '|===', 'a|', 'Inside an AsciiDoc cell, a paragraph.', '| plain cell', '|==='].join('\n'), {});
+      return [...t.content.querySelectorAll('p')].find((x) => x.textContent.includes('Inside'))?.dataset.l ?? null;
+    });
+    assert.equal(cell, '4-5');
   });
 
   await step('no page errors', async () => { assert.deepEqual(errors, []); });

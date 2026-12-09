@@ -56,8 +56,9 @@ test('GET /api/pr lists only non-removed markdown files, with patches', async ()
 
 test('GET /api/pr lists AsciiDoc and diagram files as documents; a code file only in the file tree', async () => {
   const j = JSON.parse((await get(port, '/api/pr?ref=' + encodeURIComponent('acme/docs#16'))).body);
-  assert.deepEqual(j.files.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot']);
-  assert.deepEqual(j.allFiles.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot', 'src/x.ts']);
+  assert.deepEqual(j.files.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot', 'docs/notes.adoc']);
+  assert.deepEqual(j.allFiles.map((f) => f.filename), ['docs/guide.adoc', 'docs/flow.mmd', 'docs/arch.d2', 'docs/deps.dot', 'src/x.ts', 'docs/notes.adoc']);
+  assert.deepEqual(j.files.at(-1), { ...j.files.at(-1), status: 'renamed', previous: 'docs/notes.md' }); // (the server says what GitHub says; the page draws it as new)
 });
 
 test('GET /api/pr carries the description, who opened it, where it came from and its commits with their trailers', async () => {
