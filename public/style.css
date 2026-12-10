@@ -724,7 +724,6 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   /* "+": comment on the whole passage the selection is in. It is there only while text is selected, so it can be plain to see */
   .m-plus { color: var(--accent); } .m-plus::before { background: var(--bg); border-color: var(--accent); }
   .m-plus:focus-visible { outline: 0; } .m-plus:focus-visible::before, .m-plus:active::before { background: var(--accent-subtle); box-shadow: 0 0 0 2px var(--accent); }
-  .m-plus.para { gap: 1px; } .m-pil { font-size: 13px; } /* "¶ +": the whole paragraph; a plain "+" is the line */
 
   body.m-threads { overflow: hidden; }
   body.m-threads .file-card.m-active .rico-margin { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 80; width: auto; height: auto !important; background: var(--bg-inset); overflow-y: auto; overscroll-behavior: contain; }

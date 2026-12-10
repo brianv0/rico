@@ -176,11 +176,10 @@ Below 700px wide the comments leave the margin (`public/mobile.js`):
 - **A rail of chips** sits at the right edge of the text, one beside each passage that has threads: the count, blue for open, dashed
   amber for your pending comments, grey for resolved. Chips keep a 44px-wide, 36px-tall tap target and are spread apart where passages
   are close.
-- **With text selected, two buttons** stand on the rail beside the selected line. `+` opens the comment box on the whole of the
-  file's line the selection is on (lines, if it runs over several); `¶ +` under it on the whole paragraph, heading, list item,
-  table row or code block. The bar at the bottom still comments on just the words selected. Where the line is the paragraph
-  (most paragraphs that are not hard-wrapped, any table row) there is the one `¶ +`, and none for what the selection already
-  is. A chip that would be in their way stands lower until the selection goes, and the buttons go with it.
+- **With text selected, a `+`** stands on the rail beside the selected line. One tap opens the comment box on the line of the
+  file the selection starts on, with no quote: GitHub shows that line with the comment. (The bar at the bottom is for a comment
+  that quotes the words selected. Outside the diff there is no line to show, so there the line is quoted.) A chip that would be
+  in its way stands lower until the selection goes, and the `+` goes with it.
 - **Tap a chip** and that passage's threads open on their own full screen: the passage quoted at the top, its threads (the same
   cards as the desktop margin, so reply, edit, resolve and reactions all work), arrows to the previous and next passage that has
   comments, and **New comment on this passage** at the bottom. The phone's Back button closes the screen.

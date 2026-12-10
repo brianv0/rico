@@ -144,29 +144,17 @@ export function createPhone(api) {
     return v.rail;
   }
 
-  // ----- "+": comment on the whole line, or the whole paragraph, the selection is in -----
-  // Nothing of this shows until text is selected. Then the rail has, beside the selection's line, a "+" for the whole of the
-  // file's line(s) it is on, and under it one for the whole of its block (a paragraph, a list item, a table row, a code block).
-  // One of them where the line is the paragraph, or the selection already is the line. A thread chip that would be in their way
-  // stands a place lower for as long (chips are pushed down past each other the same way). They go when the selection does.
-  let picked = null; // {v, range, passages}: the selection that is up, and what its "+" are for
-  const NOUN = { P: 'paragraph', LI: 'list item', TR: 'table row', PRE: 'code block', CODE: 'code block', FIGURE: 'figure', TABLE: 'table', DETAILS: 'section' };
-  const noun = (e) => (e.tagName === 'DETAILS' && e.querySelector('[data-l]') ? 'summary' : NOUN[e.tagName] || (/^H[1-6]$/.test(e.tagName) ? 'heading' : 'passage')); // (a section that holds blocks: the words of its own are its summary)
-  /** -> [{range, label, para}]: the selection's line(s), whole, then its block(s), whole. Called with the selection's view current. */
+  // ----- "+": comment on the line the selection starts on -----
+  // Nothing of this shows until text is selected. Then the rail has one "+" beside the selection's line: a tap opens the comment
+  // box on that line of the file, with no quote (the bar at the bottom is for a comment that quotes the words selected). A thread
+  // chip that would be in its way stands a place lower for as long (chips are pushed down past each other the same way). It goes
+  // when the selection does.
+  let picked = null; // {v, range, passages}: the selection that is up, and what its "+" is for
+  /** -> [{sel, label}]: the comment the "+" opens, or none. Called with the selection's view current. */
   function plusPassages(v, range) {
     if (!v.doc || !v.doc.contains(range.commonAncestorContainer)) return [];
-    // what each would comment on: the same lines with the same quote is the same comment, and is offered once (the selection's own is the bar's)
-    const said = api.describeSelection(range);
-    if (!said) return [];
-    const same = (a, b) => !!a && !!b && a.side === b.side && a.start === b.start && a.end === b.end && (a.quote || '').replace(/\s+/g, ' ').trim() === (b.quote || '').replace(/\s+/g, ' ').trim();
-    const out = [];
-    const blocks = api.wholeBlocks(range);
-    const para = blocks && api.describeSelection(blocks.range);
-    const lines = api.wholeLines(range);
-    const line = lines && api.describeSelection(lines);
-    if (line && !same(line, said) && !same(line, para)) out.push({ range: lines, label: `Comment on ${line.start === line.end ? 'this whole line' : 'these whole lines'}`, para: false });
-    if (para && !same(para, said)) out.push({ range: blocks.range, label: `Comment on ${blocks.first === blocks.last ? `this whole ${noun(blocks.first)}` : 'the whole of these passages'}`, para: true });
-    return out;
+    const sel = api.startLine(range);
+    return sel ? [{ sel, label: `Comment on ${sel.side === 'LEFT' ? 'removed ' : ''}line ${sel.start}` }] : [];
   }
 
   /** Everything on the rail gets its place: the "+" on the selection's line, each chip at its passage, pushed down so no two overlap. */
@@ -181,9 +169,9 @@ export function createPhone(api) {
       const at = picked.range.startContainer;
       const line = [...picked.range.getClientRects()].find((r) => r.width > 0 && r.height > 0) || ((at.nodeType === 1 ? at : at.parentElement).closest('[data-l]') || v.doc).getBoundingClientRect();
       const want = (line.top + line.bottom) / 2 - base - CHIP_GAP / 2; // its middle on the middle of the selection's first line
-      // (the same place for both: they come first here, so they stand together, in this order, ahead of a chip that wants that place)
+      // (it comes first here, so it is ahead of a chip that wants that place)
       for (const p of passages) {
-        const b = makeBtn(`m-plus${p.para ? ' para' : ''}`, p.label, (p.para ? '<span class="m-pil" aria-hidden="true">\u00b6</span>' : '') + icon('plus', { size: 12 }), () => commentOn(v, p));
+        const b = makeBtn('m-plus', p.label, icon('plus', { size: 12 }), () => commentOn(v, p));
         b.dataset.tip = p.label; b.dataset.tipHover = ''; // for a mouse in a narrow window; a finger has the comment box to say what it took
         items.push({ b, want });
       }
@@ -205,12 +193,12 @@ export function createPhone(api) {
     for (const x of new Set([was?.v, picked?.v])) if (x) arrange(x);
   }
 
-  // a comment on that whole passage: the same composer a selection opens
+  // the same composer a selection opens, on that line
   function commentOn(v, p) {
     if (document.querySelector('#composer:not([hidden])')) return; // a comment is being written: it keeps the box
     api.use(v);
-    const sel = api.describeSelection(p.range);
-    if (sel) api.showComposer(sel);
+    const sel = api.startLine(p.sel.range) || p.sel; // (said again: the diff may have been loaded since)
+    api.showComposer(sel);
   }
 
   // Called by the margin layout when the margin is not beside the text. On a phone: draw the rail, and refresh the screen if it is open.

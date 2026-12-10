@@ -2742,7 +2742,7 @@ const MAX_SLOPE = 4; // synced margin: the cards never move more than this many 
 const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
-const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), wholeLines: (r) => wholeLines(r), wholeBlocks: (r) => wholeBlocks(r), showComposer: (s) => { hideSelbar(); showComposer(s); }, startFileComment: (v) => startFileComment(v, null, { stay: true }) });
+const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), startLine: (r) => startLine(r), showComposer: (s) => { hideSelbar(); showComposer(s); }, startFileComment: (v) => startFileComment(v, null, { stay: true }) });
 
 createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
 const inbox = createInbox({ // every thread in the PR on one screen; a tap goes to that passage's threads
@@ -3327,11 +3327,18 @@ function wholeLines(range) {
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (lineAt(tail[m].node, tail[m].e, 'end') <= z) lo = m; else hi = m - 1; }
   return wordsRange(from, tail[lo]);
 }
-/** The whole block(s) a selection is in, first word to last. -> {range, first, last (the blocks)} or null. */
-function wholeBlocks(range) {
-  const w = endWords(range);
-  const r = w && wordsRange(w.head[0], w.tail[w.tail.length - 1]);
-  return r ? { range: r, first: w.sp.first.node.parentElement.closest('[data-l]'), last: w.sp.last.node.parentElement.closest('[data-l]') } : null;
+/** A comment on the line a selection starts on, with no quote: the line of the file its first word is on, whole. (Outside the
+ * diff GitHub has no line to show, and the comment is one on the file: there the line is quoted, as it has to be.) */
+function startLine(range) {
+  const sp = textSpan(range);
+  if (!sp) return null;
+  const first = document.createRange();
+  first.setStart(sp.first.node, sp.first.s);
+  first.setEnd(sp.first.node, sp.first.s + 1);
+  const line = wholeLines(first);
+  const sel = line && describeSelection(line);
+  if (sel && sel.anchor) sel.includeDefault = false;
+  return sel;
 }
 
 // Fenced code (markdown): language and the source lines between the fences.
