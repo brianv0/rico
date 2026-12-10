@@ -1607,3 +1607,14 @@ export function agentSignals(pr) {
   for (const c of commits) for (const t of c.trailers || []) if (!link && /-Session$/i.test(t.key) && /^https:\/\/\S+$/.test(t.value)) link = t.value;
   return { found, link };
 }
+
+// GitHub auto-links only what starts with a scheme or "www." (and e-mail addresses). markdown-it would also link any
+// bare word that ends in a top-level domain, so `admin.py`, `settings.py` or `Railway.com` in prose became links to nowhere.
+// Since markdown-it 15 (linkify-it 6) links without a scheme are off by default, "www." ones included: turn them back on
+// and keep only the "www." ones.
+export const gfmAutolinks = (m) => {
+  m.linkify.set({ fuzzyLink: true });
+  const match = m.linkify.match.bind(m.linkify);
+  m.linkify.match = (text) => { const all = match(text); return all && all.filter((l) => l.schema || /^www\./i.test(l.raw)); };
+  return m;
+};

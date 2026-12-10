@@ -6,12 +6,13 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFake, AVATAR } from '../test/fake-github.js';
+import { testPort } from './port.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fake = await startFake();
-const PORT = 5200 + Math.floor(Math.random() * 400);
+const PORT = testPort(5200, 400);
 const srv = spawn('node', ['server.js'], { cwd: root, env: { ...process.env, PORT, GITHUB_TOKEN: 't', GITHUB_API_URL: `http://127.0.0.1:${fake.port}` } });
 await new Promise((r) => srv.stdout.on('data', (d) => String(d).includes('running') && r()));
 const browser = await chromium.launch();

@@ -1,0 +1,29 @@
+# Dependabot: weekly update PRs for npm packages and GitHub Actions. A release is only proposed once it is 7 days old
+# (cooldown), so a compromised or broken version has time to be found and pulled before it reaches Rico.
+# Security updates are not delayed by the cooldown.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # minor and patch releases together in one PR; each major gets its own
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # MathJax stays on 3, the version GitHub draws math with (public/math.js): 4 changes the fonts and the TeX it accepts.
+      - dependency-name: mathjax
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']

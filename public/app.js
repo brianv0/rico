@@ -8,7 +8,7 @@ import { renderHtml, htmlWords, htmlCode, notADocument } from './html.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges, imageChanges, pixelDiff } from './lib.js';
+import { gfmAutolinks, patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges, imageChanges, pixelDiff } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
@@ -36,14 +36,7 @@ const highlight = (str, lang) => {
   return '';
 };
 const md = mathPlugin(window.markdownit({ html: !!window.DOMPurify, linkify: true, highlight })); // $math$, as GitHub renders it (math.js)
-// GitHub auto-links only what starts with a scheme or "www." (and e-mail addresses). markdown-it would also link any
-// bare word that ends in a top-level domain, so `admin.py`, `settings.py` or `Railway.com` in prose became links to nowhere.
-const gfmAutolinks = (m) => {
-  const match = m.linkify.match.bind(m.linkify);
-  m.linkify.match = (text) => { const all = match(text); return all && all.filter((l) => l.schema || /^www\./i.test(l.raw)); };
-  return m;
-};
-gfmAutolinks(md);
+gfmAutolinks(md); // only what GitHub links (lib.js)
 // Stamp every block with its source line range (markdown-it's token.map): data-l="start0-end0".
 md.core.ruler.push('rico_lines', (state) => {
   for (const t of state.tokens) {
