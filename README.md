@@ -512,3 +512,6 @@ Never give `PREVIEW_TOKEN` access to private repositories: its responses are sha
 
 Rico is dual-licensed under the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your
 option. Unless you say otherwise, a contribution you submit for inclusion is licensed under both, without any additional terms.
+
+Some files are other people's work and keep their own licences, notably the D2 port in `public/d2/` (MPL-2.0, file by file)
+and the libraries and fonts vendored with it: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
