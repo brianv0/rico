@@ -507,3 +507,8 @@ Never give `PREVIEW_TOKEN` access to private repositories: its responses are sha
   so submitting is not part of it. Targets: `GITHUB_TOKEN=… npm run e2e:live` starts a local server; `RICO_URL=https://stage.ricorico.dev`
   tests a deployment with a saved sign-in (`npm run e2e:live -- --login` once). `.github/workflows/live-e2e.yml` runs it after each
   stage deploy and nightly (secret `RICO_TEST_TOKEN`).
+
+## License
+
+Rico is dual-licensed under the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your
+option. Unless you say otherwise, a contribution you submit for inclusion is licensed under both, without any additional terms.
