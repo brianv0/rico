@@ -172,7 +172,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 .viewed { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; user-select: none; }
 .viewed input { width: auto; margin: 0; }
 .seg { display: inline-flex; }
-.seg button { padding: 3px 8px; font-size: 12px; cursor: pointer; background: var(--bg); border: 1px solid var(--border); }
+.seg button { display: inline-flex; align-items: center; justify-content: center; padding: 4px 9px; font-size: 12px; color: var(--fg); cursor: pointer; background: var(--bg); border: 1px solid var(--border); } /* an icon each */
 .seg button { border-radius: 0; white-space: nowrap; } .seg button + button { margin-left: -1px; }
 .seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; } .seg button:only-child { border-radius: 6px; }
 .seg button[aria-pressed="true"] { background: var(--accent-subtle); border-color: var(--accent); position: relative; z-index: 1; }
@@ -210,6 +210,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 :is(.markdown-body, .html-doc) [data-l].linked { background: color-mix(in srgb, var(--attention) 14%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention) 14%, transparent), -7px 0 0 0 var(--attention); border-radius: 2px; }
 :is(.markdown-body, .html-doc) [data-l].hl, :is(.markdown-body, .html-doc) details[data-l] > summary.hl { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 ::highlight(rico-sel) { background-color: var(--sel); }
+::highlight(rico-tap) { background-color: var(--sel); } /* the line a tap chose, on a phone */
 ::highlight(rico-thread) { background-color: color-mix(in srgb, var(--attention) 22%, transparent); }
 ::highlight(rico-hl) { background-color: color-mix(in srgb, var(--accent) 38%, transparent); }
 
@@ -725,13 +726,16 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .file-body .rico-doc { margin-right: 44px; }
   .rico-margin { display: none; }
   .m-rail { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; pointer-events: none; }
-  .m-chip { position: absolute; right: 0; width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
-  .m-chip::before { content: ''; position: absolute; inset: 5px 4px; border: 1px solid; border-radius: 6px; }
-  .m-chip > * { position: relative; }
+  .m-chip, .m-plus { position: absolute; right: 0; width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+  .m-chip::before, .m-plus::before { content: ''; position: absolute; inset: 5px 4px; border: 1px solid; border-radius: 6px; }
+  .m-chip > *, .m-plus > * { position: relative; }
   .m-chip.open { color: var(--accent); } .m-chip.open::before { background: var(--accent-subtle); border-color: var(--accent); }
   .m-chip.pending { color: var(--attention); } .m-chip.pending::before { background: var(--attention-subtle); border: 1px dashed var(--attention); }
   .m-chip.resolved { color: var(--fg-muted); } .m-chip.resolved::before { background: var(--bg-inset); border-color: var(--border); }
   .m-chip:focus-visible { outline: 0; } .m-chip:focus-visible::before, .m-chip.on::before { box-shadow: 0 0 0 2px var(--accent); }
+  /* "+": comment on the whole passage the selection is in. It is there only while text is selected, so it can be plain to see */
+  .m-plus { color: var(--accent); } .m-plus::before { background: var(--bg); border-color: var(--accent); }
+  .m-plus:focus-visible { outline: 0; } .m-plus:focus-visible::before, .m-plus:active::before { background: var(--accent-subtle); box-shadow: 0 0 0 2px var(--accent); }
 
   body.m-threads { overflow: hidden; }
   body.m-threads .file-card.m-active .rico-margin { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 80; width: auto; height: auto !important; background: var(--bg-inset); overflow-y: auto; overscroll-behavior: contain; }
@@ -785,7 +789,7 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   .file-header .diffstat, .file-header .seg, .file-header .viewed { order: 3; }
   .file-header .diffstat { margin-left: auto; }
   .file-header .viewed { margin-left: auto; min-height: 36px; padding: 0 10px; } /* (at the right edge, also where it is alone on a third row: a 360px screen) */
-  .file-header .seg button { min-height: 36px; padding: 0 8px; }
+  .file-header .seg button { min-width: 44px; min-height: 36px; padding: 0 8px; }
 }
 
 /* phone: the bottom bar, the steps sheet and the review dialog as a screen */
@@ -834,7 +838,7 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 @media (max-width: 700px) { button, summary, a, label { -webkit-tap-highlight-color: transparent; } }
 
 /* phone: the selection bar docks to the bottom of the screen, above the bottom bar, where the phone's own selection menu is not */
-.sb-info, .sb-grow, .sb-lbl { display: none; }
+.sb-info, .sb-lbl { display: none; }
 .sb-actions { display: contents; }
 @media (max-width: 700px) {
   #selbar { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0; z-index: 75; display: flex; flex-direction: column; gap: 8px; padding: 6px 12px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 24px rgba(140, 149, 159, .25); -webkit-user-select: none; user-select: none; }
@@ -844,9 +848,6 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
   #sb-info::first-line { color: var(--fg); }
   #selbar .sb-info button { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; color: var(--fg-muted); font-size: 22px; line-height: 1; }
   #selbar .sb-info #sb-copy { display: block; width: auto; min-width: 64px; height: 36px; margin: 0; padding: 0 12px; font-size: 13px; font-weight: 500; line-height: 1; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
-  .sb-grow { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-items: center; gap: 6px; font-size: 13px; color: var(--fg-muted); }
-  #selbar .sb-grow button { width: auto; height: 44px; padding: 0 4px; font-size: 14px; font-weight: 500; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
-  #selbar .sb-grow button[aria-pressed="true"] { color: var(--accent); background: var(--accent-subtle); border-color: var(--accent); font-weight: 600; }
   .sb-actions { display: flex; gap: 8px; }
   #selbar .sb-actions button { flex: 2; display: flex; align-items: center; justify-content: center; gap: 8px; width: auto; height: 48px; padding: 0 12px; font-size: 15px; font-weight: 500; color: var(--fg); background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; }
   #selbar #sb-comment { flex: 3; font-weight: 600; color: #fff; background: var(--success-emph); border-color: rgba(31, 35, 40, .15); }

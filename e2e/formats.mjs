@@ -161,7 +161,7 @@ try {
     await clearSel();
   });
 
-  await step('Source diff of an AsciiDoc file shows its rows; Rendered comes back', async () => {
+  await step('the source diff of an AsciiDoc file shows its rows; the rich diff comes back', async () => {
     await page.click(`${card('docs/guide.adoc')} .seg button[data-mode="source"]`);
     assert.ok(await R((sel) => document.querySelectorAll(sel + ' .rico-src tr.d-row').length > 10, card('docs/guide.adoc')));
     await page.click(`${card('docs/guide.adoc')} .seg button[data-mode="rendered"]`);
@@ -195,9 +195,9 @@ try {
     const got = await R(() => {
       const c = document.querySelector('.file-card[data-path="docs/notes.adoc"]');
       const d = c.querySelector('.rico-doc');
-      return { h1: d.querySelector('h1')?.textContent.trim(), marks: d.querySelectorAll('.rm, .wdel, .wa, .chg').length, clean: [...c.querySelectorAll('.seg button')].map((b) => b.textContent.trim()) };
+      return { h1: d.querySelector('h1')?.textContent.trim(), marks: d.querySelectorAll('.rm, .wdel, .wa, .chg').length, clean: [...c.querySelectorAll('.seg button')].map((b) => b.getAttribute('aria-label')) };
     });
-    assert.deepEqual(got, { h1: 'Release notes', marks: 0, clean: ['Rendered', 'Source diff'] });
+    assert.deepEqual(got, { h1: 'Release notes', marks: 0, clean: ['Source diff', 'Rich diff'] });
     await R(() => document.querySelector('.file-card[data-path="docs/notes.adoc"]').scrollIntoView());
     await page.screenshot({ path: path.join(root, 'e2e', 'formats-renamed.png') });
   });

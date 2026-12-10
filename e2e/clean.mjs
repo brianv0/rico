@@ -49,7 +49,7 @@ async function open() {
   }, CARD);
 }
 const seg = (name) => page.locator(`${CARD} .seg`).getByRole('button', { name, exact: true });
-const pressed = () => R((c) => [...document.querySelectorAll(`${c} .seg button`)].map((b) => `${b.textContent}:${b.getAttribute('aria-pressed')}`).join(' '), CARD);
+const pressed = () => R((c) => [...document.querySelectorAll(`${c} .seg button`)].map((b) => `${b.getAttribute('aria-label')}:${b.getAttribute('aria-pressed')}`).join(' '), CARD);
 // what the document says, block by block ("−" a removed block), and how many marks of any kind are in it
 const shape = () => R(([c, marks]) => {
   const doc = document.querySelector(`${c} .rico-doc`);
@@ -93,23 +93,23 @@ const NEW = ['Release notes', 'Intro paragraph that stays.', 'keep one', 'keep t
 let before; // the rendered view, as it was before anything was switched
 
 try {
-  await step('the file header offers Rendered, Clean and Source diff; Rendered is on, and the file is drawn with its marks', async () => {
+  await step('the file header offers the source diff, the reading view and the rich diff, an icon each; the rich diff is on, and the file is drawn with its marks', async () => {
     // a second thread on removed text: the old wording of a paragraph that was reworded (it has a new self; the removed paragraph has none)
     const base = fake.state.comments.find((c) => c.id === 301);
     fake.state.comments.push({ ...base, id: 303, line: 16, original_line: 16, body: 'The old wording read better.' });
     fake.state.version++;
     await open();
     await page.waitForFunction((c) => document.querySelectorAll(`${c} .rico-margin .thread`).length === 3, CARD, { timeout: 8000 });
-    assert.equal(await pressed(), 'Rendered:true Clean:false Source diff:false');
+    assert.equal(await pressed(), 'Source diff:false Reading view:false Rich diff:true');
     before = await shape();
     assert.ok(before.marks > 0 && before.blocks.some((b) => b.startsWith('−')), JSON.stringify(before));
-    // a file that is all new has nothing to hide, and gets no Clean button
-    assert.deepEqual(await R(() => [...document.querySelectorAll('.file-card[data-path="docs/github.md"] .seg button')].map((b) => b.textContent)), ['Rendered', 'Source diff']);
+    // a file that is all new has nothing to hide, and gets no reading view
+    assert.deepEqual(await R(() => [...document.querySelectorAll('.file-card[data-path="docs/github.md"] .seg button')].map((b) => b.getAttribute('aria-label'))), ['Source diff', 'Rich diff']);
   });
 
-  await step('Clean draws the file as it reads now: no removed blocks, no marked words, no diff rows in the code, no tint on changed blocks', async () => {
-    await seg('Clean').click();
-    assert.equal(await pressed(), 'Rendered:false Clean:true Source diff:false');
+  await step('the reading view draws the file as it reads now: no removed blocks, no marked words, no diff rows in the code, no tint on changed blocks', async () => {
+    await seg('Reading view').click();
+    assert.equal(await pressed(), 'Source diff:false Reading view:true Rich diff:false');
     const s = await shape();
     assert.deepEqual(s.blocks, NEW);
     assert.equal(s.marks, 0);
@@ -138,12 +138,12 @@ try {
     // the file tree counts the same threads in both views
     const count = () => R((p) => document.querySelector(`#files button[data-path="${p}"]`)?.innerText.replace(/\s+/g, ' '), FILE);
     const inClean = await count();
-    await seg('Rendered').click();
+    await seg('Rich diff').click();
     assert.equal(await count(), inClean);
-    await seg('Clean').click();
+    await seg('Reading view').click();
   });
 
-  await step('clean: beside the page a thread on removed text is a one-line placeholder; "Show in Rendered" leads to the thread and its text', async () => {
+  await step('clean: beside the page a thread on removed text is a one-line placeholder; "Show in rich diff" leads to the thread and its text', async () => {
     const look = () => R((c) => [...document.querySelectorAll(`${c} .rico-margin .thread`)].map((t) => {
       const shown = (e) => !!e && e.getClientRects().length > 0;
       return { text: t.textContent.replace(/\s+/g, ' '), stub: t.classList.contains('gone-stub'), h: Math.round(t.getBoundingClientRect().height), line: shown(t.querySelector('.gmark')), body: shown(t.querySelector('.who')), reply: shown([...t.querySelectorAll('button')].find((b) => b.textContent === 'Reply')) };
@@ -157,14 +157,14 @@ try {
     assert.ok(kept.body && kept.reply && !kept.line && kept.h > 60, 'a thread on current text is whole: ' + JSON.stringify(kept));
     await page.mouse.move(5, 5);
     await page.screenshot({ path: path.join(root, 'e2e', 'clean-placeholder.png') });
-    // the way to it: the file goes to Rendered, where the removed paragraph and the whole thread are
-    await page.locator(`${CARD} .rico-margin .thread`, { hasText: 'Why drop this paragraph' }).getByRole('button', { name: 'Show in Rendered' }).click();
+    // the way to it: the file goes to the rich diff, where the removed paragraph and the whole thread are
+    await page.locator(`${CARD} .rico-margin .thread`, { hasText: 'Why drop this paragraph' }).getByRole('button', { name: 'Show in rich diff' }).click();
     await page.waitForFunction((c) => document.querySelector(`${c} .rico-doc .rm`), CARD, { timeout: 5000 });
-    assert.equal(await pressed(), 'Rendered:true Clean:false Source diff:false');
+    assert.equal(await pressed(), 'Source diff:false Reading view:false Rich diff:true');
     const back = await look();
     assert.ok(back.every((x) => !x.stub && !x.line && x.body), JSON.stringify(back));
     assert.equal(await R((c) => { const card = [...document.querySelectorAll(`${c} .rico-margin .thread`)].find((x) => x.textContent.includes('Why drop this paragraph')); return card.classList.contains('flash') || card.contains(document.activeElement); }, CARD), true, 'the thread is pointed out');
-    await seg('Clean').click();
+    await seg('Reading view').click();
   });
 
   await step('clean: a thread parked beside a block it is not about lights up nothing; one beside what replaced its text lights that up', async () => {
@@ -189,7 +189,7 @@ try {
     fake.state.version++;
     await open();
     await page.waitForFunction((c) => document.querySelectorAll(`${c} .rico-margin .thread`).length === 5, CARD, { timeout: 8000 });
-    await seg('Clean').click();
+    await seg('Reading view').click();
     const at = (text) => R((text) => window.__rico.views.get('docs/removed.md').marginItems.find((i) => i.card.innerText.includes(text))?.blocks.map((b) => b.textContent.trim().replace(/\s+/g, ' ')), text);
     assert.equal((await threads()).length, 5);
     assert.equal(await R((c) => document.querySelectorAll(`${c} .rico-margin .note`).length, CARD), 0);
@@ -199,7 +199,7 @@ try {
     fake.state.version++;
     await open();
     await page.waitForFunction((c) => document.querySelectorAll(`${c} .rico-margin .thread`).length === 3, CARD, { timeout: 8000 });
-    await seg('Clean').click();
+    await seg('Reading view').click();
   });
 
   await step('clean: selecting text comments on the new file, in prose and in code', async () => {
@@ -219,16 +219,16 @@ try {
     assert.equal((await threads()).length, 3);
   });
 
-  await step('to Source diff and back to Clean: still clean; Rendered puts every mark back as it was', async () => {
+  await step('to the source diff and back to the reading view: still clean; the rich diff puts every mark back as it was', async () => {
     await seg('Source diff').click();
-    assert.equal(await pressed(), 'Rendered:false Clean:false Source diff:true');
+    assert.equal(await pressed(), 'Source diff:true Reading view:false Rich diff:false');
     assert.ok(await R((c) => document.querySelectorAll(`${c} .rico-src tr`).length > 5, CARD));
-    await seg('Clean').click();
-    assert.equal(await pressed(), 'Rendered:false Clean:true Source diff:false');
+    await seg('Reading view').click();
+    assert.equal(await pressed(), 'Source diff:false Reading view:true Rich diff:false');
     assert.equal((await shape()).marks, 0);
     await seg('Source diff').click();
-    await seg('Rendered').click();
-    assert.equal(await pressed(), 'Rendered:true Clean:false Source diff:false');
+    await seg('Rich diff').click();
+    assert.equal(await pressed(), 'Source diff:false Reading view:false Rich diff:true');
     assert.deepEqual(await shape(), before);
     assert.equal((await threads()).filter((t) => t.badges.includes('On removed text')).length, 0);
   });
@@ -242,26 +242,57 @@ try {
     assert.ok(await R((c) => { const r = document.querySelector(`${c} .rico-doc .rm`).getBoundingClientRect(); return r.top; }, CARD) >= await head(), 'the removed paragraph is the first thing under the header');
     const was = await topOf('keep one');
     assert.ok(was > await head(), `the list is on screen below the header: ${was} vs ${await head()}, scrolled ${await R(() => scrollY)}`);
-    await seg('Clean').click();
+    await seg('Reading view').click();
     assert.ok(Math.abs(await topOf('keep one') - was) <= 2, `${await topOf('keep one')} vs ${was}`);
-    await seg('Rendered').click();
+    await seg('Rich diff').click();
     assert.ok(Math.abs(await topOf('keep one') - was) <= 2, `${await topOf('keep one')} vs ${was}`);
     // from the source view with a removed line first under the header: the clean view has no such line, and shows the one after it
     await seg('Source diff').click();
     await R((c) => { const tr = [...document.querySelectorAll(`${c} .rico-src tr`)].find((r) => r.innerText.includes('This paragraph was removed entirely.')); window.scrollBy(0, tr.getBoundingClientRect().top - 96); }, CARD);
     await page.waitForTimeout(100);
-    await seg('Clean').click();
+    await seg('Reading view').click();
     const list = await topOf('keep one');
     assert.ok(list >= await head() - 2 && list < await head() + 60, `the list that followed the removed paragraph is at the top: ${list} vs ${await head()}`);
-    await seg('Rendered').click();
+    await seg('Rich diff').click();
     await page.setViewportSize({ width: 1400, height: 900 });
   });
 
-  await step('the Clean button says what it is for', async () => {
-    assert.match(await seg('Clean').getAttribute('title'), /without the change marks/);
+  await step('each view button is an icon with a name; its tooltip opens under it on hover or keyboard focus, and closes', async () => {
+    assert.deepEqual(await R((c) => [...document.querySelectorAll(`${c} .seg button`)].map((b) => `${b.getAttribute('aria-label')}:${b.querySelectorAll('svg').length}:${b.textContent.trim()}`), CARD), ['Source diff:1:', 'Reading view:1:', 'Rich diff:1:']);
+    assert.match(await seg('Reading view').getAttribute('data-tip'), /without the change marks/);
+    const tipText = () => R(() => { const t = document.getElementById('tip'); return t.hidden ? null : t.textContent; });
+    await page.locator(`${CARD} .file-header`).scrollIntoViewIfNeeded();
+    await seg('Reading view').hover();
+    assert.equal(await tipText(), 'Display the file without the change marks');
+    const at = await R((c) => { const t = document.getElementById('tip').getBoundingClientRect(); const b = document.querySelector(`${c} .seg [data-mode="clean"]`).getBoundingClientRect(); return { under: t.top - b.bottom, mid: Math.abs((t.left + t.right) / 2 - (b.left + b.right) / 2), in: t.left >= 0 && t.right <= innerWidth }; }, CARD);
+    assert.ok(at.under >= 0 && at.under <= 12 && at.mid <= 2 && at.in, JSON.stringify(at));
+    await page.screenshot({ path: path.join(root, 'e2e', 'clean-tip.png') });
+    await seg('Source diff').hover(); // another one: it takes the first one's place
+    assert.equal(await tipText(), 'Display the source diff');
+    await page.keyboard.press('Escape');
+    assert.equal(await tipText(), null);
+    await seg('Rich diff').hover();
+    assert.equal(await tipText(), 'Display the rich diff');
+    await page.locator(`${CARD} .rico-doc, ${CARD} .diff-table`).first().hover({ position: { x: 40, y: 40 } }); // the pointer leaves
+    assert.equal(await tipText(), null);
+    await seg('Source diff').focus(); // by keyboard
+    assert.equal(await tipText(), 'Display the source diff');
+    await page.locator(`${CARD} .fname`).click(); // a click elsewhere
+    assert.equal(await tipText(), null);
+    await page.mouse.move(5, 5);
+    await seg('Reading view').focus(); // its button taken out of the page: the tip goes with it (no pointer is there to notice)
+    assert.equal(await tipText(), 'Display the file without the change marks');
+    await R((c) => { const b = document.querySelector(`${c} .seg [data-mode="clean"]`); window.__put = [b, b.nextSibling, b.parentNode]; b.remove(); }, CARD);
+    await page.waitForFunction(() => document.getElementById('tip').hidden, null, { timeout: 3000 });
+    await R(() => { const [b, next, parent] = window.__put; parent.insertBefore(b, next); });
+    await seg('Source diff').focus(); // and its button moving from under it
+    assert.equal(await tipText(), 'Display the source diff');
+    await R((c) => { document.querySelector(`${c} .seg`).style.transform = 'translateY(30px)'; }, CARD); // (the header may be stuck to the top: a margin would not move it)
+    await page.waitForFunction(() => document.getElementById('tip').hidden, null, { timeout: 3000 });
+    await R((c) => { document.querySelector(`${c} .seg`).style.transform = ''; document.activeElement.blur(); }, CARD);
   });
 
-  await step('phone: the three views fit the file header, each big enough to tap, and Clean works by tap', async () => {
+  await step('phone: the three views fit the file header, each big enough to tap, and the reading view works by tap', async () => {
     await page.close();
     await ctx.close();
     ctx = await browser.newContext({ ...devices['iPhone 13'] });
@@ -284,19 +315,19 @@ try {
     assert.equal(rows, 2, JSON.stringify(g.kids));
     assert.equal(await R(() => document.getElementById('tip').hidden), true, 'no tooltip left over the header by a tap');
     await page.locator(`${CARD} .file-header`).scrollIntoViewIfNeeded();
-    await seg('Clean').tap();
-    assert.equal(await pressed(), 'Rendered:false Clean:true Source diff:false');
+    await seg('Reading view').tap();
+    assert.equal(await pressed(), 'Source diff:false Reading view:true Rich diff:false');
     const s = await shape();
     assert.deepEqual([s.marks, s.blocks], [0, NEW]);
     assert.equal(await R(() => document.getElementById('tip').hidden), true);
-    // on a phone a thread opens on a screen of its own, whole: no placeholder line there, and as many chips as in Rendered
+    // on a phone a thread opens on a screen of its own, whole: no placeholder line there, and as many chips as in the rich diff
     const chips = () => R((c) => [...document.querySelectorAll(`${c} .m-chip`)].map((x) => x.textContent.trim()).join(' '), CARD);
     const inClean = await chips();
     assert.ok(inClean.length > 0, 'the threads have chips');
     assert.equal(await R((c) => [...document.querySelectorAll(`${c} .thread .gmark`)].filter((e) => e.getClientRects().length).length, CARD), 0);
-    await seg('Rendered').tap();
+    await seg('Rich diff').tap();
     assert.equal(await chips(), inClean);
-    await seg('Clean').tap();
+    await seg('Reading view').tap();
     await page.screenshot({ path: path.join(root, 'e2e', 'clean-phone.png') });
   });
 

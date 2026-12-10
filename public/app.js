@@ -14,7 +14,7 @@ import { detectSpec, buildSteps, referencePlan, referencesFromListing, reference
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
 import { instructionKind } from './instructions.js';
-import { createPhone, createBar, createInbox, selectionSummary, growRange, PHONE_QUERY } from './mobile.js';
+import { createPhone, createBar, createInbox, selectionSummary, PHONE_QUERY } from './mobile.js';
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
@@ -747,11 +747,16 @@ function makeView(f) {
   const seg = el('div', 'seg');
   seg.setAttribute('role', 'group');
   seg.setAttribute('aria-label', 'Display');
-  const mk = (label, mode, pressed) => { const b = el('button', null, label); b.type = 'button'; b.dataset.mode = mode; b.setAttribute('aria-pressed', String(pressed)); return b; };
-  // "Clean" is the rendered file with no change marks in it, for reading and commenting; a file with nothing to mark has no use for it
-  const clean = mk('Clean', 'clean', false);
-  clean.title = 'The file as it reads now, without the change marks. Select text to comment, as in Rendered.';
-  seg.append(mk('Rendered', 'rendered', true), ...(f.ref || f.status === 'added' || f.status === 'removed' ? [] : [clean]), ...(f.ref ? [] : [mk('Source diff', 'source', false)]));
+  // Icons, as on GitHub's own file header, and its two where it has them: <> for the source diff first, the document for the rich
+  // diff last. Between them is ours: the open book, the file to read. Each has its name for a screen reader, and a tooltip worded as
+  // GitHub's are and under the button as GitHub's is. The tooltip is for a pointer or the keyboard (data-tip-hover): a tap on one of
+  // these is its action, and leaves nothing over the header.
+  const mk = (ico, name, tip, mode, pressed) => { const b = tipped(el('button'), tip); b.type = 'button'; b.dataset.mode = mode; b.dataset.tipHover = ''; b.dataset.tipAt = 'below'; b.innerHTML = icon(ico); b.setAttribute('aria-label', name); b.setAttribute('aria-pressed', String(pressed)); return b; };
+  const source = mk('code', 'Source diff', 'Display the source diff', 'source', false);
+  // The reading view is the rich diff with no change marks in it, for reading and commenting; a file with nothing to mark has no use for it
+  const clean = mk('book', 'Reading view', 'Display the file without the change marks', 'clean', false);
+  const rich = mk('file', 'Rich diff', 'Display the rich diff', 'rendered', true);
+  seg.append(...(f.ref ? [] : [source]), ...(f.ref || f.status === 'added' || f.status === 'removed' ? [] : [clean]), rich);
   const viewed = el('label', 'viewed');
   const vcb = el('input');
   vcb.type = 'checkbox';
@@ -1135,6 +1140,10 @@ const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) =
 // What a comment can be about, in page order: the leaves, and for a folded section its summary. The section's own lines
 // (<details>, <summary>) are no leaf, since what is folded away has blocks of its own, but they are drawn: as the summary.
 const textBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : null)).filter(Boolean);
+// What a quote is made of: those, and a list item that holds a nested list, for the words of its own (they come before that list).
+// Only for quoting: a thread on a nested item's line is on that item, not also on the item it is in, whose lines cover it.
+const ownWords = (li) => { for (let n = li.firstChild; n; n = n.nextSibling) { if (n.nodeType === 1 && (n.dataset.l || n.querySelector('[data-l]'))) return false; if (/\S/.test(n.textContent)) return true; } return false; };
+const quoteBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : e.tagName === 'LI' && ownWords(e) ? e : null)).filter(Boolean);
 const linesEl = (e) => (e.dataset.l ? e : e.parentElement); // a summary's lines are written on its <details>
 
 // Put the blocks that were removed back where they were, in red, like GitHub's rich diff; then mark the lines code blocks gained.
@@ -1910,7 +1919,7 @@ const DOCS = {
     codeFirst: true, // a <pre> is stamped with exactly the lines of its text: no delimiter line above it
     render: async (text, path, ref) => {
       const why = notADocument(text);
-      if (why) return sourceOnly(text, `This HTML file is not drawn: ${why}. Its source is below; Source diff shows the changes.`);
+      if (why) return sourceOnly(text, `This HTML file is not drawn: ${why}. Its source is below; the source diff shows the changes.`);
       // (url(): the file's own folder at its own commit, not the active file's; key: the same text elsewhere is another sheet)
       const r = await renderHtml(text, { highlight, diagram: diagramOf, url: (u) => cssImage(u, path, ref), key: `${ref}:${path}`, scheme: themeNow() }); // (a pinned theme pins the page's too)
       useDocCss(r.scope, r.css);
@@ -1995,7 +2004,7 @@ const sourceOnly = (text, message) => `<p class="render-err">${esc(message)}</p>
   + `<pre data-l="0-${lineCount(text)}" data-k="fence"><code>${esc(text)}</code></pre>\n`;
 /** A document's HTML for the page: sanitized, or with no sanitizer its source, escaped. */
 const docHtml = (v, text, path) => (window.DOMPurify ? safeHtml(htmlOf(v, text, path)) : sourceOnly(text, NO_SANITIZER));
-const renderFailed = (text, e) => sourceOnly(text, `This file could not be rendered (${String(e?.message || e)}). Its source is below; Source diff shows the changes.`);
+const renderFailed = (text, e) => sourceOnly(text, `This file could not be rendered (${String(e?.message || e)}). Its source is below; the source diff shows the changes.`);
 
 function renderDoc(text) {
   closeLinkPop();
@@ -2544,8 +2553,8 @@ function writtenAt(th) {
 function goneMark(v, th) {
   const first = th.msgs[0];
   const m = el('div', 'gmark');
-  m.title = 'A thread on text this change removed. Clean does not draw that text';
-  const show = btn('Show in Rendered', 'linkish');
+  m.title = 'A thread on text this change removed, which this view does not draw';
+  const show = btn('Show in rich diff', 'linkish');
   show.addEventListener('click', async () => { setMode(v, 'rendered'); await focusThread(th); });
   m.append(el('span', 'gone-what', 'On removed text · '), el('b', null, first.user), el('span', 'rtext', ' ' + foldedText(first.body)), show);
   return m;
@@ -2618,7 +2627,7 @@ function renderMargin() {
     it.th.sinceChanged = !!(state.since && !it.whole && blocks.some((b) => b.classList.contains('since')));
     if (it.th.sinceChanged) it.card.querySelector('.who')?.append(tipped(el('span', 'badge changed', 'Text changed'), 'The text this thread is on changed since the point you are comparing with'));
     if (it.gone) { // the clean view does not draw its text: beside the page the thread is one line that leads to it (see .gone-stub)
-      it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. Rendered and Source diff show it'));
+      it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. The rich diff and the source diff show it'));
       it.card.classList.add('gone-stub');
       it.card.prepend(goneMark(cur, it.th));
     }
@@ -2634,7 +2643,7 @@ function renderMargin() {
     marginItems.push(it);
   }
   if (unplaced) { // the old file was unavailable, or the line is not part of what is shown
-    const n = el('div', 'note', `${unplaced} thread${unplaced > 1 ? 's' : ''} on removed lines not shown here (see Source diff).`);
+    const n = el('div', 'note', `${unplaced} thread${unplaced > 1 ? 's' : ''} on removed lines not shown here (see the source diff).`);
     n.dataset.note = '1';
     cur.track.append(n);
   }
@@ -2748,7 +2757,7 @@ const MAX_SLOPE = 4; // synced margin: the cards never move more than this many 
 const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
-const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s), startFileComment: (v) => startFileComment(v, null, { stay: true }) });
+const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), startLine: (r) => startLine(r), showComposer: (s) => { hideSelbar(); showComposer(s); }, startFileComment: (v) => startFileComment(v, null, { stay: true }) });
 
 createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
 const inbox = createInbox({ // every thread in the PR on one screen; a tap goes to that passage's threads
@@ -3283,6 +3292,70 @@ function lineAt(node, offset, which) {
   });
 }
 
+// ----- a selection made whole: all of its line(s), all of its block(s) (the phone's "+" comment on these) -----
+// The words of the block a text node is in, as that node's file reads them: in a merged paragraph the other file's words are not
+// counted, and an item that holds a nested list has its own words only. -> [{node, s, e}]
+function blockWords(node) {
+  const block = node.parentElement.closest('[data-l]');
+  const old = inDel(node);
+  const skip = block.classList.contains('wmerge') ? (old ? NOT_OLD : NOT_NEW) : block.classList.contains('cmerge') ? (old ? '.cadd, .wa' : '.cdel, .wdel') : null;
+  const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  const out = [];
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.parentElement.closest('[data-l]') !== block || n.parentElement.closest('.away') || (skip && n.parentElement.closest(skip))) continue;
+    for (const m of n.data.matchAll(/\S+/g)) out.push({ node: n, s: m.index, e: m.index + m[0].length });
+  }
+  return out;
+}
+// From the start of one word to the end of another. A formula's text is its source, and is one word: the range goes around it.
+function wordsRange(from, to) {
+  const out = document.createRange();
+  const fa = from.node.parentElement.closest('.math');
+  const fz = to.node.parentElement.closest('.math');
+  if (fa) out.setStartBefore(fa); else out.setStart(from.node, from.s);
+  if (fz) out.setEndAfter(fz); else out.setEnd(to.node, to.e);
+  return out.collapsed ? null : out;
+}
+// the words of the blocks a selection begins and ends in
+function endWords(range) {
+  const sp = textSpan(range);
+  if (!sp || !sp.first.node.parentElement.closest('[data-l]') || !sp.last.node.parentElement.closest('[data-l]')) return null;
+  const head = blockWords(sp.first.node);
+  const one = sp.last.node.parentElement.closest('[data-l]') === sp.first.node.parentElement.closest('[data-l]') && inDel(sp.last.node) === inDel(sp.first.node);
+  const tail = one ? head : blockWords(sp.last.node);
+  return head.length && tail.length ? { sp, head, tail } : null;
+}
+/** The whole source lines a selection touches, as a range over the text: from the first word on its first line to the last word on
+ * its last line. null: no text. */
+function wholeLines(range) {
+  const w = endWords(range);
+  if (!w) return null;
+  const { sp, head, tail } = w;
+  const a = lineAt(sp.first.node, sp.first.s, 'start');
+  const z = lineAt(sp.last.node, sp.last.e, 'end');
+  if (a == null || z == null) return null;
+  // lines only go up along the text: the first word that is on line a or later, the last that is on line z or earlier
+  let lo = 0, hi = head.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (lineAt(head[m].node, head[m].s, 'start') >= a) hi = m; else lo = m + 1; }
+  const from = head[lo];
+  lo = 0; hi = tail.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (lineAt(tail[m].node, tail[m].e, 'end') <= z) lo = m; else hi = m - 1; }
+  return wordsRange(from, tail[lo]);
+}
+/** A comment on the line a selection starts on, with no quote: the line of the file its first word is on, whole. (Outside the
+ * diff GitHub has no line to show, and the comment is one on the file: there the line is quoted, as it has to be.) */
+function startLine(range) {
+  const sp = textSpan(range);
+  if (!sp) return null;
+  const first = document.createRange();
+  first.setStart(sp.first.node, sp.first.s);
+  first.setEnd(sp.first.node, sp.first.s + 1);
+  const line = wholeLines(first);
+  const sel = line && describeSelection(line);
+  if (sel && sel.anchor) sel.includeDefault = false;
+  return sel;
+}
+
 // Fenced code (markdown): language and the source lines between the fences.
 function fenceInfo(b, lines = state.lines) {
   const open = lines[b.s - 1] || '';
@@ -3313,7 +3386,7 @@ function codeSeg(lang, rows, picked) {
 // The relevant parts of a selection, one segment per block it touches, in order.
 // Prose is the selected text; code (fences, indented code, D2) is the source lines themselves.
 function segmentsFor(range, opts = {}) {
-  const leaves = textBlocks(doc).filter((e) => !e.closest('.away') && range.intersectsNode(e));
+  const leaves = quoteBlocks(doc).filter((e) => !e.closest('.away') && range.intersectsNode(e));
   const segs = [];
   const old = opts.side === 'LEFT'; // the comment is on the old file's lines
   // inside one block, where it starts and ends in code is meant; a drag across blocks, or across old and new lines (quoted as a diff
@@ -3323,6 +3396,9 @@ function segmentsFor(range, opts = {}) {
   for (const el of leaves) {
     const r = document.createRange();
     r.selectNodeContents(el);
+    const inner = el.tagName === 'LI' ? el.querySelector('[data-l]') : null; // an item that holds a nested list: its own words, on its own lines
+    if (inner) r.setEndBefore(inner);
+    if (inner && range.compareBoundaryPoints(Range.END_TO_START, r) >= 0) continue; // (the selection begins after them, in the nested list)
     if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
     if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
     const k = el.dataset.k;
@@ -3363,7 +3439,8 @@ function segmentsFor(range, opts = {}) {
       continue;
     }
     if (opts.mixed && isRemoved(el) !== old) { // text of the other file: shown as a diff, marking only the lines the diff really removes or adds
-      const b = blockLines(linesEl(el));
+      const b = { ...blockLines(linesEl(el)) };
+      if (inner) b.e = Math.max(b.s, blockLines(linesEl(inner)).s - 1);
       segs.push({ kind: 'code', lang: 'diff', text: isRemoved(el) ? diffLines(lines, b.s, b.e, '-', (n) => removedOld.has(n), docOf(cur).shown) : diffLines(lines, b.s, b.e, '+', (n) => state.diff.added.has(n), docOf(cur).shown) });
       continue;
     }
@@ -3504,8 +3581,9 @@ function showSelbar(sel, pt) {
   const lo = Math.max(8, dr.left - wrap.left);
   const hi = Math.max(lo, Math.min(dr.right - wrap.left, wrap.width) - w - 8);
   selbar.style.left = Math.max(lo, Math.min(pt.x - wrap.left - w / 2, hi)) + 'px';
+  phone.selection(sel.about || sel.rows ? null : cur, sel.range); // on a phone: a "+" on the rail, to comment on the whole of that paragraph
 }
-function hideSelbar() { selbar.hidden = true; state.sel = null; }
+function hideSelbar() { selbar.hidden = true; state.sel = null; phone.selection(null); }
 
 // A comment button on the picture under the pointer, at its top right (a picture has no words to select; a click on it does the
 // same, but a changed one opens how it changed first). One button for the page; only where there is a pointer to hover with.
@@ -3584,13 +3662,13 @@ const phoneMq = matchMedia(PHONE_QUERY);
 let touchSel = 0;
 let sbPress = false; // a finger is on the bar: the selection may blink out, the bar stays until its button has been pressed
 selbar.addEventListener('pointerdown', (e) => { sbPress = true; e.preventDefault(); });
+// the same for the "+" a selection has on the phone's rail: it is that selection's button, and must still be there for its click
+document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('.m-plus')) { sbPress = true; e.preventDefault(); } });
+document.addEventListener('mousedown', (e) => { if (e.target.closest?.('.m-plus')) e.preventDefault(); }); // with a mouse: the press does not drop the selection
 for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (sbPress) setTimeout(() => { sbPress = false; const s = window.getSelection(); if (!selbar.hidden && !state.pending && (!s || s.isCollapsed || !s.rangeCount)) hideSelbar(); }, 400); }); // (a selection lost meanwhile takes the bar with it) // on the window: the press may be released off the bar
 // on a phone the selection settles after a pause: show the bar, and lift the page if the bar would cover the end of the selection
-// The selection the reader made by hand, kept so Sentence / Paragraph / Section always measure from it: Section then Sentence goes
-// back down, and pressing the chosen size again returns to the hand-made selection.
-let handSel = null; // a Range
-let ourSel = null; // the Range we last put in place (a size, or the hand-made one put back): not a new hand-made selection
-let grown = ''; // which size is on
+// The selection is the reader's own, as made: the bar says where it is and offers Comment and Suggest edit, and does not widen it.
+let ourSel = null; // the Range we last put in place (the hand-made one put back, a formula): not a new hand-made selection
 let fingers = 0;
 document.addEventListener('touchstart', (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
 for (const t of ['touchend', 'touchcancel']) document.addEventListener(t, (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
@@ -3601,24 +3679,20 @@ function putSelection(r) {
   s.removeAllRanges();
   s.addRange(r);
 }
-const markGrown = () => { for (const b of selbar.querySelectorAll('[data-grow]')) b.setAttribute('aria-pressed', String(b.dataset.grow === grown)); };
 function onTouchSelect() {
   if (state.pending || !phoneMq.matches) return;
   const s = window.getSelection();
   const live = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null;
   if (live && !sameRange(live, ourSel)) { // a new selection by hand
     if (fingers > 0) { clearTimeout(touchSel); touchSel = setTimeout(onTouchSelect, 220); return; } // still dragging a handle: wait
-    handSel = live.cloneRange();
-    grown = '';
     // Putting the same selection back from script makes the phone drop its own Copy / Look Up bubble, which would sit on the text
     // above while our bar offers what a reviewer came for. The selection itself stays.
-    // It goes back the way it was made (anchor and focus), so a selection made backwards still grows from the same end.
+    // It goes back the way it was made (anchor and focus), so a selection made backwards still has its handles the same way round.
     const { anchorNode, anchorOffset, focusNode, focusOffset } = s;
     ourSel = live.cloneRange();
     s.removeAllRanges();
     s.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
   }
-  markGrown();
   const was = !selbar.hidden;
   onSelect();
   if (was || selbar.hidden || !state.sel) return;
@@ -3626,18 +3700,6 @@ function onTouchSelect() {
   const room = innerHeight - selbar.offsetHeight - 16;
   if (r.bottom > room) window.scrollBy({ top: r.bottom - room, behavior: 'smooth' });
 }
-$('#selbar').addEventListener('click', (e) => { // Select: sentence, paragraph, section, each measured from the hand-made selection
-  const b = e.target.closest('[data-grow]');
-  if (!b || !state.sel || !cur) return;
-  const base = handSel && cur.doc.contains(handSel.commonAncestorContainer) ? handSel : state.sel.range;
-  if (!handSel || base !== handSel) handSel = base.cloneRange();
-  const back = grown === b.dataset.grow; // pressed again: back to the hand-made selection
-  const r = back ? handSel.cloneRange() : growRange(cur.doc, handSel, b.dataset.grow);
-  if (!r) return;
-  grown = back ? '' : b.dataset.grow;
-  markGrown();
-  putSelection(r);
-});
 $('#sb-copy').addEventListener('click', async () => { // the phone's own Copy went with its bubble: this one stands in
   const b = $('#sb-copy');
   const text = window.getSelection().toString() || state.sel?.quote || '';
@@ -5259,25 +5321,41 @@ labelCode();
 const labelMerge = () => { const b = $('#merge-toggle'); if (b) { b.setAttribute('aria-pressed', String(mergeWordsOn)); b.textContent = `Word diff: ${mergeWordsOn ? 'inline' : 'separate blocks'}`; } };
 labelMerge();
 
-// One tooltip for everything that carries data-tip: it appears at once on hover or keyboard focus, and on a tap where there is no hover.
+// One tooltip for everything that carries data-tip: it appears at once on hover or keyboard focus, and on a tap where there is no hover
+// (unless it also carries data-tip-hover). It sits above its target where there is room, or below with data-tip-at="below".
 {
   const tip = el('div'); tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.append(tip);
   let on = null;
-  const hide = () => { on = null; tip.hidden = true; };
+  let watch = 0;
+  const hide = () => { on = null; tip.hidden = true; cancelAnimationFrame(watch); };
   const show = (t) => {
     if (on === t) return;
     on = t; tip.textContent = t.dataset.tip; tip.hidden = false;
+    tip.style.left = tip.style.top = '0px'; // measured with the whole window to lay out in: where the last one was, near the right edge, it would be narrower
     const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-    const top = r.top - h - 6 >= 4 ? Math.min(r.top, innerHeight - 4) - h - 6 : Math.max(r.top, 0) + Math.min(r.height, 24) + 6;
+    const above = Math.min(r.top, innerHeight - 4) - h - 6;
+    const below = Math.max(r.top, 0) + Math.min(r.height, 24) + 6; // (of a tall thing, a change bar: by its top, not under all of it)
+    const top = t.dataset.tipAt === 'below' ? (r.bottom + 6 + h <= innerHeight - 4 ? r.bottom + 6 : above) : r.top - h - 6 >= 4 ? above : below;
     tip.style.left = Math.max(4, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 4)) + 'px';
     tip.style.top = Math.max(4, top) + 'px';
+    // While it is up: gone with its target (redrawn, removed, folded away) and when its target moves from under it. A pointer
+    // would find out at its next move; a tip opened by keyboard or by a tap would stay.
+    cancelAnimationFrame(watch);
+    const tick = () => {
+      if (on !== t) return;
+      const n = t.getBoundingClientRect();
+      if (!t.isConnected || Math.abs(n.left - r.left) > 1 || Math.abs(n.top - r.top) > 1) return hide();
+      watch = requestAnimationFrame(tick);
+    };
+    watch = requestAnimationFrame(tick);
   };
   const find = (e) => e.target.closest?.('[data-tip]');
   let touched = 0; // a tap also sends mouse events, some of them on whatever is under the finger afterwards: taps go through click alone
   document.addEventListener('touchstart', () => { touched = Date.now(); }, { passive: true, capture: true });
   document.addEventListener('mouseover', (e) => { if (Date.now() - touched < 1000) return; const t = find(e); if (t) show(t); else hide(); });
-  document.addEventListener('focusin', (e) => { const t = find(e); if (t) show(t); else hide(); });
-  document.addEventListener('click', (e) => { const t = find(e); if (t && on !== t) show(t); else if (!t) hide(); });
+  const quiet = (t) => !!t && 'tipHover' in t.dataset && Date.now() - touched < 1000; // a control whose tap is its action: no tip by touch
+  document.addEventListener('focusin', (e) => { const t = find(e); if (t && !quiet(t)) show(t); else hide(); });
+  document.addEventListener('click', (e) => { const t = find(e); if (quiet(t)) hide(); else if (t && on !== t) show(t); else if (!t) hide(); });
   document.addEventListener('scroll', hide, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
 }
