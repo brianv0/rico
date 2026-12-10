@@ -2,6 +2,46 @@
 export const EXPLORE = [
   {
     "owner": "brianv0",
+    "repo": "rico-examples",
+    "number": 15,
+    "title": "Notebook: the regional revenue analysis, re-run for Q4",
+    "state": "OPEN",
+    "draft": false,
+    "author": "brianv0",
+    "note": "A Jupyter notebook re-run on new data, read as the notebook: changed code, output, table rows and plots, with a review beside them."
+  },
+  {
+    "owner": "brianv0",
+    "repo": "rico-examples",
+    "number": 14,
+    "title": "HTML: a status report, updated for the next version",
+    "state": "OPEN",
+    "draft": false,
+    "author": "brianv0",
+    "note": "An agent's HTML status report, drawn with its own styles and no scripts: its changed numbers marked in place, with a review beside them."
+  },
+  {
+    "owner": "brianv0",
+    "repo": "rico-examples",
+    "number": 13,
+    "title": "Math: the pricing model goes per channel (formulas that changed)",
+    "state": "OPEN",
+    "draft": false,
+    "author": "brianv0",
+    "note": "Math that changed: formulas inside sentences and display equations, marked like the words around them."
+  },
+  {
+    "owner": "brianv0",
+    "repo": "rico-examples",
+    "number": 12,
+    "title": "Images: new screenshots for the dashboard page (pictures that changed)",
+    "state": "OPEN",
+    "draft": false,
+    "author": "brianv0",
+    "note": "Pictures that changed: redrawn at the same address, a new address, a linked badge, one moved, one taken out; compare each as it was and is."
+  },
+  {
+    "owner": "brianv0",
     "repo": "rico",
     "number": 12,
     "title": "[test] Spec Kit: plan, research, data model and tasks (spec already merged)",
@@ -49,15 +89,5 @@ export const EXPLORE = [
     "draft": false,
     "author": "brianv0",
     "note": "A small edit to a guide: the changed words inside a sentence, and new D2 diagrams among text that stayed the same."
-  },
-  {
-    "owner": "brianv0",
-    "repo": "rico-examples",
-    "number": 15,
-    "title": "Notebook: the regional revenue analysis, re-run for Q4",
-    "state": "OPEN",
-    "draft": false,
-    "author": "brianv0",
-    "note": "A Jupyter notebook re-run on new data, read as the notebook: changed code, output, table rows and plots, with a review beside them."
   }
 ];

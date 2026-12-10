@@ -689,6 +689,16 @@ body[data-auth="user"] .landing > .cta { display: none; }
 /* the screenshot: wider than the text column, centred, and only for signed-out visitors */
 .shot { width: min(1000px, calc(100vw - 48px)); height: auto; margin: 28px 0; position: relative; left: 50%; transform: translateX(-50%); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(140, 149, 159, .2); }
 body[data-auth="preview"] .shot.for-preview { display: block; }
+.shot-cap { margin: -12px auto 8px; max-width: 46em; font-size: 13px; text-align: center; }
+.shot-cap b { color: var(--fg); }
+
+/* "Reads more than markdown": the formats, and one picture of each, as wide as the screenshot above */
+.beyond { display: none; width: min(1000px, calc(100vw - 48px)); margin: 40px 0 8px; position: relative; left: 50%; transform: translateX(-50%); }
+body[data-auth="preview"] .beyond.for-preview { display: block; }
+.landing .beyond h3 { margin: 0 0 6px; font-size: 20px; font-weight: 600; text-align: center; color: var(--fg); }
+.landing .beyond > p { max-width: 40em; margin: 0 auto 14px; text-align: center; }
+.formats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.landing .formats li { padding: 2px 12px; font-size: 13px; background: var(--bg-inset); border: 1px solid var(--border-muted); border-radius: 2em; }
 .for-preview-inline { display: none; }
 body[data-auth="preview"] .for-preview-inline { display: inline; }
 

@@ -44,6 +44,17 @@ test('the saved copy is whole: every pick of scripts/explore-picks.json, each wi
   assert.deepEqual(fs.readdirSync(blobDir).sort(), [...used].sort(), 'every answer has its file, and no file is left over');
 });
 
+test('the start page links only to saved pull requests, and every picture it shows is there', () => {
+  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const links = [...html.matchAll(/href="\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\/changes"/g)];
+  assert.ok(links.length >= 1, 'the notebook under the picture');
+  for (const [href, owner, repo, number] of links) assert.ok(isSaved(owner, repo, Number(number)), `${href} is on the start page but not saved: it would ask GitHub, and meet its rate limit`);
+  const pictures = [...html.matchAll(/src="(\/img\/[\w.-]+)"/g)].map((m) => m[1]);
+  assert.ok(pictures.length >= 1);
+  for (const src of pictures) assert.ok(fs.existsSync(new URL('../public' + src, import.meta.url)), `${src} is missing`);
+  for (const m of html.matchAll(/<img class="shot[^>]*>|<img src="\/img\/[^>]*>/g)) assert.match(m[0], /alt="[^"]{20,}"/, 'a picture of the page says what it shows');
+});
+
 test('the saved copy is what a signed-out visitor is shown: public, and nothing of whoever recorded it', () => {
   for (const p of EXPLORE) {
     const saved = savedPr(p);

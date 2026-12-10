@@ -117,6 +117,37 @@ try {
     await page.screenshot({ path: path.join(root, 'e2e', 'explore-phone-pr.png') });
   });
 
+  await step('the start page, signed out: the formats Rico reads, and a notebook that opens from the saved copy', async () => {
+    await fresh();
+    await page.goto(srv.origin + '/');
+    await page.waitForSelector('.beyond', { state: 'visible' });
+    assert.match(await page.textContent('#landing-h'), /rich diff/i);
+    assert.deepEqual(await page.$$eval('.formats li', (l) => l.map((x) => x.textContent)), ['Markdown', 'AsciiDoc', 'Jupyter notebooks', 'HTML pages', 'D2, Mermaid & Graphviz', 'Math', 'Pictures']);
+    const saved = new Set(EXPLORE.map(hrefOf));
+    const href = await page.getAttribute('.shot-cap a', 'href');
+    assert.ok(saved.has(href), `${href} is not a saved pull request`);
+    const pic = await R(async () => { const i = document.querySelector('.shot'); if (!i.complete) await new Promise((r) => { i.onload = i.onerror = r; }); return { ok: i.naturalWidth === 2000, alt: i.alt.length, w: Math.round(i.getBoundingClientRect().width) }; });
+    assert.ok(pic.ok && pic.alt > 40 && pic.w > 300, JSON.stringify(pic));
+    const before = github.length;
+    await page.click('.shot-cap a');
+    await page.waitForFunction(() => window.__rico?.state.pr && document.querySelector('#doc [data-l]'), null, { timeout: 30000 });
+    assert.equal(github.length - before, 0);
+  });
+
+  await step('the start page on a phone: nothing wider than the screen, the chips wrap', async () => {
+    await fresh({ width: 390, height: 780 }, true);
+    await page.goto(srv.origin + '/');
+    await page.waitForSelector('.beyond', { state: 'visible' });
+    const m = await R(() => {
+      const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { l: r.left, r: r.right }; };
+      const chips = [...document.querySelectorAll('.formats li')].map((e) => e.getBoundingClientRect());
+      return { w: innerWidth, sw: document.documentElement.scrollWidth, beyond: box('.beyond'), shot: box('.shot'), rows: new Set(chips.map((c) => Math.round(c.top))).size, chipsOut: chips.some((c) => c.left < 0 || c.right > innerWidth) };
+    });
+    assert.ok(m.sw <= m.w, `the page scrolls sideways: ${JSON.stringify(m)}`);
+    assert.ok(m.beyond.l >= 0 && m.beyond.r <= m.w && m.shot.l >= 0 && m.shot.r <= m.w, JSON.stringify(m));
+    assert.ok(m.rows > 1 && !m.chipsOut, JSON.stringify(m));
+  });
+
   await step('a pull request that is not saved still goes to GitHub, and is not called a saved copy', async () => {
     await fresh();
     const before = github.length;
