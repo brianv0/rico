@@ -132,6 +132,10 @@ try {
     await page.click('.shot-cap a');
     await page.waitForFunction(() => window.__rico?.state.pr && document.querySelector('#doc [data-l]'), null, { timeout: 30000 });
     assert.equal(github.length - before, 0);
+    await fresh();
+    await page.goto(srv.origin + '/');
+    await page.waitForSelector('.beyond', { state: 'visible' });
+    await page.screenshot({ path: path.join(root, 'e2e', 'landing.png'), fullPage: true });
   });
 
   await step('the start page on a phone: nothing wider than the screen, the chips wrap', async () => {
@@ -146,6 +150,7 @@ try {
     assert.ok(m.sw <= m.w, `the page scrolls sideways: ${JSON.stringify(m)}`);
     assert.ok(m.beyond.l >= 0 && m.beyond.r <= m.w && m.shot.l >= 0 && m.shot.r <= m.w, JSON.stringify(m));
     assert.ok(m.rows > 1 && !m.chipsOut, JSON.stringify(m));
+    await page.screenshot({ path: path.join(root, 'e2e', 'landing-phone.png'), fullPage: true });
   });
 
   await step('a pull request that is not saved still goes to GitHub, and is not called a saved copy', async () => {
