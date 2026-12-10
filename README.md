@@ -179,7 +179,8 @@ Below 700px wide the comments leave the margin (`public/mobile.js`):
 - **With text selected, a `+`** stands on the rail beside the selected line. One tap opens the comment box on the line of the
   file the selection starts on, with no quote: GitHub shows that line with the comment. (The bar at the bottom is for a comment
   that quotes the words selected. Outside the diff there is no line to show, so there the line is quoted.) A chip that would be
-  in its way stands lower until the selection goes, and the `+` goes with it.
+  in its way stands lower until the selection goes, and the `+` goes with it. **A tap on a line**, with nothing selected, asks
+  for the same `+`: the line is tinted, and a tap off the text or on another line takes it away or moves it.
 - **Tap a chip** and that passage's threads open on their own full screen: the passage quoted at the top, its threads (the same
   cards as the desktop margin, so reply, edit, resolve and reactions all work), arrows to the previous and next passage that has
   comments, and **New comment on this passage** at the bottom. The phone's Back button closes the screen.

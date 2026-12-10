@@ -148,7 +148,7 @@ export function createPhone(api) {
   // Nothing of this shows until text is selected. Then the rail has one "+" beside the selection's line: a tap opens the comment
   // box on that line of the file, with no quote (the bar at the bottom is for a comment that quotes the words selected). A thread
   // chip that would be in its way stands a place lower for as long (chips are pushed down past each other the same way). It goes
-  // when the selection does.
+  // when the selection does. A tap on a line, with nothing selected, asks for the same "+" (further down).
   let picked = null; // {v, range, passages}: the selection that is up, and what its "+" is for
   /** -> [{sel, label}]: the comment the "+" opens, or none. Called with the selection's view current. */
   function plusPassages(v, range) {
@@ -164,6 +164,8 @@ export function createPhone(api) {
     const base = v.margin.parentElement.getBoundingClientRect().top;
     const items = [];
     const passages = picked && picked.v === v && v.doc?.contains(picked.range.commonAncestorContainer) ? picked.passages : []; // (the text drawn again: that selection is gone)
+    // a tapped line has no selection to show which line it is: the line is tinted while its "+" is up
+    if (!picked || picked.v === v) { try { CSS.highlights.delete('rico-tap'); if (picked?.tap && passages.length) CSS.highlights.set('rico-tap', new Highlight(passages[0].sel.range)); } catch { /* an old browser: the "+" alone */ } }
     if (passages.length) {
       // (a selection with no box of its own, as inside a formula, whose text is its source and is not drawn: the block it is in)
       const at = picked.range.startContainer;
@@ -184,6 +186,7 @@ export function createPhone(api) {
 
   /** Called when a selection's bar goes up (v, its range) or away (nothing): the "+" follows the selection. */
   function selection(v, range) {
+    if (!(v && range) && picked?.tap) return; // "nothing is selected" is said often: a tapped line's "+" is not a selection's to take away
     const was = picked;
     picked = v && range && mq.matches ? { v, range, passages: null } : null; // (a wide window has no rail: nothing to work out)
     // the same selection, said again (the bar is shown again when a selection settles): its "+" stays the button it is, for a finger already on it
@@ -198,8 +201,48 @@ export function createPhone(api) {
     if (document.querySelector('#composer:not([hidden])')) return; // a comment is being written: it keeps the box
     api.use(v);
     const sel = api.startLine(p.sel.range) || p.sel; // (said again: the diff may have been loaded since)
+    untap();
     api.showComposer(sel);
   }
+
+  // ----- a tap on a line of the text asks for the same "+", with nothing selected -----
+  // It goes with: a tap anywhere that is not text, Escape, a selection (which has its own), its comment box opening, the text drawn again.
+  const untap = () => { if (picked?.tap) { const v = picked.v; picked = null; arrange(v); } };
+  const NOT_TEXT = 'a, button, input, textarea, select, summary, label, img, svg, video, audio, [role="button"], [contenteditable], .imgchg'; // these have a tap of their own
+  // one character of the text at a point, as a range: the line is found from it, and the "+" stands beside it
+  function charAt(v, x, y, target) {
+    let node, offset;
+    const math = target.closest('.math'); // a formula is drawn apart from its text, which is its source
+    if (math) { const w = document.createTreeWalker(math, NodeFilter.SHOW_TEXT); node = w.nextNode(); offset = 0; }
+    else if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); node = c?.offsetNode; offset = c?.offset; }
+    else { const c = document.caretRangeFromPoint?.(x, y); node = c?.startContainer; offset = c?.startOffset; }
+    if (!node || node.nodeType !== 3 || !v.doc.contains(node) || !node.parentElement.closest('[data-l]') || node.parentElement.closest('.away')) return null;
+    let i = Math.min(offset, node.data.length - 1);
+    while (i < node.data.length && /\s/.test(node.data[i])) i++;
+    if (i >= node.data.length) { i = Math.min(offset, node.data.length) - 1; while (i >= 0 && /\s/.test(node.data[i])) i--; }
+    if (i < 0) return null;
+    const r = document.createRange();
+    r.setStart(node, i); r.setEnd(node, i + 1);
+    return r;
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!mq.matches || !(t instanceof Element) || t.closest('.m-plus, #selbar')) return;
+    const doc = t.closest('.rico-doc');
+    const v = doc && [...api.views()].find((x) => x.doc === doc);
+    if (!v || !t.closest('[data-l]') || t.closest(NOT_TEXT)) return untap();
+    const s = getSelection();
+    if (open || document.querySelector('#composer:not([hidden])') || (s && !s.isCollapsed)) return; // (a selection has its own "+")
+    const range = charAt(v, e.clientX, e.clientY, t);
+    if (!range) return untap();
+    api.use(v);
+    const passages = plusPassages(v, range);
+    if (!passages.length) return untap();
+    const was = picked;
+    picked = { v, range, passages, tap: true };
+    for (const x of new Set([was?.v, v])) if (x) arrange(x);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !typing(e)) untap(); });
 
   // Called by the margin layout when the margin is not beside the text. On a phone: draw the rail, and refresh the screen if it is open.
   function layoutRail(v) {

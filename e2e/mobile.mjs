@@ -610,6 +610,68 @@ try {
     await cancel();
   });
 
+  await step('a tap on a line, with nothing selected: the same "+" beside it; it moves with the next tap, and goes with a tap off the text, Escape, a selection, its comment box', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/7?file=docs/plan.md`);
+    await page.waitForSelector(`${PLAN} .m-chip`, { timeout: 10000 });
+    await page.waitForTimeout(1500);
+    const rest = await chipTops();
+    // where some words are on the screen
+    const at = (words) => page.evaluate(([c, words]) => { const tw = document.createTreeWalker(document.querySelector(`${c} .rico-doc`), NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const i = n.nodeValue.indexOf(words); if (i < 0 || n.parentElement.closest('.away')) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + words.length); const q = r.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; } }, [PLAN, words]);
+    const tapOn = async (words) => { const p = await at(words); await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(250); return p; };
+    const plusAt = () => page.$$eval(`${PLAN} .m-plus`, (xs) => xs.map((x) => [x.getAttribute('aria-label'), Math.round(x.getBoundingClientRect().top + 18)]));
+    const gone = () => page.waitForFunction(() => !document.querySelector('.m-plus'), null, { timeout: 4000 });
+    let p = await tapOn('two lines');
+    let got = await plusAt();
+    assert.ok(got.length === 1 && got[0][0] === 'Comment on line 6' && Math.abs(got[0][1] - p.y) <= 24, `(the paragraph's own chip is just over it) ${JSON.stringify(got)} at ${p.y}`);
+    assert.equal(await page.evaluate(() => getSelection().toString()), '', 'nothing was selected for it');
+    const tinted = () => page.evaluate(() => [...(CSS.highlights.get('rico-tap') || [])].map((r) => r.toString().replace(/\s+/g, ' ').trim()));
+    assert.deepEqual(await tinted(), ['across two lines for testing.'], 'the line is tinted, to say which it is');
+    assert.equal(await page.locator('#selbar').isVisible(), false, 'and no selection bar');
+    await shot('11-plus-tap');
+    // another tap: the one "+" is beside that line
+    p = await tapOn('Far away');
+    got = await plusAt();
+    assert.ok(got.length === 1 && /^Comment on line \d+$/.test(got[0][0]) && got[0][0] !== 'Comment on line 6' && Math.abs(got[0][1] - p.y) <= 2, JSON.stringify(got));
+    // off the text: the file's header
+    await page.locator(`${PLAN} .file-header .fname, ${PLAN} .file-header`).first().tap({ position: { x: 60, y: 8 } });
+    await gone();
+    assert.deepEqual(await tinted(), [], 'and the tint with it');
+    assert.deepEqual(await chipTops(), rest, 'the chips are where they stand');
+    await tapOn('two lines');
+    await page.keyboard.press('Escape');
+    await gone();
+    // a selection has its own "+": one, for the selection
+    await tapOn('Far away');
+    await pick(PLAN, 'hard wrapped');
+    assert.deepEqual(await labels(PLAN), ['Comment on line 5']);
+    await page.locator('#sb-clear').tap();
+    await gone();
+    // its comment box: on that line, with no quote; the "+" is gone while it is open, and after
+    await tapOn('two lines');
+    assert.deepEqual(await tapPlus(PLAN), { side: 'RIGHT', start: 6, end: 6, quote: 'across two lines for testing.', ...noQuote });
+    assert.equal(await page.locator('.m-plus').count(), 0);
+    assert.deepEqual(await tinted(), []);
+    await cancel();
+    assert.equal(await page.locator('.m-plus').count(), 0);
+    // a tap on a chip is the chip's: its threads open, and no "+" is left behind them
+    await tapOn('two lines');
+    await page.locator(`${PLAN} .m-chip`).first().tap();
+    await page.locator(`${ACT} .rico-margin`).waitFor({ state: 'visible' });
+    assert.equal(await page.locator('.m-plus').count(), 0);
+    await page.locator(`${ACT} .m-back`).tap();
+    await page.locator('.file-card.m-active').waitFor({ state: 'detached' });
+    // the text drawn again as something else
+    await tapOn('two lines');
+    await page.locator(`${PLAN} .seg button[data-mode="source"]`).tap();
+    await gone();
+    await page.locator(`${PLAN} .seg button[data-mode="rendered"]`).tap();
+    await page.waitForSelector(`${PLAN} .rico-doc [data-l]`);
+    assert.equal(await page.locator('.m-plus').count(), 0);
+    // a link in the text is a link: its tap is not a tap on the line
+    const linked = await page.evaluate((c) => !!document.querySelector(`${c} .rico-doc a[href]`), PLAN);
+    if (linked) { await page.evaluate((c) => { const a = document.querySelector(`${c} .rico-doc a[href]`); a.addEventListener('click', (e) => e.preventDefault(), { once: true }); a.click(); }, PLAN); assert.equal(await page.locator('.m-plus').count(), 0); }
+  });
+
   await step('a selection across a nested list quotes the words of the items that hold the lists too', async () => {
     // (they were left out: an item with a list in it is not a leaf of the page)
     await page.evaluate((c) => { const find = (t) => { const w = document.createTreeWalker(document.querySelector(`${c} .rico-doc`), NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) { const i = n.data.indexOf(t); if (i >= 0) return [n, i]; } }; const a = find('Top level item'), z = find('Another ordered'); a[0].parentElement.scrollIntoView({ block: 'center' }); const r = document.createRange(); r.setStart(a[0], a[1]); r.setEnd(z[0], z[1] + 7); getSelection().removeAllRanges(); getSelection().addRange(r); }, CX);

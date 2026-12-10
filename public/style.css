@@ -209,6 +209,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 :is(.markdown-body, .html-doc) [data-l].linked { background: color-mix(in srgb, var(--attention) 14%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention) 14%, transparent), -7px 0 0 0 var(--attention); border-radius: 2px; }
 :is(.markdown-body, .html-doc) [data-l].hl, :is(.markdown-body, .html-doc) details[data-l] > summary.hl { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 ::highlight(rico-sel) { background-color: var(--sel); }
+::highlight(rico-tap) { background-color: var(--sel); } /* the line a tap chose, on a phone */
 ::highlight(rico-thread) { background-color: color-mix(in srgb, var(--attention) 22%, transparent); }
 ::highlight(rico-hl) { background-color: color-mix(in srgb, var(--accent) 38%, transparent); }
 
