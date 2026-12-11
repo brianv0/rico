@@ -23,22 +23,33 @@ jobs:
   live:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    env:
+      # Without the secret there is nothing to test with: say so and stop, rather than fail every night.
+      HAS_TOKEN: ${{ secrets.RICO_TEST_TOKEN != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - name: No RICO_TEST_TOKEN
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::warning::The repository secret RICO_TEST_TOKEN is not set, so the live checks did not run. Add a token with repo scope (see the top of this file)."
+      - uses: actions/checkout@v7
+        if: env.HAS_TOKEN == 'true'
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
+        if: env.HAS_TOKEN == 'true'
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
       - run: npm ci
+        if: env.HAS_TOKEN == 'true'
       - run: npx playwright install --with-deps chromium
+        if: env.HAS_TOKEN == 'true'
       - name: Live checks
+        if: env.HAS_TOKEN == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.RICO_TEST_TOKEN }}
           RICO_WRITE: ${{ github.event_name == 'workflow_dispatch' && inputs.write && '1' || github.event_name != 'workflow_dispatch' && '1' || '0' }}
         run: npm run e2e:live
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: live-e2e-screenshots

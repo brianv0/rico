@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import markdownit from 'markdown-it';
 import { diffLines, mixedSpan,
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, parseLinesParam, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, parseLinesParam, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals, gfmAutolinks
 } from '../public/lib.js';
 
 test('parsePrRef accepts urls and short forms', () => {
@@ -998,6 +999,15 @@ test('pixelDiff: a pixel changed when a channel moved by more than the tolerance
   assert.deepEqual(pixelDiff(px(0, 0, 0, 255, 10, 10, 10, 255), px(20, 0, 0, 255, 10, 10, 200, 255)), { changed: 1, total: 2 }); // 20 is within 24
   assert.deepEqual(pixelDiff(px(0, 0, 0, 255), px(0, 0, 0, 0)), { changed: 1, total: 1 }); // transparency counts
   assert.deepEqual(pixelDiff(px(0, 0, 0, 255), px(5, 0, 0, 255), 0), { changed: 1, total: 1 });
+});
+
+test('gfmAutolinks links what GitHub links: a scheme, www. and e-mail addresses, not bare domains', () => {
+  const md = gfmAutolinks(markdownit({ linkify: true }));
+  const links = (src) => [...md.renderInline(src).matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(links('see www.example.com now'), ['http://www.example.com']);
+  assert.deepEqual(links('go https://x.org/a'), ['https://x.org/a']);
+  assert.deepEqual(links('mail a@b.com'), ['mailto:a@b.com']);
+  assert.deepEqual(links('edit admin.py, settings.py and Railway.com'), []);
 });
 
 import { inlineCode } from '../public/lib.js';

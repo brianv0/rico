@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test --test-timeout=30000 test/lib.test.js test/server.test.js test/worker.test.js test/comments.test.js test/frame.test.js test/icon.test.js test/anchor.test.js test/spec.test.js test/flow.test.js test/frontmatter.test.js test/hidden.test.js test/instructions.test.js test/overlays.test.js test/seed.test.js test/parallel.test.js test/mobile.test.js test/math.test.js test/formats.test.js test/asciidoc.test.js test/html.test.js test/ipynb.test.js test/explore.test.js",
+    "test": "node --test --test-timeout=30000 test/lib.test.js test/server.test.js test/worker.test.js test/comments.test.js test/frame.test.js test/icon.test.js test/anchor.test.js test/spec.test.js test/flow.test.js test/frontmatter.test.js test/hidden.test.js test/instructions.test.js test/overlays.test.js test/seed.test.js test/parallel.test.js test/mobile.test.js test/math.test.js test/formats.test.js test/asciidoc.test.js test/html.test.js test/ipynb.test.js test/explore.test.js test/licenses.test.js",
     "test:d2": "node --test --test-timeout=120000 test/d2lib.test.js test/d2svg.test.js test/tala-*.test.js",
     "build": "node scripts/build.mjs",
     "usage": "node scripts/usage.mjs",
@@ -22,26 +22,26 @@
     "deploy:stage:embed": "npm run build && node scripts/build-embed.mjs && wrangler deploy -c wrangler.embed.toml --env stage"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "dependencies": {
     "@asciidoctor/core": "^4.4.0",
     "@highlightjs/cdn-assets": "^11.12.0",
     "css-tree": "^3.2.1",
-    "dompurify": "^3.4.18",
+    "dompurify": "^3.5.1",
     "github-markdown-css": "^5.9.0",
-    "markdown-it": "^14.1.0",
+    "markdown-it": "^15.0.3",
     "mathjax": "^3.2.2",
     "parse5": "^8.1.1"
   },
-  "license": "MIT",
+  "license": "MIT OR Apache-2.0",
   "devDependencies": {
-    "@primer/octicons": "^19.42.0",
-    "playwright": "1.63.0",
-    "wrangler": "^4.166.0"
+    "@primer/octicons": "^19.43.0",
+    "playwright": "1.65.2",
+    "wrangler": "^4.173.0"
   },
   "optionalDependencies": {
-    "@viz-js/viz": "^3.31.0",
-    "mermaid": "11.17.2"
+    "@viz-js/viz": "^3.32.0",
+    "mermaid": "12.4.1"
   }
 }
