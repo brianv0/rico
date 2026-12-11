@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fake = await startFake();
-const PORT = 5900 + Math.floor(Math.random() * 300);
+const PORT = 7100 + Math.floor(Math.random() * 300); // 7100–7399: Chrome refuses 6000
 const srv = spawn('node', ['server.js'], { cwd: root, env: { ...process.env, PORT, GITHUB_TOKEN: 't', GITHUB_API_URL: `http://127.0.0.1:${fake.port}` } });
 await new Promise((r) => srv.stdout.on('data', (d) => String(d).includes('running') && r()));
 const browser = await chromium.launch();

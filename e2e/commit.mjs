@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fake = await startFake();
-const PORT = 4800 + Math.floor(Math.random() * 400);
+const PORT = 4800 + Math.floor(Math.random() * 260); // 4800–5059: Chrome refuses 5060 and 5061
 const srv = spawn('node', ['server.js'], { cwd: root, env: { ...process.env, PORT, GITHUB_TOKEN: 't', GITHUB_API_URL: `http://127.0.0.1:${fake.port}` } });
 await new Promise((r) => srv.stdout.on('data', (d) => String(d).includes('running') && r()));
 const browser = await chromium.launch();
