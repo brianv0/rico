@@ -11,4 +11,4 @@ The change replaces sentences such as "or with `mamba`:" by `<details>` blocks. 
 - **Installing ndarray / How to use / Search package versions:** select text in the removed (red) paragraphs, in the new folded sections (open them first), and across both, and check which lines and which side of the diff the comment names. A selection that starts in red text is about the old file's lines, one that starts in current text about the new file's; the comment box offers the other side.
 - **Current build status:** a table whose rows were removed and whose opening tag changed.
 - **About conda-forge:** one paragraph with links removed mid-sentence.
-- **Source diff** shows where each comment really landed.
+- The **source diff** (`<>` in the file header) shows where each comment really landed.

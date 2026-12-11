@@ -1009,3 +1009,41 @@ test('gfmAutolinks links what GitHub links: a scheme, www. and e-mail addresses,
   assert.deepEqual(links('mail a@b.com'), ['mailto:a@b.com']);
   assert.deepEqual(links('edit admin.py, settings.py and Railway.com'), []);
 });
+
+import { inlineCode } from '../public/lib.js';
+test('formatQuote: part of a line of code is quoted inline, in a blockquote with the prose around it', () => {
+  assert.equal(formatQuote([{ kind: 'code', lang: 'python', text: 'read_csv', inline: true }]), '> `read_csv`');
+  assert.equal(formatQuote([{ kind: 'text', text: 'Before.' }, { kind: 'code', lang: 'js', text: 'a = 1', inline: true }]), '> Before.\n>\n> `a = 1`');
+  assert.equal(plainQuote([{ kind: 'code', text: 'read_csv', inline: true }]), 'read_csv');
+});
+test('inlineCode: a run of backticks longer than any inside, padded where the code starts or ends with one', () => {
+  assert.equal(inlineCode('x'), '`x`');
+  assert.equal(inlineCode('a `b` c'), '``a `b` c``');
+  assert.equal(inlineCode('`x'), '`` `x ``');
+  assert.equal(inlineCode('a\n  b'), '`a b`');
+});
+test('findQuote: a quote that is all inline code is looked for as the code', () => {
+  const hay = 'orders = pd.read_csv("x.csv")';
+  assert.deepEqual(findQuote(hay, '`read_csv`'), { start: 12, end: 20 });
+  assert.deepEqual(findQuote('a `b` c', '``a `b` c``'), { start: 0, end: 7 });
+  assert.equal(findQuote(hay, '`read_csv` and `x`'), null); // two pieces of code with prose between: not one piece of code
+});
+
+import { splitDiff } from '../public/lib.js';
+test('splitDiff: a whole diff as each file\'s patch, the way the files list gives one', () => {
+  const diff = [
+    'diff --git a/docs/a.md b/docs/a.md', 'index 1111111..2222222 100644', '--- a/docs/a.md', '+++ b/docs/a.md',
+    '@@ -1,2 +1,2 @@', ' same', '-old', '+new',
+    'diff --git a/gone.md b/gone.md', 'deleted file mode 100644', 'index 1111111..0000000', '--- a/gone.md', '+++ /dev/null', '@@ -1 +0,0 @@', '-bye',
+    'diff --git a/pic.png b/pic.png', 'index 1111111..2222222 100644', 'Binary files a/pic.png and b/pic.png differ',
+    'diff --git "a/caf\\303\\251 notes.md" "b/caf\\303\\251 notes.md"', 'index 1111111..2222222 100644', '--- "a/caf\\303\\251 notes.md"', '+++ "b/caf\\303\\251 notes.md"', '@@ -1 +1 @@', '-x', '+y', '\\ No newline at end of file',
+    'diff --git a/with space.md b/with space.md', '--- a/with space.md\t', '+++ b/with space.md\t', '@@ -1 +1 @@', '-p', '+q', '',
+  ].join('\n');
+  const got = splitDiff(diff);
+  assert.deepEqual([...got.keys()], ['docs/a.md', 'gone.md', 'café notes.md', 'with space.md']); // the picture has no hunks
+  assert.equal(got.get('docs/a.md'), '@@ -1,2 +1,2 @@\n same\n-old\n+new');
+  assert.equal(got.get('gone.md'), '@@ -1 +0,0 @@\n-bye');
+  assert.equal(got.get('café notes.md'), '@@ -1 +1 @@\n-x\n+y\n\\ No newline at end of file');
+  assert.equal(got.get('with space.md'), '@@ -1 +1 @@\n-p\n+q');
+  assert.equal(splitDiff('').size, 0);
+});

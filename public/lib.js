@@ -273,6 +273,14 @@ export function quoteText(text, max = 600) {
   return t.split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
 }
 
+/** `text` as inline code: a run of backticks longer than any inside it (padded when it starts or ends with one). */
+export function inlineCode(text) {
+  const t = String(text).replace(/\s*\n\s*/g, ' ');
+  const n = Math.max(0, ...(t.match(/`+/g) || []).map((x) => x.length)) + 1;
+  const pad = /^`|`$/.test(t) ? ' ' : '';
+  return '`'.repeat(n) + pad + t + pad + '`'.repeat(n);
+}
+
 const fenceFor = (text) => { let n = 3; while (text.includes('`'.repeat(n))) n++; return '`'.repeat(n); };
 
 /** Keep the head and the tail of a long string: "start … end". */
@@ -291,8 +299,43 @@ function clipLines(text, maxLines) {
 
 /** Source lines s..e (1-based) as the body of a ```diff block: `sign` ('+' or '-') before the lines `changed(n)` says the diff
  * really adds or removes, two spaces before the ones it only carries along (unchanged text that moved, or sits inside a change). */
-export function diffLines(lines, s, e, sign, changed) {
-  return lines.slice(s - 1, e).map((l, i) => `${changed(s + i) ? sign : ' '} ${l}`).join('\n');
+export function diffLines(lines, s, e, sign, changed, shown = (l) => l) {
+  return lines.slice(s - 1, e).map((l, i) => `${changed(s + i) ? sign : ' '} ${shown(l)}`).join('\n');
+}
+
+/** A path as git writes it in a diff header: as is, or in double quotes with C escapes (octal bytes of UTF-8) when it must be. */
+function gitPath(p) {
+  const t = p.replace(/\t$/, ''); // (git ends a name that has a space with a tab)
+  if (!t.startsWith('"')) return t;
+  const bytes = [];
+  const esc = { n: 10, t: 9, r: 13, b: 8, f: 12, a: 7, v: 11, '"': 34, '\\': 92 };
+  for (let i = 1; i < t.length - 1; i++) {
+    const c = t[i];
+    if (c !== '\\') { bytes.push(...new TextEncoder().encode(c)); continue; }
+    const o = /^[0-7]{3}/.exec(t.slice(i + 1));
+    if (o) { bytes.push(parseInt(o[0], 8)); i += 3; } else { bytes.push(esc[t[i + 1]] ?? t.charCodeAt(i + 1)); i++; }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+/**
+ * A whole diff, as git writes it (GitHub's application/vnd.github.diff), as each file's patch the way the files API gives one:
+ * its hunks, from the first @@ on, by the file's new path (its old path when it was removed). A file with no hunks has no patch.
+ */
+export function splitDiff(text) {
+  const out = new Map();
+  for (const part of String(text || '').replace(/\r\n/g, '\n').split(/^(?=diff --git )/m)) {
+    if (!part.startsWith('diff --git ')) continue;
+    const at = part.search(/^@@ /m);
+    if (at < 0) continue;
+    const head = part.slice(0, at);
+    const to = /^\+\+\+ (.*)$/m.exec(head)?.[1];
+    const from = /^--- (.*)$/m.exec(head)?.[1];
+    const name = to && to !== '/dev/null' ? to : from;
+    if (!name || name === '/dev/null') continue;
+    out.set(gitPath(name).replace(/^[ab]\//, ''), part.slice(at).replace(/\n$/, ''));
+  }
+  return out;
 }
 
 /**
@@ -309,8 +352,9 @@ export function formatQuote(segments, { max = 700, maxCodeLines = 12 } = {}) {
     let prevText = false;
     for (const x of list) {
       let piece;
-      const isText = x.kind !== 'code';
-      if (isText) piece = String(x.text).trim().split('\n').map((l) => (l.trim() ? '> ' + l : '>')).join('\n');
+      const isText = x.kind !== 'code' || x.inline;
+      if (x.inline) piece = '> ' + inlineCode(String(x.text).trim());
+      else if (isText) piece = String(x.text).trim().split('\n').map((l) => (l.trim() ? '> ' + l : '>')).join('\n');
       else {
         const t = clipLines(String(x.text).replace(/\s+$/, ''), maxCodeLines);
         const f = fenceFor(t);
@@ -567,7 +611,8 @@ export function normalizeWithMap(str) {
  */
 export function findQuote(hay, quote) {
   const h = normalizeWithMap(hay);
-  const parts = normalizeWithMap(String(quote || '').replace(/\n+/g, ' ')).text.split(/\s*…\s*/).filter(Boolean);
+  const code = /^(`+)\s?([^`][\s\S]*?)\s?\1$/.exec(String(quote || '').trim()); // a quote that is all inline code (part of a code line): its text is the code
+  const parts = normalizeWithMap((code && !code[2].includes(code[1]) ? code[2] : String(quote || '')).replace(/\n+/g, ' ')).text.split(/\s*…\s*/).filter(Boolean);
   if (!parts.length) return null;
   const head = parts[0];
   const i = h.text.indexOf(head);
@@ -1085,12 +1130,28 @@ export function removalPlan(rows, oldBlocks, newBlocks, similar = []) {
       return;
     }
     let at = lastPair; // the fixed point it follows: the last unchanged block before it, or the last pair
-    for (let i = 0; i < newBlocks.length && newBlocks[i].e <= afterNew; i++) if (fixed[i] && i > at) at = i;
+    for (let i = 0; i < newBlocks.length; i++) if (fixed[i] && i > at && newBlocks[i].e <= afterNew) at = i;
+    // shown before the next block, passing those that are on the page after the fixed point but in the file before it (a
+    // notebook draws a cell's output below its code, and the file holds it above): a removed cell goes after the cell above it
+    let before = at + 1;
+    while (at >= 0 && before < newBlocks.length && newBlocks[before].e < newBlocks[at].s) before++;
     const g = groups[groups.length - 1];
     if (g && g.pair === undefined && g.prev === at) g.old.push(j);
-    else groups.push({ old: [j], before: at + 1 < newBlocks.length ? at + 1 : -1, prev: at, afterNew });
+    else groups.push({ old: [j], before: before < newBlocks.length ? before : -1, prev: at, afterNew });
   });
   return { moved, groups };
+}
+
+/** The old file's line that line `n` of the new file was, where it is unchanged; null where it was added. */
+export function newToOldLine(rows, n) {
+  let o = 1; // the next old and new line
+  let w = 1;
+  for (const r of rows) {
+    if (r.type === 'hunk') { if (r.newStart > n) break; o = r.oldStart; w = r.newStart; continue; }
+    if (r.type === 'del') o++;
+    else if (r.type === 'add') { if (w === n) return null; w++; } else if (r.type === 'ctx') { if (w === n) return o; o++; w++; }
+  }
+  return n - w + o; // between two hunks (or after the last): the lines kept their order
 }
 
 /** Old line number -> new line number for the unchanged (context) lines of a patch. */

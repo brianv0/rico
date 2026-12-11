@@ -44,8 +44,10 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
 - **File tree** of *every* changed file (folders collapse and single-child chains merge like GitHub's), with
   status icons, comment counts, a filter, and "viewed" progress. Files Rico cannot render (code, data) link to their diff on GitHub.
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
-  **Viewed** checkbox (collapses the file, remembered in this browser), and a **Rendered / Clean / Source diff** toggle.
-- **Rendered view** uses GitHub's own markdown CSS (`github-markdown-css`) and highlight.js's GitHub themes, light
+  **Viewed** checkbox (collapses the file, remembered in this browser), and three icon buttons for the
+  view, GitHub's two and one more: **source diff** (`<>`), **reading view** (the open book) and **rich diff** (the document, the
+  default). Each says what it is in a tooltip under it, on hover or keyboard focus.
+- **The rich diff** uses GitHub's own markdown CSS (`github-markdown-css`) and highlight.js's GitHub themes, light
   and dark. It also does what GitHub's renderer does: task lists, `> [!NOTE]` alerts, heading permalinks, aligned
   tables, `<details>` and other raw HTML (sanitized with DOMPurify), relative links to the file on GitHub at the
   PR's head commit, relative images served from it.
@@ -70,11 +72,11 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   old line in red (`−`) above the new one in green (`+`), the words that differ a shade darker. The button on the block's
   corner switches it to changed words only (one line, the removed words struck through next to the new ones) and back;
   Settings → *Code diff* makes that smaller diff the default.
-  When the marks get in the way of reading (a paragraph with many changed words), **Clean** draws the file as it reads
+  When the marks get in the way of reading (a paragraph with many changed words), the **reading view** draws the file as it reads
   now, with none of them: no red blocks, no struck or underlined words, no diff rows in code. The bars beside the text still
   say where it changed, selecting text comments on the new file as usual, and a thread on removed text is a one-line
-  placeholder in the margin where that text was (*On removed text*, who, the first words), with *Show in Rendered* to go to the
-  thread and its text. On a phone it keeps its chip and opens whole. A file that is all new has nothing to hide and no Clean button.
+  placeholder in the margin where that text was (*On removed text*, who, the first words), with *Show in rich diff* to go to the
+  thread and its text. On a phone it keeps its chip and opens whole. A file that is all new has nothing to hide and no reading view.
   Comments work across the diff:
   - select inside removed text: a **left-side** comment on the *old* file's lines;
   - select kept or added text: a normal new-side comment;
@@ -95,9 +97,11 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   same) or, for a picture that is a link going somewhere new, *Link changed*. Click, tap or press Enter on it for a box with the
   picture as it was and is, four ways (remembered): side by side, a swipe, an onion skin, and *Difference*, the pixels that
   differ in magenta with the share of them that do; then the old and new address, and where the picture links (old and new, when
-  that changed too). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
+  that changed too). The box has *Comment on this picture*. A picture has no words to select, so a pointer over any picture shows a
+  comment button at its top right (just outside it, for a small picture), and a click on any other picture (or on that button) opens the comment box on the line that writes it (a notebook's output: that output's lines; a picture pasted into a cell: its
+  bytes, when they changed), and the comment says which picture it is about (`_Re: picture “alt”_`). A paragraph that only changed pictures, or words around them, is drawn once; one that lost a picture is drawn
   twice (old above new), so the picture that went is still seen.
-- **Source diff view:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
+- **Source diff:** the unified diff with old and new line numbers, Primer's diff colours, hunk headers,
   existing threads inline under their lines (left-side ones under the removed line, outdated ones grouped), a hover
   **+** to comment on a line and shift-click to extend a range within the hunk. Comments on removed lines are posted on
   the `LEFT` side.
@@ -137,7 +141,8 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   polls nothing; signed-out preview polls every 2 minutes. If the PR's head commit changes, a banner says so (*Reload*), and the
   comment box warns that lines may have moved.
 - **Exact words.** GitHub keeps whole lines; Rico's selections are word-precise. A partial-line comment carries a short blockquote of
-  the selected words, and when comments load Rico finds that quote in its line and highlights exactly those words (CSS Custom Highlight
+  the selected words (in code too: part of a line of code is quoted as inline code; part of several lines, as a fenced block of what
+  was selected; a selection across blocks, or across old and new lines, keeps code's whole lines), and when comments load Rico finds that quote in its line and highlights exactly those words (CSS Custom Highlight
   API; a comment without a findable quote highlights the block). Nothing is hidden in comment bodies. Outdated comments render faded, their quote struck through.
 - **Suggest edit.** The pill's second icon opens an editor with the *raw markdown source lines* the selection covers and a live
   red/green preview; it posts a GitHub ` ```suggestion ` comment (the author sees *Apply suggestion*). Suggestions replace whole
@@ -171,6 +176,11 @@ Below 700px wide the comments leave the margin (`public/mobile.js`):
 - **A rail of chips** sits at the right edge of the text, one beside each passage that has threads: the count, blue for open, dashed
   amber for your pending comments, grey for resolved. Chips keep a 44px-wide, 36px-tall tap target and are spread apart where passages
   are close.
+- **With text selected, a `+`** stands on the rail beside the selected line. One tap opens the comment box on the line of the
+  file the selection starts on, with no quote: GitHub shows that line with the comment. (The bar at the bottom is for a comment
+  that quotes the words selected. Outside the diff there is no line to show, so there the line is quoted.) A chip that would be
+  in its way stands lower until the selection goes, and the `+` goes with it. **A tap on a line**, with nothing selected, asks
+  for the same `+`: the line is tinted, and a tap off the text or on another line takes it away or moves it.
 - **Tap a chip** and that passage's threads open on their own full screen: the passage quoted at the top, its threads (the same
   cards as the desktop margin, so reply, edit, resolve and reactions all work), arrows to the previous and next passage that has
   comments, and **New comment on this passage** at the bottom. The phone's Back button closes the screen.
@@ -182,9 +192,8 @@ Below 700px wide the comments leave the margin (`public/mobile.js`):
   file's name has its own line.
 
 - **Selecting text is the phone's own press-and-hold** (handles and all). When the selection settles, a bar docks to the bottom of the
-  screen, where the phone's own menu is not: *Line 8 · 17 words selected*, **Select** *Sentence / Paragraph / Section* (each measured
-  from the selection you made by hand, so Section then Sentence goes back down, and pressing the chosen one again returns to your own
-  selection), and **Comment** / **Suggest edit**. If the bar would cover the end of the
+  screen, where the phone's own menu is not: *Line 8 · 17 words selected*, **Copy**, and **Comment** / **Suggest edit**. The
+  selection is yours as you made it: nothing in the bar widens it. If the bar would cover the end of the
   selection the page lifts it clear. Comment opens the same sheet as above, with the selection quoted.
 
 **Threads** in the bottom bar opens a list of every thread in the pull request, grouped by file. Filter by Needs you, Open, Pending or All; tap a row to jump to that passage's threads screen (its quote has *Show in text*). Back returns to the text. *All* also has resolved threads (marked ✓) and the pull request comments Rico placed beside a file's text, labelled *Comment*: they are not threads, so they are never open or resolved.
@@ -326,6 +335,14 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     is scoped to its own box, which nothing can be drawn outside of; its classes and ids are renamed so it cannot pose as
     Rico's parts; and Rico's diff marks outrank its CSS, `!important` included. Blocks know their lines as in markdown,
     so a card's changed number is a changed word, and a `<canvas>` is a placeholder that can be commented on.
+  - **Jupyter notebooks** (`.ipynb`; not Jupyter's `.ipynb_checkpoints/` copies), drawn as GitHub draws them: markdown cells
+    as markdown, code cells with their `In [n]` prompt and highlighting, and their outputs (text and errors in terminal colours,
+    pandas tables, plots, markdown and LaTeX). Nothing runs: an output only a script draws (a widget, a Plotly chart) is a
+    placeholder, listed under *Not shown on the page*. Comments are on the notebook's JSON lines, as on GitHub; every block knows
+    them (`public/ipynb.js` reads the JSON keeping each value's lines), so the diff reads as in markdown: changed words in a
+    markdown cell, an edited cell or text output as a line diff, a DataFrame's changed rows, a re-drawn plot marked and compared
+    as it was and is (also a picture pasted into a cell whose bytes changed behind the same text), a removed output in red
+    among its own cell's outputs, a removed cell after the cell it followed. A quote of code is the code, not its JSON strings.
 - **Diagrams (D2, Mermaid and Graphviz), rendered client-side.** `d2`, `mermaid` and `dot` (also `graphviz` / `gv`) code
   blocks render in the browser: D2 with the JavaScript port in `public/d2/` (see `docs/d2-port.md`), Mermaid as plain JS, Graphviz as WASM via
   `@viz-js/viz`. Mermaid and Graphviz are *optional* dependencies loaded on demand, and without a renderer the source is
@@ -341,6 +358,9 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     CSP that blocks **all network requests**, so a `javascript:` link, an `onclick`, or an `icon:` URL pointing at
     another host can do nothing (tested, including that the CSP blocks the icon fetch).
 - Relative images are served from the PR's head commit (images only).
+- GitHub leaves a file's patch out of the PR's (or commit's) file list when it is too large, as a notebook with pictures in it
+  often is. Rico then asks for the whole diff once and takes that file's hunks from it, so the file is marked and commented on as
+  any other (if GitHub refuses the whole diff too, the file is shown unmarked).
 - Gutter bars: green = changed, blue = commentable context, grey = outside the diff. A changed section (its heading, text, diagrams and subsections) is one bar; unchanged and context bars start again at each heading.
 - Existing review threads show in a margin beside the text (like Google Docs), aligned with the blocks they
   are anchored to. Hover a thread to highlight its text; click highlighted text to jump to the thread; reply
@@ -390,7 +410,7 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 ## Known limits
 - Removed blocks are whole blocks: a paragraph with one changed line shows the full old paragraph in red above the new
   one (no word-level highlighting). A removed list item or table row is placed back in its list or table; everything
-  else becomes a standalone block. If the old file can't be fetched, removals are still visible in the Source diff.
+  else becomes a standalone block. If the old file can't be fetched, removals are still visible in the source diff.
 - Resolve, thread permissions and pending reviews need GraphQL. If it is unavailable (some proxies block it) Rico still loads and
   comments, but resolve/reopen and *Start a review* are not offered or fail with GitHub's message.
 - Replying inside a thread while you have a pending review adds the reply to that review (GitHub refuses a separate one), so it is
@@ -398,7 +418,7 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 - GitHub doesn't document that a multi-line comment may span hunks, but it accepts one on either side of the diff (checked
   against github.com, hunks far apart included), so Rico posts them. A suggestion is still kept to one hunk.
 - The Conversation, Commits and Checks tabs open on GitHub; Rico only reviews files.
-- No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes or footnotes.
+- No expandable hidden context between hunks in the source diff yet, no emoji shortcodes or footnotes.
 - Mermaid element mapping covers flowcharts and sequence diagrams; other types comment on the whole block.
 - Math: a changed formula is marked whole, not the part of it that changed, and a changed display formula is drawn twice (old
   above new). A comment's highlight on words inside a formula is not drawn (the formula's block is).
@@ -493,13 +513,29 @@ never shown without it. GitHub allows only 60 anonymous requests an hour per IP,
 limited to public repositories) that only lifts the rate limit. Good responses are cached at the edge for a minute.
 Never give `PREVIEW_TOKEN` access to private repositories: its responses are shared between visitors.
 
+**The Explore page's pull requests are saved in the app.** `/explore` lists a few pull requests, and everything a
+signed-out page reads from GitHub to show them (the pull request, each file at its commits, folders, pictures)
+ships as static files in `public/explore/`. The Worker answers those reads from there (`src/explore.js`), so opening one
+asks GitHub for nothing: it cannot hit the preview token's rate limit, and it uses none of it. The page says it is a saved
+copy and from which day; signed in, the same link is the live pull request. To pick other pull requests or take a fresh
+copy, edit `scripts/explore-picks.json` (public pull requests, each with a line on what to look at) and run
+
+```bash
+GITHUB_TOKEN=... npm run explore:snapshot    # or `gh auth login` first; then commit public/explore/
+```
+
+It opens each one in a headless browser against the real Worker, signed out, opens every file, and saves whatever the page
+read on the way, so it needs no list of what a page needs. Set the variable `EXPLORE_SNAPSHOT = "off"` to read them from
+GitHub again without a deploy of new code.
+
 `npm run dev:cf` runs the Worker locally (`wrangler dev`, with the same variables in a `.dev.vars` file). Changing
 `SESSION_SECRET` signs everyone out. Locally, `npm start` is unchanged and uses your own token.
 
 ## Tests
 
 - `npm test` — unit and server tests (fast). `npm run test:d2` — the D2 port's own suites (slow).
-- `npm run e2e` — real Chromium against a fake GitHub (`e2e/run.mjs`); runs on every pull request.
+- `npm run e2e` — real Chromium against a fake GitHub (`e2e/run.mjs`); runs on every pull request. `e2e/explore.mjs` runs the
+  real Worker instead and opens the Explore page's saved pull requests with GitHub unreachable.
 - `npm run e2e:live` — real Chromium against **real GitHub** on the throwaway test PRs of `brianv0/rico`
   (#1 prose and threads, #5 Mermaid, #6 D2, #8 Graphviz). Read-only by default; `RICO_WRITE=1` also posts comments,
   a reply, an edit, resolve/reopen and a pending review on PR #1, every body prefixed `REAL-STAGE:`, with a cleanup pass

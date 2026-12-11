@@ -275,10 +275,10 @@ try {
   await step('words: a struck word is a comment on the old line, the word next to it on the new line; lines below keep their numbers', async () => {
     let s = await pick('django_local_library');
     assert.deepEqual([s.label, s.side, s.start, s.end], ['Comments on line 9', 'RIGHT', 9, 9]);
-    assert.deepEqual(s.segs, ['code:> django_local_library/   # Django top level project folder']);
+    assert.deepEqual(s.segs, ['code:django_local_library']); // part of a line: just that part
     s = await pick('django-locallibrary-tutorial');
     assert.deepEqual([s.label, s.side, s.start, s.end], ['Comments on removed line 9', 'LEFT', 9, 9]);
-    assert.deepEqual(s.segs, ['code:> django-locallibrary-tutorial/   # Django top level project folder']);
+    assert.deepEqual(s.segs, ['code:django-locallibrary-tutorial']);
     s = await pick('locallibrary/');
     assert.deepEqual([s.label, s.side], ['Comments on line 11', 'RIGHT']);
     s = await pick('changed'); // the struck word of the comment's middle line

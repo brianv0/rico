@@ -5,15 +5,16 @@ import {
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
 import { renderAsciidoc, adocWords, adocCode } from './asciidoc.js';
 import { renderHtml, htmlWords, htmlCode, notADocument } from './html.js';
+import { renderNotebook, nbWords, nbCode, nbShown, notebookOf, nbAttachment } from './ipynb.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
 import { initSuggest, rememberPr, showNeedsReview, showExplore } from './suggest.js';
-import { gfmAutolinks, patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges, imageChanges, pixelDiff } from './lib.js';
+import { gfmAutolinks, patchHunkRanges, mixedSpan, removalPlan, proposalOld, proposalNew, findLines, oldToNewMap, newToOldLine, wordDiff, diffGroups, codeDiff, urlDiff, linkChanges, imageChanges, pixelDiff } from './lib.js';
 import { detectSpec, buildSteps, referencePlan, referencesFromListing, referencesFromText, findMarkers, buildIdIndexByUnit, idPattern, roleHint } from './spec.js';
 import { fileStep, composeFlow, stabilize, stepPaths, sectionsLeft, stepForPath } from './flow.js';
 import { runOverlays, OVERLAYS, openQuestions } from './overlays.js';
 import { instructionKind } from './instructions.js';
-import { createPhone, createBar, createInbox, selectionSummary, growRange, PHONE_QUERY } from './mobile.js';
+import { createPhone, createBar, createInbox, selectionSummary, PHONE_QUERY } from './mobile.js';
 import { hasInvisible, describeInvisible } from './hidden.js';
 import { frontMatterLength, parseFrontMatter, showValue } from './frontmatter.js';
 import { sinceChanges, reanchor, inlineDiff, pairBlocks } from './anchor.js';
@@ -480,6 +481,7 @@ function renderHeader() {
   $('#c-add').textContent = p.kind === 'commit' ? 'Comment on commit' : 'Comment';
   $('#review-btn').hidden = p.kind === 'commit'; // commit comments are posted one at a time: there is no review to finish
   $('#agent-signals').hidden = true;
+  renderSaved(p);
   if (p.kind === 'commit') return renderCommitHeader(p);
   document.title = `${p.title} · Pull Request #${p.number} · ${p.owner}/${p.repo} · Rico`;
   $('#pr-title').textContent = p.title;
@@ -523,6 +525,20 @@ function renderSignals(p) {
   if (!found.length) return;
   box.append(`Agent signals: ${found.join(', ')}`);
   if (link) { const a = el('a', null, 'session link'); a.href = link; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(', ', a); }
+}
+
+// An Explore pull request opened signed out is drawn from the copy saved in the app (src/explore.js), not from GitHub: say so,
+// and from when, since what was written on GitHub after that day is not on the page.
+function renderSaved(p) {
+  const box = $('#saved-note');
+  box.textContent = '';
+  const at = p.snapshot?.at ? new Date(p.snapshot.at) : null;
+  box.hidden = !at || Number.isNaN(at.getTime());
+  if (box.hidden) return;
+  box.append(`Saved copy from ${at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}: comments and commits since then are not shown. `);
+  const a = el('a', null, 'Sign in');
+  a.href = signinUrl();
+  box.append(a, ' to read it live and comment.');
 }
 
 // A single commit: its message, who made it, and its parent (what the diff is against). Commit comments only.
@@ -724,11 +740,16 @@ function makeView(f) {
   const seg = el('div', 'seg');
   seg.setAttribute('role', 'group');
   seg.setAttribute('aria-label', 'Display');
-  const mk = (label, mode, pressed) => { const b = el('button', null, label); b.type = 'button'; b.dataset.mode = mode; b.setAttribute('aria-pressed', String(pressed)); return b; };
-  // "Clean" is the rendered file with no change marks in it, for reading and commenting; a file with nothing to mark has no use for it
-  const clean = mk('Clean', 'clean', false);
-  clean.title = 'The file as it reads now, without the change marks. Select text to comment, as in Rendered.';
-  seg.append(mk('Rendered', 'rendered', true), ...(f.ref || f.status === 'added' || f.status === 'removed' ? [] : [clean]), ...(f.ref ? [] : [mk('Source diff', 'source', false)]));
+  // Icons, as on GitHub's own file header, and its two where it has them: <> for the source diff first, the document for the rich
+  // diff last. Between them is ours: the open book, the file to read. Each has its name for a screen reader, and a tooltip worded as
+  // GitHub's are and under the button as GitHub's is. The tooltip is for a pointer or the keyboard (data-tip-hover): a tap on one of
+  // these is its action, and leaves nothing over the header.
+  const mk = (ico, name, tip, mode, pressed) => { const b = tipped(el('button'), tip); b.type = 'button'; b.dataset.mode = mode; b.dataset.tipHover = ''; b.dataset.tipAt = 'below'; b.innerHTML = icon(ico); b.setAttribute('aria-label', name); b.setAttribute('aria-pressed', String(pressed)); return b; };
+  const source = mk('code', 'Source diff', 'Display the source diff', 'source', false);
+  // The reading view is the rich diff with no change marks in it, for reading and commenting; a file with nothing to mark has no use for it
+  const clean = mk('book', 'Reading view', 'Display the file without the change marks', 'clean', false);
+  const rich = mk('file', 'Rich diff', 'Display the rich diff', 'rendered', true);
+  seg.append(...(f.ref ? [] : [source]), ...(f.ref || f.status === 'added' || f.status === 'removed' ? [] : [clean]), rich);
   const viewed = el('label', 'viewed');
   const vcb = el('input');
   vcb.type = 'checkbox';
@@ -747,7 +768,7 @@ function makeView(f) {
 
   const v = {
     file: f, fmt: formatOf(f.filename) || 'markdown', card, lines: [], diff: { hunks: [], added: new Set() }, rows: [], loaded: false, loading: null, mode: 'rendered', marginItems: [],
-    doc: el('div', formatOf(f.filename) === 'html' ? 'rico-doc html-doc' : 'rico-doc markdown-body'), margin: el('div', 'rico-margin'), src: el('div', 'rico-src'), // (an HTML page brings its own CSS: not GitHub's markdown CSS)
+    doc: el('div', { html: 'rico-doc html-doc', notebook: 'rico-doc markdown-body nb-doc' }[formatOf(f.filename)] || 'rico-doc markdown-body'), margin: el('div', 'rico-margin'), src: el('div', 'rico-src'), // (an HTML page brings its own CSS: not GitHub's markdown CSS)
   };
   v.track = el('div', 'rico-track'); // the cards; in synced mode this slides inside the sticky margin
   v.margin.append(v.track);
@@ -1112,6 +1133,10 @@ const leafBlocks = (root) => [...root.querySelectorAll('[data-l]')].filter((e) =
 // What a comment can be about, in page order: the leaves, and for a folded section its summary. The section's own lines
 // (<details>, <summary>) are no leaf, since what is folded away has blocks of its own, but they are drawn: as the summary.
 const textBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : null)).filter(Boolean);
+// What a quote is made of: those, and a list item that holds a nested list, for the words of its own (they come before that list).
+// Only for quoting: a thread on a nested item's line is on that item, not also on the item it is in, whose lines cover it.
+const ownWords = (li) => { for (let n = li.firstChild; n; n = n.nextSibling) { if (n.nodeType === 1 && (n.dataset.l || n.querySelector('[data-l]'))) return false; if (/\S/.test(n.textContent)) return true; } return false; };
+const quoteBlocks = (root) => [...root.querySelectorAll('[data-l]')].map((e) => (!e.querySelector('[data-l]') ? e : e.tagName === 'DETAILS' ? e.querySelector(':scope > summary') : e.tagName === 'LI' && ownWords(e) ? e : null)).filter(Boolean);
 const linesEl = (e) => (e.dataset.l ? e : e.parentElement); // a summary's lines are written on its <details>
 
 // Put the blocks that were removed back where they were, in red, like GitHub's rich diff; then mark the lines code blocks gained.
@@ -1135,7 +1160,9 @@ function drawRemoved(v, paired) {
   // (pairs by what the blocks say are for removed blocks alone: with nothing removed, every block against every block is wasted)
   const similar = v.rows.some((r) => r.type === 'del') ? pairBlocks(oldLeaves.map((l) => l.e.textContent), newLeaves.map((l) => l.e.textContent), 0.5).map(([i, j]) => [i, j]) : [];
   const plan = removalPlan(v.rows, oldLeaves.map((l) => desc(l, old)), newLeaves.map((l) => desc(l, v.doc)), similar);
-  for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1'; // unchanged lines in a new place: they count as changed
+  for (const i of plan.moved) newLeaves[i].e.dataset.mv = '1';
+  const nbGone = v.fmt === 'notebook' ? new Set(plan.groups.filter((g) => g.pair === undefined).flatMap((g) => g.old)) : null;
+  const nbAfter = nbGone && removedAfter(v.rows); // (a group's afterNew is its first block's: blocks of two cells can share one) // unchanged lines in a new place: they count as changed
   if (v.clean) { // no marks: nothing of the old file is drawn. What is kept is where each removed block went, for the threads on it
     v.goneAt = plan.groups.flatMap((g) => g.old.map((j) => ({
       b: oldLeaves[j].b,
@@ -1156,12 +1183,16 @@ function drawRemoved(v, paired) {
         c = L.cloneNode(true);
         if (last[1].classList.contains('rm')) { c.classList.add('rm'); c.title = last[1].title; }
         last[1].after(c);
-      } else c = placeRemoved(v, old, L, target, prev, g.afterNew);
+      } else {
+        const spot = nbGone && g.pair === undefined ? nbOutputSpot(oldLeaves, newLeaves, j, nbAfter, nbGone) : null;
+        c = spot ? placeRemoved(v, old, L, spot.before ? { e: spot.before } : null, null, g.afterNew, spot.into) : placeRemoved(v, old, L, target, prev, g.afterNew);
+      }
       last = c ? [L, c] : null;
       if (prev && c && c.previousSibling === prev.e) { prev.e = c; prev.b.e = g.afterNew; } // the next one follows it, so they keep their order
       // word-level marks, between a removed block and the one that took its place (and its links that now go elsewhere)
       // in an HTML page several blocks can share a line: one on a changed line that is the same as before is not a change
-      if (c && g.pair !== undefined && target && target.e.closest('.hdoc') && c.tagName === target.e.tagName && c.innerHTML === target.e.innerHTML) {
+      // and so is a notebook output only a script draws: its placeholder reads the same, and is marked changed
+      if (c && g.pair !== undefined && target && (target.e.closest('.hdoc') || target.e.classList.contains('nb-placeholder')) && c.tagName === target.e.tagName && c.innerHTML === target.e.innerHTML) {
         c.closest('.rm')?.classList.add('away');
         paired.add(target.e);
         continue;
@@ -1480,6 +1511,36 @@ function markImageFiles(v) {
   }
 }
 
+/** The blocks showing the pictures whose bytes are on lines s..e (a notebook keeps a pasted picture apart from the text showing it). */
+function attachmentBlocks(s, e) {
+  const out = [];
+  for (const img of doc.querySelectorAll('img[data-nba]')) {
+    if (img.closest('.rm, .away')) continue;
+    const [a, z] = img.dataset.nba.split('-').map(Number);
+    const b = overlaps({ s: a, e: z }, s, e) && img.closest('[data-l]');
+    if (b && !out.includes(b)) out.push(b);
+  }
+  return out;
+}
+
+/** Pictures pasted into a notebook's markdown cell: the same text, and other bytes in the cell's attachments (other lines). */
+function markNbAttachments(v) {
+  if (v?.fmt !== 'notebook' || v.clean || !v.oldLines || v.file.status === 'added') return;
+  let nb;
+  for (const img of v.doc.querySelectorAll('img[data-nba]')) {
+    if (img.closest('.rm, .away, .imgchg')) continue;
+    const [a, z] = img.dataset.nba.split('-').map(Number);
+    let changed = false;
+    for (let l = a; l <= z && !changed; l++) changed = state.diff.added.has(l);
+    const b = changed && img.closest('[data-l]');
+    if (!b) continue;
+    const o = newToOldLine(v.rows, blockLines(b).s); // the cell as it was: its text is on lines that did not change
+    nb ??= notebookOf(v.oldLines);
+    const was = o == null ? null : nbAttachment(nb, o, img.dataset.nbatt);
+    if (was && was !== img.getAttribute('src')) wrapImage(img, { kind: 'src', old: was }); // (a new picture with new text is the text's change)
+  }
+}
+
 const IMG_MODES = [['two', '2-up'], ['swipe', 'Swipe'], ['onion', 'Onion skin'], ['diff', 'Difference']];
 let imgMode = (() => { try { return localStorage.getItem('rico:imgmode') || 'two'; } catch { return 'two'; } })();
 const sameOrigin = (u) => { try { return new URL(u, location.href).origin === location.origin; } catch { return false; } };
@@ -1509,7 +1570,8 @@ function imageSection(box, w) {
     const modes = el('div', 'ip-modes');
     modes.setAttribute('role', 'group');
     modes.setAttribute('aria-label', 'How to compare the two');
-    const canDiff = sameOrigin(old) && sameOrigin(now); // (pixels of another site's picture cannot be read)
+    const readable = (u) => sameOrigin(u) || /^data:image\//i.test(u); // (a picture in the file itself, as a notebook's output is, can be read)
+    const canDiff = readable(old) && readable(now); // (pixels of another site's picture cannot be read)
     const show = (k) => {
       if (k === 'diff' && !canDiff) k = 'two';
       imgMode = k;
@@ -1552,7 +1614,8 @@ function imageSection(box, w) {
   // the address: what it was and is, as the file writes it
   const raw = w.dataset.iraw;
   const nowRaw = nowImg.dataset.src || now;
-  if (raw != null && raw !== nowRaw) {
+  const embedded = /^data:/i.test(raw || '') && /^data:/i.test(nowRaw); // (a picture stored in the file: its "address" is the picture)
+  if (raw != null && raw !== nowRaw && !embedded) {
     box.append(el('div', 'lp-h ip-addr', 'Address'));
     urlRows(box, raw, nowRaw);
   } else if (w.dataset.ipath) {
@@ -1563,6 +1626,18 @@ function imageSection(box, w) {
     r.append(t);
     box.append(r);
   }
+  // a click on this picture opens this box, so commenting on it is here (a picture has no words to select); at the top: the box is tall
+  const c = el('button', 'btn ip-comment', 'Comment on this picture');
+  c.type = 'button';
+  c.addEventListener('click', () => {
+    const v = viewOfNode(nowImg);
+    closeLinkPop();
+    if (!v) return;
+    use(v);
+    onImageClick(nowImg);
+    if (state.pending) $('#composer').scrollIntoView({ block: 'nearest' });
+  });
+  box.firstChild.after(c);
 }
 // The pixels that differ, magenta over a faded copy of the new picture, and how many. Both are drawn at the new one's size.
 async function drawDifference(view, note, oldUrl, nowUrl) {
@@ -1663,7 +1738,7 @@ function openLinkPop(t, focus) {
   document.body.append(box);
   linkPop = { box, a: t };
   placeLinkPop();
-  if (focus) (box.querySelector('button:not([disabled]), a') || box).focus();
+  if (focus) (box.querySelector('.ip-mode:not([disabled])') || box.querySelector('button:not([disabled]), a') || box).focus(); // (a picture's box: its views first, then Comment)
 }
 // Under the last line the link is on (a link can wrap), inside the text column; above it only when there is no room below.
 function placeLinkPop() {
@@ -1706,6 +1781,7 @@ function markWords(oldEl, newEl) {
   wrapRanges(newEl, d.add, 'wa');
 }
 
+const BOX_ONLY = /^(TABLE|THEAD|TBODY|TFOOT|TR|COLGROUP|UL|OL|DL|MENU)$/;
 function wrapRanges(root, ranges, cls) {
   if (!ranges.length) return;
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -1713,6 +1789,8 @@ function wrapRanges(root, ranges, cls) {
   for (let n = w.nextNode(), pos = 0; n; n = w.nextNode()) { nodes.push({ n, s: pos }); pos += n.data.length; }
   for (const { n, s } of nodes.reverse()) { // back to front, so splitting a node never shifts the ones still to do
     const e = s + n.data.length;
+    // the spaces between a row's cells (or a list's items) are no text: a mark there would be drawn as a cell of its own
+    if (BOX_ONLY.test(n.parentElement.tagName)) continue;
     const host = n.parentElement.closest('.math');
     if (host && root.contains(host) && host !== root) { // a formula's text is its source, not drawn: mark the formula, whole
       if (ranges.some(([a, z]) => a < e && z > s) && !host.parentElement.classList.contains(cls)) { const span = el('span', cls); host.replaceWith(span); span.append(host); }
@@ -1734,10 +1812,10 @@ function wrapRanges(root, ranges, cls) {
 // A container whose children are the document's blocks, as the document's own are: an AsciiDoc section (its body, and a
 // subsection). A removed block goes back among them, by the block that took its place, not before the whole section.
 const isSection = (e) => e.nodeType === 1 && /^(sect[1-6]|sectionbody)$/.test(e.classList[0] || '');
-const isFlow = (e) => isSection(e) || (e.nodeType === 1 && !!e.closest('.hdoc') && !/^(UL|OL|DL|MENU|TABLE|THEAD|TBODY|TFOOT|TR|COLGROUP)$/.test(e.tagName));
+const isFlow = (e) => isSection(e) || (e.nodeType === 1 && (!!e.closest('.hdoc') && !/^(UL|OL|DL|MENU|TABLE|THEAD|TBODY|TFOOT|TR|COLGROUP)$/.test(e.tagName) || e.classList.contains('nb-outs')));
 // (An HTML page's blocks sit in boxes of its own design (cards, grid cells): a removed block goes back right before the one that
 // took its place, in the same box, not wrapped in copies of the boxes it was in, which would draw a second card inside the first.)
-function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
+function placeRemoved(v, oldRoot, L, target, prev, afterNew, into = v.doc) {
   const isDia = L.matches('figure.dia');
   let clone;
   if (isDia) { // a removed diagram is shown as its source
@@ -1764,8 +1842,44 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
   let top = target && target.e;
   // (before a section's heading is before the section: between it and the one above, not inside it)
   while (top && top.parentNode !== v.doc && (!isFlow(top.parentNode) || (isSection(top.parentNode) && top === top.parentNode.firstElementChild))) top = top.parentNode;
-  (top ? top.parentNode : v.doc).insertBefore(wrap, top || null);
+  (top ? top.parentNode : into).insertBefore(wrap, top || null);
   return clone;
+}
+
+/** Removed old line -> the new line it comes after. */
+function removedAfter(rows) {
+  const m = new Map();
+  let last = 0;
+  for (const r of rows) {
+    if (r.type === 'hunk') last = Math.max(0, (r.newStart || 1) - 1);
+    else if (r.type === 'del') m.set(r.old, last);
+    else if (r.type === 'add' || r.type === 'ctx') last = r.new;
+  }
+  return m;
+}
+
+// A notebook output removed from a cell that is still there goes back among that cell's outputs, where it was. The file holds a
+// cell's outputs above its code, so the order of the file would put it above the code: what follows it in the file is the
+// cell's next output, or else its code (then it was the last output). A cell that went whole goes back as a cell, as markdown.
+// -> {before: the new output it was above} | {into: the cell's outputs, at their end} | null (placed as any block)
+function nbOutputSpot(oldLeaves, newLeaves, j, after, gone) {
+  const L = oldLeaves[j].e;
+  if (!L.closest('.nb-outs')) return null;
+  let afterNew;
+  for (let n = oldLeaves[j].b.s; n <= oldLeaves[j].b.e && afterNew === undefined; n++) afterNew = after.get(n);
+  if (afterNew === undefined) return null;
+  const input = L.closest('.nb-cell')?.querySelector('.nb-in [data-l]');
+  const k = oldLeaves.findIndex((l) => l.e === input);
+  if (k < 0 || gone.has(k)) return null;
+  let next = null;
+  for (const l of newLeaves) if (l.b.s > afterNew && (!next || l.b.s < next.b.s)) next = l;
+  if (!next) return null;
+  if (next.e.closest('.nb-outs')) return { before: next.e };
+  const cell = next.e.closest('.nb-in') && next.e.closest('.nb-cell');
+  if (!cell) return null;
+  let outs = cell.querySelector(':scope > .nb-outs');
+  if (!outs) { outs = el('div', 'nb-outs'); cell.append(outs); }
+  return { into: outs };
 }
 
 // ----- document formats (see formats.js) -----
@@ -1774,6 +1888,9 @@ function placeRemoved(v, oldRoot, L, target, prev, afterNew) {
 // a code block sits between its delimiters, and the language of its source lines (Source diff).
 //   async: the renderer returns a promise (AsciiDoc). Its HTML is made ahead by the code that fetched the text (prepareHtml)
 //   and only read when drawing, which stays synchronous.
+//   codeFirst: a code block's first rendered line is the line code() names (in markdown: the line after the opening fence).
+//   unordered: the page does not draw the blocks in the file's order.
+//   shown(line): the line as a quote of it reads (a notebook's line is a JSON string; its text is what was selected).
 const DOCS = {
   markdown: { render: (text) => md.render(text), words: srcWords, code: fenceInfo, srcLang: 'markdown' },
   diagram: {
@@ -1795,7 +1912,7 @@ const DOCS = {
     codeFirst: true, // a <pre> is stamped with exactly the lines of its text: no delimiter line above it
     render: async (text, path, ref) => {
       const why = notADocument(text);
-      if (why) return sourceOnly(text, `This HTML file is not drawn: ${why}. Its source is below; Source diff shows the changes.`);
+      if (why) return sourceOnly(text, `This HTML file is not drawn: ${why}. Its source is below; the source diff shows the changes.`);
       // (url(): the file's own folder at its own commit, not the active file's; key: the same text elsewhere is another sheet)
       const r = await renderHtml(text, { highlight, diagram: diagramOf, url: (u) => cssImage(u, path, ref), key: `${ref}:${path}`, scheme: themeNow() }); // (a pinned theme pins the page's too)
       useDocCss(r.scope, r.css);
@@ -1805,7 +1922,28 @@ const DOCS = {
     code: htmlCode,
     srcLang: 'xml',
   },
+  notebook: {
+    // its JSON lines: a code cell or a text output is stamped with exactly the lines of its text (ipynb.js)
+    codeFirst: true,
+    unordered: true, // a code cell's outputs come before its source in the file (nbformat sorts keys), after it on the page
+    render: (text) => {
+      try { return renderNotebook(text, { markdown: (t) => md.render(t), highlight, html: ownHtml }); } catch (e) { return renderFailed(text, e); }
+    },
+    words: nbWords,
+    code: nbCode,
+    shown: nbShown, // a line as a quote shows it: the text of the JSON string, not the string
+    srcLang: 'json',
+  },
 };
+// HTML a notebook output holds: parsed on its own, so what it leaves open is closed inside its own box and a stray end tag
+// cannot close the cell around it; with no block stamps of its own (it is one block). Sanitized with the page, as markdown's.
+function ownHtml(h) {
+  const t = document.createElement('template');
+  t.innerHTML = String(h);
+  const ours = ['data-l', 'data-k', 'data-lo', 'data-mv', 'data-nba', 'data-nbatt'];
+  for (const e of t.content.querySelectorAll(ours.map((a) => `[${a}]`).join(', '))) for (const a of ours) e.removeAttribute(a);
+  return t.innerHTML;
+}
 const diagramOf = (lang, lines, src) => { const l = diagramLang(lang); return l ? diagramFigure(l, lines, src) : ''; };
 // An HTML document's CSS: one sheet per document text, its rules all under that document's wrapper (html.js)
 const docCss = new Map();
@@ -1836,6 +1974,8 @@ const lineCount = (text) => String(text).replace(/\r?\n$/, '').split(/\r?\n/).le
 const docOf = (v) => DOCS[v?.fmt] || DOCS.markdown;
 /** The code block's language and the source lines of its code, in the active file's format. */
 const codeInfo = (b, lines = state.lines) => docOf(cur).code(b, lines);
+/** Source lines as a quote shows them, in the active file's format. */
+const shownRows = (rows) => { const f = docOf(cur).shown; return f ? rows.map(f) : rows; };
 /** Render `text` (the file at `path`, at commit `ref`) ahead of drawing it, for a format that renders asynchronously. */
 async function prepareHtml(v, text, path, ref) {
   const d = docOf(v);
@@ -1857,7 +1997,7 @@ const sourceOnly = (text, message) => `<p class="render-err">${esc(message)}</p>
   + `<pre data-l="0-${lineCount(text)}" data-k="fence"><code>${esc(text)}</code></pre>\n`;
 /** A document's HTML for the page: sanitized, or with no sanitizer its source, escaped. */
 const docHtml = (v, text, path) => (window.DOMPurify ? safeHtml(htmlOf(v, text, path)) : sourceOnly(text, NO_SANITIZER));
-const renderFailed = (text, e) => sourceOnly(text, `This file could not be rendered (${String(e?.message || e)}). Its source is below; Source diff shows the changes.`);
+const renderFailed = (text, e) => sourceOnly(text, `This file could not be rendered (${String(e?.message || e)}). Its source is below; the source diff shows the changes.`);
 
 function renderDoc(text) {
   closeLinkPop();
@@ -1866,6 +2006,7 @@ function renderDoc(text) {
   decorateSpec(cur);
   paintBlocks();
   markImageFiles(cur);
+  markNbAttachments(cur);
   repaintSince(cur);
   renderDiagrams(cur); // async; diagrams fill in when their renderer is ready
 }
@@ -2405,8 +2546,8 @@ function writtenAt(th) {
 function goneMark(v, th) {
   const first = th.msgs[0];
   const m = el('div', 'gmark');
-  m.title = 'A thread on text this change removed. Clean does not draw that text';
-  const show = btn('Show in Rendered', 'linkish');
+  m.title = 'A thread on text this change removed, which this view does not draw';
+  const show = btn('Show in rich diff', 'linkish');
   show.addEventListener('click', async () => { setMode(v, 'rendered'); await focusThread(th); });
   m.append(el('span', 'gone-what', 'On removed text · '), el('b', null, first.user), el('span', 'rtext', ' ' + foldedText(first.body)), show);
   return m;
@@ -2468,6 +2609,7 @@ function renderMargin() {
       if (!blocks.length) { unplaced++; continue; }
     } else {
       blocks = newLeaves.filter((l) => overlaps(l.b, it.start, it.end)).map((l) => l.e);
+      if (!blocks.length) blocks = attachmentBlocks(it.start, it.end); // the bytes of a picture pasted into a notebook cell: the picture
       if (!blocks.length && newLeaves.length) { // outdated lines that no longer exist: nearest block
         it.exact = false;
         const dist = (l) => (l.b.e < it.start ? it.start - l.b.e : l.b.s - it.end);
@@ -2478,7 +2620,7 @@ function renderMargin() {
     it.th.sinceChanged = !!(state.since && !it.whole && blocks.some((b) => b.classList.contains('since')));
     if (it.th.sinceChanged) it.card.querySelector('.who')?.append(tipped(el('span', 'badge changed', 'Text changed'), 'The text this thread is on changed since the point you are comparing with'));
     if (it.gone) { // the clean view does not draw its text: beside the page the thread is one line that leads to it (see .gone-stub)
-      it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. Rendered and Source diff show it'));
+      it.card.querySelector('.who')?.append(tipped(el('span', 'badge gone-text', 'On removed text'), 'This thread is on text the change removed, which this view does not draw. The rich diff and the source diff show it'));
       it.card.classList.add('gone-stub');
       it.card.prepend(goneMark(cur, it.th));
     }
@@ -2494,7 +2636,7 @@ function renderMargin() {
     marginItems.push(it);
   }
   if (unplaced) { // the old file was unavailable, or the line is not part of what is shown
-    const n = el('div', 'note', `${unplaced} thread${unplaced > 1 ? 's' : ''} on removed lines not shown here (see Source diff).`);
+    const n = el('div', 'note', `${unplaced} thread${unplaced > 1 ? 's' : ''} on removed lines not shown here (see the source diff).`);
     n.dataset.note = '1';
     cur.track.append(n);
   }
@@ -2608,7 +2750,7 @@ const MAX_SLOPE = 4; // synced margin: the cards never move more than this many 
 const toolbarH = () => { const h = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toolbar-h')); return Number.isFinite(h) ? h : 49; }; // 0 on a phone, where the toolbar does not stick
 
 // On a phone the comments leave the margin: a rail of chips beside the text, and one passage's threads on a full screen (mobile.js).
-const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), showComposer: (s) => showComposer(s), startFileComment: (v) => startFileComment(v, null, { stay: true }) });
+const phone = createPhone({ el, views: () => views.values(), getView: () => cur, use, describeSelection: (r) => describeSelection(r), startLine: (r) => startLine(r), showComposer: (s) => { hideSelbar(); showComposer(s); }, startFileComment: (v) => startFileComment(v, null, { stay: true }) });
 
 createBar(); // the phone's bottom bar, and the sheet the sidebar becomes
 const inbox = createInbox({ // every thread in the PR on one screen; a tap goes to that passage's threads
@@ -2877,6 +3019,8 @@ $('#cards').addEventListener('click', (e) => {
   if (!v || v.mode !== 'rendered') return;
   use(v);
   if (!window.getSelection().isCollapsed) return;
+  const pic = e.target.tagName === 'IMG' && !e.target.closest('a[href]') && e.target.closest('.rico-doc') ? e.target : null; // (a picture that is a link: it is followed)
+  if (pic && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { onImageClick(pic); return; }
   const fig = e.target.closest && e.target.closest('.dia-out');
   if (fig && e.target === fig) onDiagramClick(fig.closest('figure'), null);
   const b = e.target.closest && e.target.closest('[data-l]');
@@ -3027,6 +3171,34 @@ function onDiagramClick(fig, hit, frame) {
   markElement(hit ? hit.el : null);
 }
 
+// A picture has no words to select: a click on it opens the comment box on its own lines, saying which picture it is about.
+// A markdown block of several lines: the line that writes it. A picture pasted into a notebook cell: the lines of its bytes when
+// they changed (where the diff is), else the line that names it.
+function onImageClick(img) {
+  const block = img.closest('[data-l]');
+  if (!block || !doc.contains(block) || img.closest('.away')) return;
+  const side = isRemoved(block) ? 'LEFT' : 'RIGHT';
+  const lines = linesOf(block);
+  let { s, e } = blockLines(block);
+  const bytes = img.dataset.nba && side === 'RIGHT' ? img.dataset.nba.split('-').map(Number) : null;
+  const named = img.dataset.nbatt ? `attachment:${img.dataset.nbatt}` : img.dataset.src || '';
+  if (bytes && Array.from({ length: bytes[1] - bytes[0] + 1 }, (_, k) => bytes[0] + k).some((n) => state.diff.added.has(n))) [s, e] = bytes;
+  else if (e > s && named && !/^data:/i.test(named)) {
+    const k = lines.slice(s - 1, e).findIndex((l) => l.includes(named));
+    if (k >= 0) s = e = s + k;
+  }
+  const range = document.createRange();
+  range.selectNode(img);
+  const sel = finishSelection(s, e, [], range, { side });
+  const alt = (img.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
+  const prompt = img.closest('.nb-outs') && img.closest('.nb-cell')?.querySelector('.nb-prompt')?.textContent.replace(/:\s*$/, '').trim(); // "In [3]"
+  sel.about = sel.aboutShort = prompt && (!alt || alt === 'Output image') ? `the picture ${prompt} drew` : alt ? `picture “${alt}”` : 'a picture';
+  sel.rect = img.getBoundingClientRect();
+  hideSelbar();
+  showComposer(sel);
+  markElement(img);
+}
+
 // ---------- selection -> source lines ----------
 // Every non-blank piece of text the range covers, in order.
 function spanNodes(range) {
@@ -3085,7 +3257,7 @@ function lineAt(node, offset, which) {
     const before = kindText(block, node, offset, skip);
     const tb = trimBlock(lines, a, z);
     return locateLine(lines, tb, {
-      which, fence: block.dataset.k === 'fence', first: docOf(cur).codeFirst ? tb.s : undefined, words: docOf(cur).words, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
+      which, fence: block.dataset.k === 'fence', first: docOf(cur).codeFirst ? codeInfo(tb, lines).a : undefined, words: docOf(cur).words, renderedTotal: wordCount(kindText(block, null, 0, skip)), wordsBefore: wordCount(before),
       midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''),
       newlinesBefore: (which === 'end' ? before.replace(/\n$/, '') : before).split('\n').length - 1,
     });
@@ -3105,12 +3277,76 @@ function lineAt(node, offset, which) {
     which,
     words: docOf(cur).words,
     fence: block.dataset.k === 'fence' || block.dataset.k === 'diagram',
-    first: docOf(cur).codeFirst ? bounds.s : undefined,
+    first: docOf(cur).codeFirst ? codeInfo(bounds, lines).a : undefined,
     renderedTotal: wordCount(block.textContent),
     wordsBefore: wordCount(before),
     midWord: which === 'start' && /\S$/.test(before) && /\S/.test(node.data[offset] || ''),
     newlinesBefore: (which === 'end' ? before.replace(/\n$/, '') : before).split('\n').length - 1,
   });
+}
+
+// ----- a selection made whole: all of its line(s), all of its block(s) (the phone's "+" comment on these) -----
+// The words of the block a text node is in, as that node's file reads them: in a merged paragraph the other file's words are not
+// counted, and an item that holds a nested list has its own words only. -> [{node, s, e}]
+function blockWords(node) {
+  const block = node.parentElement.closest('[data-l]');
+  const old = inDel(node);
+  const skip = block.classList.contains('wmerge') ? (old ? NOT_OLD : NOT_NEW) : block.classList.contains('cmerge') ? (old ? '.cadd, .wa' : '.cdel, .wdel') : null;
+  const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  const out = [];
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.parentElement.closest('[data-l]') !== block || n.parentElement.closest('.away') || (skip && n.parentElement.closest(skip))) continue;
+    for (const m of n.data.matchAll(/\S+/g)) out.push({ node: n, s: m.index, e: m.index + m[0].length });
+  }
+  return out;
+}
+// From the start of one word to the end of another. A formula's text is its source, and is one word: the range goes around it.
+function wordsRange(from, to) {
+  const out = document.createRange();
+  const fa = from.node.parentElement.closest('.math');
+  const fz = to.node.parentElement.closest('.math');
+  if (fa) out.setStartBefore(fa); else out.setStart(from.node, from.s);
+  if (fz) out.setEndAfter(fz); else out.setEnd(to.node, to.e);
+  return out.collapsed ? null : out;
+}
+// the words of the blocks a selection begins and ends in
+function endWords(range) {
+  const sp = textSpan(range);
+  if (!sp || !sp.first.node.parentElement.closest('[data-l]') || !sp.last.node.parentElement.closest('[data-l]')) return null;
+  const head = blockWords(sp.first.node);
+  const one = sp.last.node.parentElement.closest('[data-l]') === sp.first.node.parentElement.closest('[data-l]') && inDel(sp.last.node) === inDel(sp.first.node);
+  const tail = one ? head : blockWords(sp.last.node);
+  return head.length && tail.length ? { sp, head, tail } : null;
+}
+/** The whole source lines a selection touches, as a range over the text: from the first word on its first line to the last word on
+ * its last line. null: no text. */
+function wholeLines(range) {
+  const w = endWords(range);
+  if (!w) return null;
+  const { sp, head, tail } = w;
+  const a = lineAt(sp.first.node, sp.first.s, 'start');
+  const z = lineAt(sp.last.node, sp.last.e, 'end');
+  if (a == null || z == null) return null;
+  // lines only go up along the text: the first word that is on line a or later, the last that is on line z or earlier
+  let lo = 0, hi = head.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (lineAt(head[m].node, head[m].s, 'start') >= a) hi = m; else lo = m + 1; }
+  const from = head[lo];
+  lo = 0; hi = tail.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (lineAt(tail[m].node, tail[m].e, 'end') <= z) lo = m; else hi = m - 1; }
+  return wordsRange(from, tail[lo]);
+}
+/** A comment on the line a selection starts on, with no quote: the line of the file its first word is on, whole. (Outside the
+ * diff GitHub has no line to show, and the comment is one on the file: there the line is quoted, as it has to be.) */
+function startLine(range) {
+  const sp = textSpan(range);
+  if (!sp) return null;
+  const first = document.createRange();
+  first.setStart(sp.first.node, sp.first.s);
+  first.setEnd(sp.first.node, sp.first.s + 1);
+  const line = wholeLines(first);
+  const sel = line && describeSelection(line);
+  if (sel && sel.anchor) sel.includeDefault = false;
+  return sel;
 }
 
 // Fenced code (markdown): language and the source lines between the fences.
@@ -3121,16 +3357,41 @@ function fenceInfo(b, lines = state.lines) {
   return m ? { lang: m[2], a: b.s + 1, b: closed ? b.e - 1 : b.e } : { lang: '', a: b.s, b: b.e };
 }
 
+// The text a range selects, as drawn (newlines and indentation kept), from the text nodes keep() accepts.
+function selectedText(r, keep = () => true) {
+  const w = document.createTreeWalker(r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  let out = '';
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (!r.intersectsNode(n) || n.parentElement.closest('.away') || !keep(n)) continue;
+    out += n.data.slice(n === r.startContainer ? r.startOffset : 0, n === r.endContainer ? r.endOffset : n.data.length);
+  }
+  return out;
+}
+// Code's quote: the lines it touches, unless it selects only part of them (a name, a call): then just that, so the reader sees which part.
+// One line of it is quoted inline; more keep their lines. (Whole lines need no quote: GitHub shows them; see finishSelection.)
+function codeSeg(lang, rows, picked) {
+  const bare = (t) => t.replace(/\s+/g, '');
+  if (picked == null || !bare(picked) || bare(picked) === bare(rows.join(''))) return { kind: 'code', lang, text: rows.join('\n') };
+  const text = picked.replace(/^\s*\n/, '').replace(/\s+$/, '').split('\n').map((l) => l.replace(/\s+$/, '')).join('\n');
+  return text.includes('\n') ? { kind: 'code', lang, text } : { kind: 'code', lang, text: text.trim(), inline: true };
+}
+
 // The relevant parts of a selection, one segment per block it touches, in order.
 // Prose is the selected text; code (fences, indented code, D2) is the source lines themselves.
 function segmentsFor(range, opts = {}) {
-  const leaves = textBlocks(doc).filter((e) => !e.closest('.away') && range.intersectsNode(e));
+  const leaves = quoteBlocks(doc).filter((e) => !e.closest('.away') && range.intersectsNode(e));
   const segs = [];
   const old = opts.side === 'LEFT'; // the comment is on the old file's lines
+  // inside one block, where it starts and ends in code is meant; a drag across blocks, or across old and new lines (quoted as a diff
+  // of whole lines), takes code's whole lines
+  const alone = leaves.length === 1 && !opts.mixed;
   const removedOld = new Set(opts.mixed ? (cur.rows || []).filter((x) => x.type === 'del').map((x) => x.old) : []); // a red block can also hold lines that only moved
   for (const el of leaves) {
     const r = document.createRange();
     r.selectNodeContents(el);
+    const inner = el.tagName === 'LI' ? el.querySelector('[data-l]') : null; // an item that holds a nested list: its own words, on its own lines
+    if (inner) r.setEndBefore(inner);
+    if (inner && range.compareBoundaryPoints(Range.END_TO_START, r) >= 0) continue; // (the selection begins after them, in the nested list)
     if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
     if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
     const k = el.dataset.k;
@@ -3162,17 +3423,18 @@ function segmentsFor(range, opts = {}) {
         if (la == null || lz == null) return null;
         const a = Math.max(fi.a, Math.min(la, lz));
         const z = Math.min(fi.b, Math.max(la, lz));
-        return z < a ? null : { lang: fi.lang, rows: src.slice(a - 1, z), src, a, z };
+        return z < a ? null : { lang: fi.lang, rows: shownRows(src.slice(a - 1, z)), src, a, z };
       };
       const [own, other] = old ? [part(true), part(false)] : [part(false), part(true)]; // the lines of the comment's file, then the other file's
-      if (own) segs.push({ kind: 'code', lang: own.lang, text: own.rows.join('\n') });
+      if (own) segs.push(codeSeg(own.lang, own.rows, alone ? selectedText(r, (n) => inDel(n) === old) : null));
       // (as everywhere: only the lines the diff adds or removes get the sign; the block's unchanged lines are context)
-      if (other) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: old ? diffLines(other.src, other.a, other.z, '+', (n) => state.diff.added.has(n)) : diffLines(other.src, other.a, other.z, '-', (n) => removedOld.has(n)) } : { kind: 'code', lang: other.lang, text: other.rows.join('\n') });
+      if (other) segs.push(opts.mixed ? { kind: 'code', lang: 'diff', text: old ? diffLines(other.src, other.a, other.z, '+', (n) => state.diff.added.has(n), docOf(cur).shown) : diffLines(other.src, other.a, other.z, '-', (n) => removedOld.has(n), docOf(cur).shown) } : { kind: 'code', lang: other.lang, text: other.rows.join('\n') });
       continue;
     }
     if (opts.mixed && isRemoved(el) !== old) { // text of the other file: shown as a diff, marking only the lines the diff really removes or adds
-      const b = blockLines(linesEl(el));
-      segs.push({ kind: 'code', lang: 'diff', text: isRemoved(el) ? diffLines(lines, b.s, b.e, '-', (n) => removedOld.has(n)) : diffLines(lines, b.s, b.e, '+', (n) => state.diff.added.has(n)) });
+      const b = { ...blockLines(linesEl(el)) };
+      if (inner) b.e = Math.max(b.s, blockLines(linesEl(inner)).s - 1);
+      segs.push({ kind: 'code', lang: 'diff', text: isRemoved(el) ? diffLines(lines, b.s, b.e, '-', (n) => removedOld.has(n), docOf(cur).shown) : diffLines(lines, b.s, b.e, '+', (n) => state.diff.added.has(n), docOf(cur).shown) });
       continue;
     }
     if (k === 'fence' || k === 'diagram' || el.tagName === 'PRE') {
@@ -3181,13 +3443,14 @@ function segmentsFor(range, opts = {}) {
       let z = fi.b;
       const span = textSpan(r);
       // inside the code text itself: only the selected lines; on a rendered diagram: all of it
-      if (span && (k !== 'diagram' || span.first.node.parentElement.closest('.dia-src pre code'))) {
+      const inText = span && (k !== 'diagram' || span.first.node.parentElement.closest('.dia-src pre code'));
+      if (inText) {
         const la = lineAt(span.first.node, span.first.s, 'start');
         const lz = lineAt(span.last.node, span.last.e, 'end');
         if (la != null && lz != null) { a = Math.max(fi.a, Math.min(la, lz)); z = Math.min(fi.b, Math.max(la, lz)); }
         if (z < a) { a = fi.a; z = fi.b; }
       }
-      segs.push({ kind: 'code', lang: k === 'diagram' ? el.dataset.lang : fi.lang, text: lines.slice(a - 1, z).join('\n') });
+      segs.push(codeSeg(k === 'diagram' ? el.dataset.lang : fi.lang, shownRows(lines.slice(a - 1, z)), inText && alone ? selectedText(r) : null));
       continue;
     }
     let text;
@@ -3233,9 +3496,20 @@ function describeSelection(range) {
   const mixed = by.LEFT.length > 0 && by.RIGHT.length > 0;
   const describe = (side) => {
     const use = by[side];
-    const a = lineAt(use[0].node, use[0].s, 'start');
-    const z = lineAt(use[use.length - 1].node, use[use.length - 1].e, 'end');
+    let a = lineAt(use[0].node, use[0].s, 'start');
+    let z = lineAt(use[use.length - 1].node, use[use.length - 1].e, 'end');
     if (a == null || z == null) return null;
+    // where the page is not in the file's order (a notebook draws a cell's code above its output, which the file holds first), the
+    // lines run from the first to the last of every block it touches, not only from one end of the selection to the other
+    const pieces = new Map(); // block -> [its first piece, its last piece]
+    if (docOf(cur).unordered) for (const x of use) { const b = blockOf(x.node); const p = pieces.get(b); if (p) p[1] = x; else pieces.set(b, [x, x]); }
+    if (pieces.size > 1) {
+      for (const [f, l] of pieces.values()) {
+        const la = f === use[0] ? a : lineAt(f.node, f.s, 'start');
+        const lz = l === use[use.length - 1] ? z : lineAt(l.node, l.e, 'end');
+        for (const n of [la, lz]) if (n != null) { a = Math.min(a, n); z = Math.max(z, n); }
+      }
+    }
     return finishSelection(Math.min(a, z), Math.max(a, z), segmentsFor(range, { mixed, side }), range, { side, touchesRemoved: mixed });
   };
   if (!mixed) return describe(by.RIGHT.length ? 'RIGHT' : 'LEFT');
@@ -3247,11 +3521,12 @@ function describeSelection(range) {
   return sel;
 }
 
-function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false) {
+function rangeText(start, end, anchor, side = 'RIGHT', fileLevel = false, quoted = true) {
   const noun = side === 'LEFT' ? 'removed line' : 'line';
   const span = (x, y) => (x === y ? `${noun} ${x}` : `${noun}s ${x}–${y}`);
-  if (!anchor && fileLevel) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on this file, with this quote.`, warn: true };
-  if (!anchor) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on the ${where()}, with this quote.`, warn: true };
+  const what = quoted ? ', with this quote' : ', saying which lines'; // (a picture has no quote)
+  if (!anchor && fileLevel) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on this file${what}.`, warn: true };
+  if (!anchor) return { text: `${span(start, end)} — outside the diff, so it is posted as a comment on the ${where()}${what}.`, warn: true };
   if (anchor.exact) return { text: `Comments on ${span(anchor.start, anchor.end)}`, warn: false };
   return { text: `You selected ${span(start, end)}; GitHub can anchor ${span(anchor.start, anchor.end)} (${isCommit() ? 'a commit comment is on one line' : 'the rest is outside the diff'}). The full quote is included.`, warn: true };
 }
@@ -3299,8 +3574,66 @@ function showSelbar(sel, pt) {
   const lo = Math.max(8, dr.left - wrap.left);
   const hi = Math.max(lo, Math.min(dr.right - wrap.left, wrap.width) - w - 8);
   selbar.style.left = Math.max(lo, Math.min(pt.x - wrap.left - w / 2, hi)) + 'px';
+  phone.selection(sel.about || sel.rows ? null : cur, sel.range); // on a phone: a "+" on the rail, to comment on the whole of that paragraph
 }
-function hideSelbar() { selbar.hidden = true; state.sel = null; }
+function hideSelbar() { selbar.hidden = true; state.sel = null; phone.selection(null); }
+
+// A comment button on the picture under the pointer, at its top right (a picture has no words to select; a click on it does the
+// same, but a changed one opens how it changed first). One button for the page; only where there is a pointer to hover with.
+const imgPlus = el('button', 'img-plus');
+imgPlus.type = 'button';
+imgPlus.hidden = true;
+imgPlus.title = 'Comment on this picture';
+imgPlus.setAttribute('aria-label', 'Comment on this picture');
+imgPlus.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${BUBBLE}${GLYPH_PLUS}</svg>`;
+document.body.append(imgPlus);
+const hoverMq = matchMedia('(hover: hover) and (pointer: fine)');
+let plusImg = null;
+function hidePlus() { imgPlus.hidden = true; plusImg = null; cancelAnimationFrame(imgPlus.raf); clearTimeout(imgPlus.later); }
+// The pointer left the picture: the button stays a moment, so it can be reached (beside a small picture, across a gap).
+const hidePlusSoon = () => { clearTimeout(imgPlus.later); imgPlus.later = setTimeout(hidePlus, 400); };
+const keepPlus = () => clearTimeout(imgPlus.later);
+// Kept on the picture every frame while shown: the page scrolls, the picture moves when cards above it load, or is redrawn.
+// Inside its top right corner; just outside it for a picture too small to hold it (or there when there is no room outside).
+function placePlus() {
+  const img = plusImg;
+  if (!img) return;
+  const v = img.isConnected && !img.closest('.away') ? viewOfNode(img) : null;
+  const r = (img.closest('.imgchg') || img).getBoundingClientRect(); // a changed one: its outline, which holds its badge too
+  if (!v || v.mode !== 'rendered' || r.width < 8 || r.height < 8) { hidePlus(); return; }
+  const below = v.card.querySelector('.file-header').getBoundingClientRect().bottom; // (the sticky file header covers the top of the card)
+  const size = imgPlus.offsetWidth || 26;
+  const outside = (r.width < 80 || r.height < 60) && r.right + 2 + size <= innerWidth - 4;
+  const top = Math.max(outside ? r.top : r.top + 6, below + 6);
+  const room = outside ? top <= r.bottom : top + size <= r.bottom - 4;
+  imgPlus.style.visibility = room ? '' : 'hidden';
+  if (room) { imgPlus.style.top = `${top}px`; imgPlus.style.left = `${outside ? r.right + 2 : r.right - 6 - size}px`; }
+  imgPlus.raf = requestAnimationFrame(placePlus);
+}
+$('#cards').addEventListener('mouseover', (e) => {
+  const t = e.target;
+  if (t === plusImg) { keepPlus(); return; }
+  if (!hoverMq.matches || e.buttons || t.tagName !== 'IMG' || !t.closest('.rico-doc') || t.closest('.away')) return;
+  if (state.pending && t === marked) return; // the comment box is open on it already
+  hidePlus();
+  plusImg = t;
+  imgPlus.hidden = false;
+  placePlus();
+});
+$('#cards').addEventListener('mouseout', (e) => { if (plusImg && e.target === plusImg && !imgPlus.contains(e.relatedTarget)) hidePlusSoon(); });
+imgPlus.addEventListener('mouseenter', keepPlus);
+imgPlus.addEventListener('mouseleave', (e) => { if (e.relatedTarget !== plusImg) hidePlusSoon(); });
+imgPlus.addEventListener('mousedown', (e) => e.preventDefault()); // (no focus, no selection change)
+imgPlus.addEventListener('click', () => {
+  const img = plusImg;
+  const v = img && viewOfNode(img);
+  hidePlus();
+  if (!v) return;
+  closeLinkPop();
+  use(v);
+  onImageClick(img);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePlus(); });
 
 $('#sb-comment').addEventListener('mousedown', (e) => e.preventDefault()); // keep the text selection alive
 $('#sb-suggest').addEventListener('mousedown', (e) => e.preventDefault());
@@ -3322,13 +3655,13 @@ const phoneMq = matchMedia(PHONE_QUERY);
 let touchSel = 0;
 let sbPress = false; // a finger is on the bar: the selection may blink out, the bar stays until its button has been pressed
 selbar.addEventListener('pointerdown', (e) => { sbPress = true; e.preventDefault(); });
+// the same for the "+" a selection has on the phone's rail: it is that selection's button, and must still be there for its click
+document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('.m-plus')) { sbPress = true; e.preventDefault(); } });
+document.addEventListener('mousedown', (e) => { if (e.target.closest?.('.m-plus')) e.preventDefault(); }); // with a mouse: the press does not drop the selection
 for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { if (sbPress) setTimeout(() => { sbPress = false; const s = window.getSelection(); if (!selbar.hidden && !state.pending && (!s || s.isCollapsed || !s.rangeCount)) hideSelbar(); }, 400); }); // (a selection lost meanwhile takes the bar with it) // on the window: the press may be released off the bar
 // on a phone the selection settles after a pause: show the bar, and lift the page if the bar would cover the end of the selection
-// The selection the reader made by hand, kept so Sentence / Paragraph / Section always measure from it: Section then Sentence goes
-// back down, and pressing the chosen size again returns to the hand-made selection.
-let handSel = null; // a Range
-let ourSel = null; // the Range we last put in place (a size, or the hand-made one put back): not a new hand-made selection
-let grown = ''; // which size is on
+// The selection is the reader's own, as made: the bar says where it is and offers Comment and Suggest edit, and does not widen it.
+let ourSel = null; // the Range we last put in place (the hand-made one put back, a formula): not a new hand-made selection
 let fingers = 0;
 document.addEventListener('touchstart', (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
 for (const t of ['touchend', 'touchcancel']) document.addEventListener(t, (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
@@ -3339,24 +3672,20 @@ function putSelection(r) {
   s.removeAllRanges();
   s.addRange(r);
 }
-const markGrown = () => { for (const b of selbar.querySelectorAll('[data-grow]')) b.setAttribute('aria-pressed', String(b.dataset.grow === grown)); };
 function onTouchSelect() {
   if (state.pending || !phoneMq.matches) return;
   const s = window.getSelection();
   const live = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null;
   if (live && !sameRange(live, ourSel)) { // a new selection by hand
     if (fingers > 0) { clearTimeout(touchSel); touchSel = setTimeout(onTouchSelect, 220); return; } // still dragging a handle: wait
-    handSel = live.cloneRange();
-    grown = '';
     // Putting the same selection back from script makes the phone drop its own Copy / Look Up bubble, which would sit on the text
     // above while our bar offers what a reviewer came for. The selection itself stays.
-    // It goes back the way it was made (anchor and focus), so a selection made backwards still grows from the same end.
+    // It goes back the way it was made (anchor and focus), so a selection made backwards still has its handles the same way round.
     const { anchorNode, anchorOffset, focusNode, focusOffset } = s;
     ourSel = live.cloneRange();
     s.removeAllRanges();
     s.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
   }
-  markGrown();
   const was = !selbar.hidden;
   onSelect();
   if (was || selbar.hidden || !state.sel) return;
@@ -3364,18 +3693,6 @@ function onTouchSelect() {
   const room = innerHeight - selbar.offsetHeight - 16;
   if (r.bottom > room) window.scrollBy({ top: r.bottom - room, behavior: 'smooth' });
 }
-$('#selbar').addEventListener('click', (e) => { // Select: sentence, paragraph, section, each measured from the hand-made selection
-  const b = e.target.closest('[data-grow]');
-  if (!b || !state.sel || !cur) return;
-  const base = handSel && cur.doc.contains(handSel.commonAncestorContainer) ? handSel : state.sel.range;
-  if (!handSel || base !== handSel) handSel = base.cloneRange();
-  const back = grown === b.dataset.grow; // pressed again: back to the hand-made selection
-  const r = back ? handSel.cloneRange() : growRange(cur.doc, handSel, b.dataset.grow);
-  if (!r) return;
-  grown = back ? '' : b.dataset.grow;
-  markGrown();
-  putSelection(r);
-});
 $('#sb-copy').addEventListener('click', async () => { // the phone's own Copy went with its bubble: this one stands in
   const b = $('#sb-copy');
   const text = window.getSelection().toString() || state.sel?.quote || '';
@@ -3468,12 +3785,13 @@ function showComposer(sel, suggest = sel.suggest) {
   inv.hidden = !hasInvisible(sel.quote || '');
   if (!inv.hidden) inv.textContent = `This selection contains characters you cannot see: ${describeInvisible(sel.quote).replace(/\s+/g, ' ').slice(0, 160)}`;
   q.append(pv.head.join('\n'));
+  if (!sel.quote && sel.about) q.append(`Re: ${sel.about}`); // (a picture: no words to quote; the comment says which it is, as here)
   if (pv.omitted) {
     q.append(el('div', 'q-gap', `⋯ ${pv.omitted} more lines ⋯`));
     q.append(pv.tail.join('\n'));
   }
   const fileLevel = fileLevelOk(sel);
-  const rt = sel.fileComment ? { text: 'Comment on this file, not on any of its lines', warn: false } : rangeText(sel.start, sel.end, sel.anchor, sel.side, fileLevel);
+  const rt = sel.fileComment ? { text: 'Comment on this file, not on any of its lines', warn: false } : rangeText(sel.start, sel.end, sel.anchor, sel.side, fileLevel, !!sel.quote);
   $('#c-err').textContent = '';
   const rv = $('#c-review');
   const batching = !!state.pendingReview || hasPending();
@@ -4996,25 +5314,41 @@ labelCode();
 const labelMerge = () => { const b = $('#merge-toggle'); if (b) { b.setAttribute('aria-pressed', String(mergeWordsOn)); b.textContent = `Word diff: ${mergeWordsOn ? 'inline' : 'separate blocks'}`; } };
 labelMerge();
 
-// One tooltip for everything that carries data-tip: it appears at once on hover or keyboard focus, and on a tap where there is no hover.
+// One tooltip for everything that carries data-tip: it appears at once on hover or keyboard focus, and on a tap where there is no hover
+// (unless it also carries data-tip-hover). It sits above its target where there is room, or below with data-tip-at="below".
 {
   const tip = el('div'); tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.append(tip);
   let on = null;
-  const hide = () => { on = null; tip.hidden = true; };
+  let watch = 0;
+  const hide = () => { on = null; tip.hidden = true; cancelAnimationFrame(watch); };
   const show = (t) => {
     if (on === t) return;
     on = t; tip.textContent = t.dataset.tip; tip.hidden = false;
+    tip.style.left = tip.style.top = '0px'; // measured with the whole window to lay out in: where the last one was, near the right edge, it would be narrower
     const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-    const top = r.top - h - 6 >= 4 ? Math.min(r.top, innerHeight - 4) - h - 6 : Math.max(r.top, 0) + Math.min(r.height, 24) + 6;
+    const above = Math.min(r.top, innerHeight - 4) - h - 6;
+    const below = Math.max(r.top, 0) + Math.min(r.height, 24) + 6; // (of a tall thing, a change bar: by its top, not under all of it)
+    const top = t.dataset.tipAt === 'below' ? (r.bottom + 6 + h <= innerHeight - 4 ? r.bottom + 6 : above) : r.top - h - 6 >= 4 ? above : below;
     tip.style.left = Math.max(4, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 4)) + 'px';
     tip.style.top = Math.max(4, top) + 'px';
+    // While it is up: gone with its target (redrawn, removed, folded away) and when its target moves from under it. A pointer
+    // would find out at its next move; a tip opened by keyboard or by a tap would stay.
+    cancelAnimationFrame(watch);
+    const tick = () => {
+      if (on !== t) return;
+      const n = t.getBoundingClientRect();
+      if (!t.isConnected || Math.abs(n.left - r.left) > 1 || Math.abs(n.top - r.top) > 1) return hide();
+      watch = requestAnimationFrame(tick);
+    };
+    watch = requestAnimationFrame(tick);
   };
   const find = (e) => e.target.closest?.('[data-tip]');
   let touched = 0; // a tap also sends mouse events, some of them on whatever is under the finger afterwards: taps go through click alone
   document.addEventListener('touchstart', () => { touched = Date.now(); }, { passive: true, capture: true });
   document.addEventListener('mouseover', (e) => { if (Date.now() - touched < 1000) return; const t = find(e); if (t) show(t); else hide(); });
-  document.addEventListener('focusin', (e) => { const t = find(e); if (t) show(t); else hide(); });
-  document.addEventListener('click', (e) => { const t = find(e); if (t && on !== t) show(t); else if (!t) hide(); });
+  const quiet = (t) => !!t && 'tipHover' in t.dataset && Date.now() - touched < 1000; // a control whose tap is its action: no tip by touch
+  document.addEventListener('focusin', (e) => { const t = find(e); if (t && !quiet(t)) show(t); else hide(); });
+  document.addEventListener('click', (e) => { const t = find(e); if (quiet(t)) hide(); else if (t && on !== t) show(t); else if (!t) hide(); });
   document.addEventListener('scroll', hide, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
 }

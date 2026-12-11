@@ -204,9 +204,9 @@ try {
     assert.equal(r.inside, 0);
   });
 
-  await step('Clean: formulas drawn, no marks on them', async () => {
+  await step('the reading view: formulas drawn, no marks on them', async () => {
     await open();
-    await page.click('.file-card .vmode button:has-text("Clean")').catch(async () => { await page.getByRole('button', { name: 'Clean' }).first().click(); });
+    await page.locator('.file-card .seg button[data-mode="clean"]').first().click();
     await page.waitForFunction(() => document.querySelector('.file-card.clean') && [...document.querySelectorAll('#doc .math')].every((m) => m.shadowRoot), null, { timeout: 8000 });
     const r = await R(() => ({ marked: document.querySelectorAll('#doc .wa > .math, #doc .wdel > .math').length, n: [...document.querySelectorAll('#doc .math')].filter((m) => !m.closest('.rm, .away')).length }));
     assert.equal(r.marked, 0);

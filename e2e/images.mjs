@@ -140,9 +140,9 @@ try {
     assert.equal(await R(() => document.querySelectorAll('.lpop').length), 1, 'another picture: one box');
     assert.match((await box()).heads[0], /^Image changed in this PR, at the same address$/);
     assert.match((await box()).text, /dash\.example\.com/);
-    await page.click('#cards .file-card button:text-is("Clean")');
+    await page.click('#cards .file-card button[data-mode="clean"]');
     await page.waitForFunction(() => !document.querySelector('.lpop'));
-    await page.click('#cards .file-card button:text-is("Rendered")');
+    await page.click('#cards .file-card button[data-mode="rendered"]');
     await page.waitForSelector('#doc .imgchg');
   });
 
@@ -219,13 +219,13 @@ try {
     await page.keyboard.press('Escape');
   });
 
-  await step('Clean: no marks on pictures', async () => {
-    await page.click('#cards .file-card button:text-is("Clean")');
+  await step('the reading view: no marks on pictures', async () => {
+    await page.click('#cards .file-card button[data-mode="clean"]');
     await page.waitForFunction(() => document.querySelector('.file-card.clean'));
     const m = await marks();
     for (const [alt, v] of Object.entries(m)) assert.ok(!/Changed|Moved|Link changed/.test(v.split(' | ')[2]) || v.split(' | ')[2] === '', `${alt}: ${v}`);
     assert.equal(await R(() => [...document.querySelectorAll('#doc .imgchg, #doc a.lchg')].filter((e) => getComputedStyle(e).outlineStyle !== 'none').length), 0);
-    await page.click('#cards .file-card button:text-is("Rendered")');
+    await page.click('#cards .file-card button[data-mode="rendered"]');
   });
 
   await step('dark: the badges and the box read', async () => {

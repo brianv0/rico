@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFake, SHA } from '../test/fake-github.js';
 import { testPort } from './port.mjs';
+import { EXPLORE } from '../public/explore/index.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -123,8 +124,8 @@ await step('Explore is for signed-out visitors: their own page of public PRs; si
   await out.route('**/api/me', (r) => r.fulfill({ json: { hosted: true, preview: true } }));
   await out.goto(`http://localhost:${PORT}/explore`);
   await out.waitForSelector('#explore-list li a');
-  assert.equal(await out.locator('#explore-list li').count(), 6);
-  assert.equal(await out.getAttribute('#explore-list li a', 'href'), '/github.com/brianv0/rico-examples/pull/3/changes');
+  assert.equal(await out.locator('#explore-list li').count(), EXPLORE.length); // the pull requests saved in the app: e2e/explore.mjs opens them
+  assert.equal(await out.getAttribute('#explore-list li a', 'href'), `/github.com/${EXPLORE[0].owner}/${EXPLORE[0].repo}/pull/${EXPLORE[0].number}/changes`);
   assert.equal(await out.title(), 'Explore · Rico');
   await out.goto(`http://localhost:${PORT}/`);
   await out.waitForSelector('.hero', { state: 'visible' });
@@ -142,6 +143,9 @@ await page.waitForSelector('#doc h1');
 
 await step('only markdown files are listed; patch-less/non-md ignored', async () => {
   assert.equal(await page.locator('#files button').count(), 5);
+});
+await step('a pull request read from GitHub is not called a saved copy (that line is for the Explore page\'s own: e2e/explore.mjs)', async () => {
+  assert.equal(await page.isVisible('#saved-note'), false);
 });
 await step('blocks carry source lines and diff classes', async () => {
   const cls = await page.evaluate(() => [...document.querySelectorAll('#doc > [data-l]')].map((e) => e.tagName + ':' + e.dataset.l + ':' + e.className).join(' | '));
@@ -246,9 +250,9 @@ await step('source diff: "+" comments on a line, shift-click extends inside the 
   assert.match(await c.locator('tr.d-del[data-old="2"]').locator('xpath=following-sibling::tr[1]').innerText(), /me[\s\S]*Why was this subtitle removed/);
   await deleteMine(c.locator('.thread-row .thread', { hasText: 'Why was this subtitle removed' })); // leave no trace
 });
-await step('source diff: switching back to Rendered restores the document and its margin threads', async () => {
+await step('source diff: switching back to the rich diff restores the document and its margin threads', async () => {
   const c = card('docs/plan.md');
-  await c.getByRole('button', { name: 'Rendered' }).click();
+  await c.getByRole('button', { name: 'Rich diff' }).click();
   assert.equal(await c.locator('.rico-doc').isVisible(), true);
   assert.equal(await c.locator('.rico-src').isHidden(), true);
   assert.equal(await c.locator('.rico-margin .thread').count(), 3);
@@ -267,8 +271,18 @@ await step('quote option: off when the selection covers whole lines, on when it 
   assert.equal(await page.locator('#c-qinc').isChecked(), true);
   await page.keyboard.press('Escape');
 });
+await step('quote option: part of the code in one block quotes just that part, and goes along by itself', async () => {
+  await drag('a = 1', 'a = 1'); // part of one line: inline code
+  assert.equal(await page.locator('#c-qinc').isChecked(), true);
+  assert.equal(await page.locator('#c-qtext').inputValue(), '> `a = 1`');
+  await page.keyboard.press('Escape');
+  await drag('const a', 'const b'); // from one line into part of the next: those lines, as selected
+  assert.equal(await page.locator('#c-qinc').isChecked(), true);
+  assert.equal(await page.locator('#c-qtext').inputValue(), '```js\nconst a = 1;\nconst b\n```');
+  await page.keyboard.press('Escape');
+});
 await step('quote option: code selections quote their source lines as a fenced block, and the quote text is kept', async () => {
-  await drag('const a', 'const b');
+  await drag('const a', 'const b = 2;');
   assert.equal(await page.locator('#c-qinc').isChecked(), false); // GitHub already shows these lines
   assert.equal(await page.locator('#c-qtext').inputValue(), '```js\nconst a = 1;\nconst b = 2;\n```');
   await page.evaluate(() => { document.getElementById('c-qinc').checked = true; document.getElementById('c-qtext').value = '```js\nconst a = 1;\n```'; }); // (the composer no longer exposes these; this is the state the icons set)
@@ -1177,11 +1191,11 @@ await step('narrow window: long unbreakable code or text never makes the page sc
   assert.ok(r.doc <= r.fb, `the text column (${r.doc}) fits its card (${r.fb})`);
   await pn.close();
 });
-await step('removed sections: Source diff and Rendered show the same threads', async () => {
+await step('removed sections: the source diff and the rich diff show the same threads', async () => {
   const c = card('docs/removed.md');
   await c.getByRole('button', { name: 'Source diff' }).click();
   assert.match(await c.locator('tr.d-del[data-old="5"]').locator('xpath=following-sibling::tr[1]').innerText(), /Why drop this paragraph/);
-  await c.getByRole('button', { name: 'Rendered' }).click();
+  await c.getByRole('button', { name: 'Rich diff' }).click();
   assert.equal(await c.locator('.rico-margin .thread').count(), 2);
 });
 
@@ -1211,6 +1225,13 @@ await step('GitHub markdown: task lists, alerts, tables, anchors, details, relat
   assert.equal(await link.getAttribute('target'), '_blank');
   assert.match(await q('img[alt="relative image"]').getAttribute('src'), /^\/api\/raw\?/);
   await page.waitForFunction(() => { const i = document.querySelector('#doc img[alt="relative image"]'); return i && i.complete && i.naturalWidth > 0; });
+  // a picture has no words to select: a click comments on it, on the line that writes it, saying which picture
+  await q('img[alt="relative image"]').click();
+  const pic = await page.evaluate(() => { const p = window.__rico.state.pending; return p && [p.start, p.end, p.about, window.__rico.state.lines[p.start - 1]]; });
+  assert.deepEqual(pic.slice(0, 3), [28, 28, 'picture “relative image”']);
+  assert.match(pic[3], /img\/x\.png/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.__rico.state.pending && document.getElementById('composer').hidden);
   // an in-page anchor scrolls (it does not navigate away) and the address bar becomes a link to that heading
   const before = page.url();
   await q('a:has-text("anchor link")').click();
@@ -1709,7 +1730,7 @@ await step('synced margin: sticky column, non-linear scroll keeps the thread at 
   assert.equal(await page.evaluate(() => document.getElementById('mmode').textContent), 'Comments: aligned');
 });
 
-await step('switching Rendered / Source diff, or the inline word diff, keeps the line being read where it is', async () => {
+await step('switching between the rich diff and the source diff, or the inline word diff, keeps the line being read where it is', async () => {
   await page.evaluate(() => window.__rico.setMarginMode('aligned'));
   await page.locator('#files button[data-path="docs/complex.md"]').click();
   await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/complex.md' && document.querySelector('#doc h1'));
@@ -1728,9 +1749,9 @@ await step('switching Rendered / Source diff, or the inline word diff, keeps the
   const card = page.locator('#cards .file-card[data-path="docs/complex.md"]');
   await card.getByRole('button', { name: 'Source diff' }).click();
   assert.ok(Math.abs(await rowTop(at.line) - at.y) < 4, `source row of line ${at.line} at ${await rowTop(at.line)}, its block was at ${at.y}`);
-  await card.getByRole('button', { name: 'Rendered' }).click();
+  await card.getByRole('button', { name: 'Rich diff' }).click();
   const back = await page.evaluate(() => document.getElementById('pinned').getBoundingClientRect().top);
-  assert.ok(Math.abs(back - at.y) < 4, `back in Rendered the block is at ${back}, was at ${at.y}`);
+  assert.ok(Math.abs(back - at.y) < 4, `back in the rich diff the block is at ${back}, was at ${at.y}`);
   await page.evaluate(() => document.getElementById('pinned').removeAttribute('id'));
   await page.evaluate(() => { document.body.style.paddingBottom = '1200px'; }); // room to bring the end of a short file up under its header
   // a paragraph the diff does not show: Source keeps the nearest changed line there, and coming straight back restores the paragraph itself
@@ -1741,7 +1762,7 @@ await step('switching Rendered / Source diff, or the inline word diff, keeps the
   assert.ok(far.y < 140, 'the paragraph is the one under the header: ' + far.y);
   const plan = page.locator('#cards .file-card[data-path="docs/plan.md"]');
   await plan.getByRole('button', { name: 'Source diff' }).click();
-  await plan.getByRole('button', { name: 'Rendered' }).click();
+  await plan.getByRole('button', { name: 'Rich diff' }).click();
   const farBack = await page.evaluate(() => document.getElementById('pinned').getBoundingClientRect().top);
   assert.ok(Math.abs(farBack - far.y) < 4, `the paragraph outside the diff is at ${farBack}, was at ${far.y}`);
   await page.evaluate(() => document.getElementById('pinned').removeAttribute('id'));
