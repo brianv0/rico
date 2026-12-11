@@ -62,6 +62,22 @@ name = "ERROR_LIMIT"
 namespace_id = "1002"
 simple = { limit = 10, period = 60 }
 
+# Previews: Cloudflare's Git-connected build runs `npx wrangler preview` for every branch other than main, which needs this
+# block. A preview only gets the bindings listed here, and it is built from any branch, so it gets nothing of production's or
+# stage's: no SESSIONS (sessions are then kept in the cookie alone), no usage dataset, and rate limits of its own.
+[previews.vars]
+OAUTH_SCOPE = "repo"
+
+[[previews.ratelimits]]
+name = "PREVIEW_LIMIT"
+namespace_id = "3001"
+simple = { limit = 150, period = 60 }
+
+[[previews.ratelimits]]
+name = "ERROR_LIMIT"
+namespace_id = "3002"
+simple = { limit = 10, period = 60 }
+
 # Staging: the same Worker as its own deployment at https://stage.ricorico.dev (`npm run deploy:stage`).
 # It needs its own GitHub OAuth app (callback https://stage.ricorico.dev/auth/callback) and its own secrets:
 #   npx wrangler secret put GITHUB_CLIENT_SECRET --env stage
