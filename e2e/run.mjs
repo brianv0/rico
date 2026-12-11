@@ -65,7 +65,17 @@ const settle = async (from, to) => {
 // Drag from the start of `from` to the end of `to` with the real mouse (both must fit on screen).
 async function drag(from, to) { await dragRaw(from, to); await settle(from, to); }
 async function dragRaw(from, to) {
-  const A = await textBox(from, true), B = await textBox(to, false);
+  let A = await textBox(from, true), B = await textBox(to, false);
+  // Drag only once the text has stopped moving: a card above that is still loading, or a diagram still being drawn, can shift
+  // the page between measuring and pressing, and the press and the release then land on the same spot (an empty selection).
+  const same = (p, q) => p.l === q.l && p.r === q.r && p.y === q.y;
+  for (let i = 0; i < 30; i++) {
+    await page.waitForFunction(() => ![...(window.__rico?.views?.values() || [])].some((v) => v.loading));
+    await page.waitForTimeout(100);
+    const A2 = await textBox(from, false), B2 = await textBox(to, false);
+    if (same(A, A2) && same(B, B2)) break;
+    A = A2; B = B2;
+  }
   await page.mouse.move(A.l + 1, A.y);
   await page.mouse.down();
   await page.mouse.move((A.l + B.r) / 2, (A.y + B.y) / 2, { steps: 5 });
