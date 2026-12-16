@@ -118,7 +118,8 @@ export const IMAGES15 = { // `${ref}:${path}` -> PNG
 };
 // PRs 12 and 13 (e2e/fixes.mjs): fixtures for fixes found in review.
 // 12: a file whose only change is two lines added to a code block; a paragraph removed right above an edited code block; a file
-// moved to another folder that dropped an image (the old text's image is in the old folder, at the base commit).
+// moved to another folder that dropped an image (the old text's image is in the old folder, at the base commit); a file changed
+// only at its top, for comments outside the diff whose few quoted words are also earlier in the file.
 export const SHA12 = 'a12a12a12a12a1';
 export const BASE12 = 'b12b12b12b12b1';
 // 13: fourteen long new pages, more than are loaded up front.
@@ -142,6 +143,8 @@ const FIXPRS = {
     { filename: 'docs/grow.md', status: 'modified', old: fx('grow.old.md'), new: fx('grow.new.md'), patch: fx('grow.patch') },
     { filename: 'docs/order.md', status: 'modified', old: fx('order.old.md'), new: fx('order.new.md'), patch: fx('order.patch') },
     { filename: 'docs/guide.md', previous: 'docs/old/guide.md', status: 'renamed', old: fx('guide.old.md'), new: fx('guide.new.md'), patch: fx('guide.patch') },
+    // only its top line changed: comments on lines further down are outside the diff, and quote words that are there more than once
+    { filename: 'docs/far.md', status: 'modified', old: fx('far.new.md').replace(/^.*\n/, ''), new: fx('far.new.md'), patch: '@@ -1,3 +1,4 @@\n+<!-- REVIEW: not yet read. -->\n # Node health\n \n A node can be left alone while it drains.' },
   ] },
   13: { title: 'Many long pages', sha: SHA13, base: BASE13, files: Array.from({ length: 14 }, (_, i) => { const n = String(i + 1).padStart(2, '0'); return { filename: `docs/p${n}.md`, status: 'added', new: pageText(n) }; }) },
   16: { title: 'Other formats', sha: SHA16, base: BASE16, files: [

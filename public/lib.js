@@ -610,20 +610,64 @@ export function normalizeWithMap(str) {
  * A quote shortened with "…" (head … tail) matches from its head to its tail.
  */
 export function findQuote(hay, quote) {
+  return findQuotes(hay, quote, 1)[0] || null;
+}
+
+/** Every place (up to `max`) a quote sits in a block of rendered text, in order: as findQuote, which gives the first. */
+export function findQuotes(hay, quote, max = Infinity) {
   const h = normalizeWithMap(hay);
   const code = /^(`+)\s?([^`][\s\S]*?)\s?\1$/.exec(String(quote || '').trim()); // a quote that is all inline code (part of a code line): its text is the code
   const parts = normalizeWithMap((code && !code[2].includes(code[1]) ? code[2] : String(quote || '')).replace(/\n+/g, ' ')).text.split(/\s*…\s*/).filter(Boolean);
-  if (!parts.length) return null;
+  if (!parts.length) return [];
   const head = parts[0];
-  const i = h.text.indexOf(head);
-  if (i < 0) return null;
-  let end = i + head.length;
-  if (parts.length > 1) {
-    const tail = parts[parts.length - 1];
-    const j = h.text.indexOf(tail, end);
-    if (j >= 0) end = j + tail.length;
+  const out = [];
+  for (let i = h.text.indexOf(head); i >= 0 && out.length < max; i = h.text.indexOf(head, i + 1)) {
+    let end = i + head.length;
+    if (parts.length > 1) {
+      const tail = parts[parts.length - 1];
+      const j = h.text.indexOf(tail, end);
+      if (j >= 0) end = j + tail.length;
+    }
+    out.push({ start: h.map[i], end: h.map[end - 1] + 1 });
   }
-  return { start: h.map[i], end: h.map[end - 1] + 1 };
+  return out;
+}
+
+/**
+ * The rendered words [from, to) that source line `line` holds in a block of lines {s, e}: locateLine the other way round.
+ * Null when the line is not in the block, or the source and the page do not count the same words (no way to tell).
+ */
+export function lineWordSpan(lines, block, line, renderedTotal, words = srcWords) {
+  const { s, e } = block;
+  if (!(line >= s && line <= e)) return null;
+  const counts = lines.slice(s - 1, e).map(words);
+  if (counts.reduce((a, b) => a + b, 0) !== renderedTotal) return null;
+  const from = counts.slice(0, line - s).reduce((a, b) => a + b, 0);
+  return { from, to: from + counts[line - s] };
+}
+
+/**
+ * Where a quote sits in a block of rendered text, when it may be there more than once ("A", "left"): the place that starts
+ * on the rendered words `span` (from lineWordSpan: the line the comment is on), else the nearest one; among equals, one
+ * that is whole words (the "A" that is a word, not the start of "A2"), else the first. No span: by whole words alone.
+ */
+export function pickQuote(hay, quote, span) {
+  const all = findQuotes(hay, quote);
+  if (all.length < 2) return all[0] || null;
+  const text = String(hay);
+  const wc = /[\p{L}\p{N}_]/u;
+  let best = null;
+  let bestKey = Infinity;
+  for (const m of all) {
+    const before = text.slice(0, m.start);
+    const w = wordCount(before) - (/\S$/.test(before) && /\S/.test(text[m.start] || '') ? 1 : 0); // started mid-word: that word's number
+    const d = !span ? 0 : w < span.from ? span.from - w : w >= span.to ? w - span.to + 1 : 0;
+    const part = (wc.test(text[m.start] || '') && wc.test(text[m.start - 1] || '')) || (wc.test(text[m.end - 1] || '') && wc.test(text[m.end] || ''));
+    const key = d * 2 + (part ? 1 : 0);
+    if (key < bestKey) { best = m; bestKey = key; }
+    if (!key) break;
+  }
+  return best;
 }
 
 /**

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diffLines, mixedSpan,
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, parseLinesParam, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, parseLinesParam, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, findQuotes, lineWordSpan, pickQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
 } from '../public/lib.js';
 
 test('parsePrRef accepts urls and short forms', () => {
@@ -1012,6 +1012,35 @@ test('inlineCode: a run of backticks longer than any inside, padded where the co
   assert.equal(inlineCode('`x'), '`` `x ``');
   assert.equal(inlineCode('a\n  b'), '`a b`');
 });
+test('pickQuote: a short quote that is in a paragraph more than once is the one on the line the comment is on, as a whole word', () => {
+  // Shaped like quiver#6 README L195: the line starts with "A2", ends with the word "A", and a later line starts with "A" too.
+  const lines = [
+    'A2 node health: built. States are active, quarantined and left. A',
+    'node that stops reporting is suspect, and a node that has left is gone.',
+    'A start the leader sent is taken back.',
+  ];
+  const hay = lines.join('\n'); // as the page draws the paragraph
+  const block = { s: 1, e: 3 };
+  const total = wordCount(hay);
+  assert.equal(findQuotes(hay, 'A').length, 3);
+  assert.equal(findQuote(hay, 'A').start, 0, 'the first match is the "A" of "A2": the bug');
+  const on = (line, q) => { const m = pickQuote(hay, q, lineWordSpan(lines, block, line, total)); return [hay.slice(0, m.start).split('\n').length, hay.slice(m.start, m.end), hay[m.end] || '']; };
+  assert.deepEqual(on(1, 'A'), [1, 'A', '\n'], 'L1: the word "A" that ends the line, not "A2"');
+  assert.deepEqual(on(3, 'A'), [3, 'A', ' ']);
+  assert.deepEqual(on(1, 'left'), [1, 'left', '.']);
+  assert.deepEqual(on(2, 'left'), [2, 'left', ' ']);
+  assert.deepEqual(on(2, 'node'), [2, 'node', ' '], 'not the "node" on line 1');
+  // the line's words: the page and the source count the same; when they do not, there is no telling, and no span
+  assert.deepEqual(lineWordSpan(lines, block, 2, total), { from: 11, to: 25 });
+  assert.equal(lineWordSpan(lines, block, 2, total + 1), null);
+  assert.equal(lineWordSpan(lines, block, 4, total), null);
+  // no span: the first whole-word match; one match: that one
+  assert.equal(hay.slice(0, pickQuote(hay, 'A', null).start).split('\n').length, 1);
+  assert.equal(pickQuote(hay, 'A', null).start, lines[0].length - 1);
+  assert.deepEqual(pickQuote(hay, 'gone', null), findQuote(hay, 'gone'));
+  assert.equal(pickQuote(hay, 'purple', null), null);
+});
+
 test('findQuote: a quote that is all inline code is looked for as the code', () => {
   const hay = 'orders = pd.read_csv("x.csv")';
   assert.deepEqual(findQuote(hay, '`read_csv`'), { start: 12, end: 20 });

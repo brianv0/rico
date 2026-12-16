@@ -1,5 +1,5 @@
 import {
-  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
+  parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, pickQuote, lineWordSpan, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
   formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
 } from './lib.js';
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
@@ -2467,13 +2467,27 @@ function domRange(root, start, end) {
   }
   return null;
 }
-/** Ranges for the exact words of a quote, looked for (paragraph by paragraph, in order) in the given blocks. */
-function quoteRanges(blocks, quote) {
+/**
+ * The rendered words that source line `line` holds in a block of view `v` (lineWordSpan), to tell which of a short quote's
+ * places ("A", "left") a comment is on. Null when there is no telling: no line, a merged block (two files' words), code.
+ */
+function lineSpan(v, block, line) {
+  if (!line || !v || !block.dataset.l || block.matches('.wmerge, .cmerge') || ['fence', 'diagram'].includes(block.dataset.k)) return null;
+  const lines = isRemoved(block) ? v.oldLines : v.lines;
+  if (!lines) return null;
+  const [a, z] = block.dataset.l.split('-').map(Number);
+  return lineWordSpan(lines, trimBlock(lines, a, z), line, wordCount(block.textContent), docOf(v).words);
+}
+/**
+ * Ranges for the exact words of a quote, looked for (paragraph by paragraph, in order) in the given blocks. `line`: the line
+ * the comment is on, where its first paragraph starts (a word that is in the block more than once is the one there).
+ */
+function quoteRanges(blocks, quote, v, line) {
   const out = [];
   let from = 0;
-  for (const part of quoteParts(quote)) {
+  for (const [k, part] of quoteParts(quote).entries()) {
     for (let i = from; i < blocks.length; i++) {
-      const hit = findQuote(blocks[i].textContent, part);
+      const hit = k === 0 && line ? pickQuote(blocks[i].textContent, part, lineSpan(v, blocks[i], line)) : findQuote(blocks[i].textContent, part);
       const r = hit && domRange(blocks[i], hit.start, hit.end);
       if (r) { out.push(r); from = i; break; }
     }
@@ -2498,7 +2512,17 @@ function hoverRanges(ranges) {
 function issueBlocks(th, path, leaves) {
   const q = parseQuote(th.msgs[0].body);
   if (q.path && q.path !== path) return null;
-  const hit = q.quote && leaves.find((l) => findQuote(l.e.textContent, q.quote));
+  // A short quote ("A", "left") is in many blocks: the one on the line the header names, else (the file moved on) the nearest
+  const at = q.lines && q.path === path ? q.lines.start : null;
+  const quoted = (l) => findQuote(l.e.textContent, q.quote);
+  let hit = null;
+  if (q.quote && at) {
+    hit = leaves.find((l) => overlaps(l.b, at, at) && quoted(l));
+    if (!hit) {
+      const dist = (l) => Math.abs(l.b.s - at);
+      hit = leaves.filter(quoted).reduce((a, b) => (!a || dist(b) < dist(a) ? b : a), null);
+    }
+  } else if (q.quote) hit = leaves.find(quoted);
   if (hit) return [hit.e];
   // No findable prose quote (a fenced code or diagram quote, or one shortened with "…"): the header Rico wrote,
   // **`path` L32–65**, still says which lines it is about. Lines are new-file lines: removed text is always in the diff.
@@ -2631,8 +2655,10 @@ function renderMargin() {
       it.card.classList.add('gone-stub');
       it.card.prepend(goneMark(cur, it.th));
     }
-    const q = parseQuote(it.th.msgs[0].body).quote; // outdated lines found no block of their own, so there is nothing exact to show
-    it.ranges = q && it.exact !== false ? quoteRanges(blocks, q) : [];
+    const pq = parseQuote(it.th.msgs[0].body);
+    const q = pq.quote; // outdated lines found no block of their own, so there is nothing exact to show
+    it.qline = pq.lines && pq.path === path ? pq.lines.start : (!it.th.mixed && it.start) || null; // the line the quote starts on: Rico's L-range header, else the thread's own (one that starts on the old side: none)
+    it.ranges = q && it.exact !== false ? quoteRanges(blocks, q, cur, it.qline) : [];
     it.card.addEventListener('mouseenter', () => { if (it.ranges.length) hoverRanges(it.ranges); else if (!it.whole) it.blocks.forEach((b) => b.classList.add('hl')); });
     it.card.addEventListener('mouseleave', () => { hoverRanges(null); it.blocks.forEach((b) => b.classList.remove('hl')); });
     cur.track.append(it.card);
@@ -4391,7 +4417,7 @@ function reorderCards() {
   for (const v of views.values()) for (const it of v.marginItems || []) { // the marks are found again from the quotes
     if (!it.ranges?.length) continue;
     const q = parseQuote(it.th.msgs[0].body).quote;
-    it.ranges = q ? quoteRanges(it.blocks, q) : [];
+    it.ranges = q ? quoteRanges(it.blocks, q, v, it.qline) : [];
   }
   paintQuoteHighlights();
 }
