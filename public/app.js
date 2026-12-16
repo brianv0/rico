@@ -207,9 +207,20 @@ if (window.DOMPurify) {
       const href = node.getAttribute('href');
       if (!href.startsWith('#') && state.pr) {
         const path = resolveRepoPath(fileDir(), href);
-        if (path) node.setAttribute('href', repoUrl('blob', path, href.includes('#') ? '#' + href.split('#').slice(1).join('#') : ''));
-        node.setAttribute('target', '_blank');
-        node.setAttribute('rel', 'noopener noreferrer');
+        const frag = href.includes('#') ? '#' + href.split('#').slice(1).join('#') : '';
+        if (path && views.has(path) && !views.get(path).file.ref && !href.split('#')[0].includes('?')) {
+          // a document of this pull request (this one too, by its name): its page here, where its changes are, at the place the
+          // link names. Followed in the page (docLink); a new tab or window opens this page there. (?plain=1 and such are GitHub's.)
+          // Not a file the review only reads beside the change (a reference): those come in later, and a link should not
+          // go one place or the other by when the page drew it.
+          node.setAttribute('href', urlFor(path, decodeFragment(frag)));
+          node.removeAttribute('target');
+          node.removeAttribute('rel');
+        } else {
+          if (path) node.setAttribute('href', repoUrl('blob', path, (/\?[^#]*/.exec(href) || [''])[0] + frag)); // any other file of the repo: on GitHub, at the PR's head
+          node.setAttribute('target', '_blank');
+          node.setAttribute('rel', 'noopener noreferrer');
+        }
       }
     }
     if (node.tagName === 'IMG' && node.hasAttribute('src')) {
@@ -412,13 +423,17 @@ function syncUrl(filename, push = false) {
   if (push && !samePr(hereAt(), state.pr)) history.pushState(null, '', url);
   else history.replaceState(history.state, '', url); // (keeps the entry's mark: see setHeadingLink)
 }
-/** The address of the PR (or commit) with this file open, and the place in it the address bar points at (state.slug). */
-function urlFor(filename) {
+/**
+ * The address of the PR (or commit) with this file open, and the place in it the address bar points at (state.slug). With
+ * `place` (decoded; '' for none): a link to that place in the file, as a document's link to it is written (see docLink).
+ */
+function urlFor(filename, place) {
   const p = state.pr;
+  const link = place !== undefined;
   // a commit opened from a branch keeps the branch in its link, so it can follow the branch later (see refreshComments)
-  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(filename && state.linked?.path === filename ? { lines: state.linked.from === state.linked.to ? String(state.linked.from) : `${state.linked.from}-${state.linked.to}` } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
+  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(!link && filename && state.linked?.path === filename ? { lines: state.linked.from === state.linked.to ? String(state.linked.from) : `${state.linked.from}-${state.linked.to}` } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
   const q = params.size ? '?' + params : '';
-  const hash = state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : ''; // a link to a heading belongs to its file
+  const hash = link ? (place ? '#' + encodeURIComponent(place) : '') : state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : ''; // a link to a heading belongs to its file
   return (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number })) + q + hash;
 }
 
@@ -905,15 +920,18 @@ async function loadView(v) {
   await v.loading;
 }
 
+/** In a review flow: keep the step if it is about this file, else the file's own step; a list step gives way to the file. */
+function stepToFile(filename) {
+  const fl = state.flow;
+  if (!fl?.on) return;
+  const here = fl.steps.find((x) => x.id === fl.curId);
+  if (!here || here.path !== filename) { const st = stepForPath(fl.steps, filename, null); if (st) { fl.curId = st.id; fl.opened.add(st.id); } }
+}
 async function openFile(filename) {
   const v = views.get(filename);
   if (!v) return;
   hideComposer();
-  const fl = state.flow;
-  if (fl?.on) { // keep the step if it is about this file, else the file's own step; a list step gives way to the file
-    const here = fl.steps.find((x) => x.id === fl.curId);
-    if (!here || here.path !== filename) { const st = stepForPath(fl.steps, filename, null); if (st) { fl.curId = st.id; fl.opened.add(st.id); } }
-  }
+  stepToFile(filename);
   v.card.classList.remove('collapsed');
   if (!v.loaded) {
     status('Loading file…');
@@ -1641,10 +1659,12 @@ function closeLinkPop(refocus = false) {
   if (refocus && a.isConnected) a.focus();
 }
 const showUrl = (u) => u.replace(/^https?:\/\//, '');
+// A link to a document of this pull request reads as the path and place it names, not as this page's address (urlFor).
+const showLink = (u) => { const d = docLink(u); return d ? d.path + (d.fragment ? '#' + d.fragment : '') : u; };
 // One URL's diff (only the changed segments marked), against what it is now.
 function urlDiffEl(old, now) {
   const d = el('div', 'lp-d');
-  const parts = urlDiff(old, now);
+  const parts = urlDiff(showLink(old), showLink(now));
   if (parts[0]?.k === '=' && /^https?:\/\//.test(parts[0].t)) parts[0] = { k: '=', t: showUrl(parts[0].t) }; // the scheme says nothing when both have it
   for (const p of parts) d.append(p.k === '=' ? p.t : el(p.k === '-' ? 'del' : 'ins', null, p.t));
   return d;
@@ -1652,7 +1672,14 @@ function urlDiffEl(old, now) {
 function urlRow(label, url, cls, from = null) {
   const r = el('div', 'lp-row ' + cls);
   r.append(el('b', null, label));
-  if (from && url.startsWith('#') && fragmentTarget(viewOfNode(from), decodeFragment(url))) { // a place in this file: followed in the page, as the link itself would be
+  const doc = docLink(url);
+  if (doc) { // a document of this pull request: followed in the page, as the link itself would be
+    const l = el('a', null, showLink(url));
+    l.href = url;
+    l.title = showLink(url);
+    l.addEventListener('click', (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); closeLinkPop(); goToDoc(doc.path, doc.fragment); });
+    r.append(l, el('span', 'lp-go', '→'));
+  } else if (from && url.startsWith('#') && fragmentTarget(viewOfNode(from), decodeFragment(url))) { // a place in this file: followed in the page, as the link itself would be
     const l = el('a', null, url);
     l.href = url;
     l.title = url;
@@ -2940,27 +2967,68 @@ async function goToSlug(fragment, prefer) {
   }
   return false;
 }
+/** A link in a comment on a phone's threads screen: that screen gives its history entry back before the link adds one. */
+async function leavePhoneScreen() {
+  if (!phone.isOpen()) return;
+  await new Promise((done) => {
+    const fin = () => { clearTimeout(timer); removeEventListener('popstate', fin); done(); };
+    const timer = setTimeout(fin, 500);
+    addEventListener('popstate', fin);
+    phone.close();
+  });
+}
+/** A link to a place that is not there goes nowhere on GitHub either: say so, as a reviewer would want to know. */
+function noPlace(v, fragment) {
+  const msg = `Nothing in ${v.file.filename.split('/').pop()} is named #${fragment}: this link goes nowhere, on GitHub too.`;
+  status(msg);
+  setTimeout(() => { if ($('#status').textContent === msg) status(''); }, 6000);
+}
 /** Follow a link inside this file (#…) within the page: the address bar's own path names the PR, so the browser must not. */
 async function goToFragment(v, href) {
   const fragment = decodeFragment(href);
   const t = fragmentTarget(v, fragment);
-  if (t && phone.isOpen()) { // a link in a comment on a phone's threads screen: that screen gives its history entry back first
-    await new Promise((done) => {
-      const fin = () => { clearTimeout(timer); removeEventListener('popstate', fin); done(); };
-      const timer = setTimeout(fin, 500);
-      addEventListener('popstate', fin);
-      phone.close();
-    });
-  }
-  if (!t) { // a link to nowhere goes nowhere on GitHub too: say so, as a reviewer would want to know
-    const msg = `Nothing in ${v.file.filename.split('/').pop()} is named #${fragment}: this link goes nowhere, on GitHub too.`;
-    status(msg);
-    setTimeout(() => { if ($('#status').textContent === msg) status(''); }, 6000);
-    return;
-  }
+  if (!t) return noPlace(v, fragment);
+  await leavePhoneScreen();
   setHeadingLink(v.file.filename, t.name, true); // (before scrolling: the entry the reader leaves keeps where they were)
   showTarget(t);
 }
+/** A link to a document of this pull request, as the page writes one (urlFor): {path, fragment} (decoded), or null for any other. */
+function docLink(href) {
+  if (!state.pr || !href || href.startsWith('#')) return null;
+  let u;
+  try { u = new URL(href, location.href); } catch { return null; }
+  if (u.origin !== location.origin || !samePr(parsePrPath(u.pathname) || parseCommitPath(u.pathname) || parseBranchPath(u.pathname), state.pr)) return null;
+  const path = u.searchParams.get('file');
+  return path && views.has(path) ? { path, fragment: decodeFragment(u.hash) } : null;
+}
+/**
+ * Follow a link to a document of this pull request (another one, or this one by its name): open it here, where its changes are,
+ * and go to the place the link names, found as in the page (fragmentTarget). A step Back undoes, as for a link within a file.
+ */
+async function goToDoc(path, fragment) {
+  const v = views.get(path);
+  if (!v) return;
+  await leavePhoneScreen();
+  if (!v.loaded) {
+    status('Loading file…');
+    try { await loadView(v); } catch (e) { status(e.message, true); return; }
+    status('');
+  }
+  const t = fragment ? fragmentTarget(v, fragment) : null;
+  setHeadingLink(path, t ? t.name : '', true); // (before scrolling: the entry the reader leaves keeps where they were)
+  await openFile(path);
+  if (t) showTarget(t);
+  else if (fragment) noPlace(v, fragment); // the file opens at its top
+}
+// (anywhere: in a document, a comment, a phone's screens; a click something else handled, or a modified one, is not ours)
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.('a[href]');
+  const l = a && !a.target && docLink(a.getAttribute('href'));
+  if (!l) return;
+  e.preventDefault();
+  goToDoc(l.path, l.fragment);
+});
 const slugInHash = () => decodeFragment(location.hash);
 window.addEventListener('hashchange', () => {
   if (history.state?.ricoPlace) return; // Back or Forward between places a link went to: the browser puts the page back as it was
@@ -5043,9 +5111,12 @@ initSuggest({ input: $('#pr'), list: $('#pr-list'), onPick: (ref) => { $('#pr').
 // Back / Forward to another PR (or to the start page): load what the address bar now names. A fragment change within
 // the same PR is not a new page.
 window.addEventListener('popstate', () => {
-  if (state.pr && samePr(hereAt(), state.pr)) { // Back or Forward in this PR: the place the address bar now points at, if any
+  if (state.pr && samePr(hereAt(), state.pr)) { // Back or Forward in this PR: the file and the place the address bar now points at
+    const file = new URLSearchParams(location.search).get('file');
     state.slug = slugInHash().includes('=') ? '' : slugInHash();
-    state.slugFile = state.slug ? new URLSearchParams(location.search).get('file') : null;
+    state.slugFile = state.slug ? file : null;
+    const v = file && views.get(file);
+    if (v?.loaded && v !== cur) { stepToFile(file); use(v); renderFiles(); renderSpecBar(); renderFlowPanel(); } // (the browser puts the scroll back)
     return;
   }
   location.reload();

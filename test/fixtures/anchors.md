@@ -51,6 +51,17 @@ A paragraph marked by name.
 
 <span id="by-id">A span marked by id.</span>
 
+## Elsewhere
+
+- [The notes](notes.md)
+- [Findings, in the notes](./notes.md#findings)
+- [The lab note, as GitHub writes it](notes.md#user-content-fn-lab)
+- [Ärger und Öl](slugs.md#%C3%A4rger-und-%C3%B6l)
+- [This file, by its name](anchors.md#setup-1)
+- [A place the notes do not have](notes.md#nowhere)
+- [The readme, not in this change](../README.md#install)
+- [The notes, as text](notes.md?plain=1#L3)
+
 A claim that needs a source.[^1] Another one.[^note]
 
 [^1]: The first footnote.

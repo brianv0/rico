@@ -14,7 +14,7 @@ Nothing grew.[^lab]
 
 ## Next
 
-Sample again in spring.
+Sample again in spring, as in [the setup](anchors.md#setup).
 
 [^twice]: Once in May, once in June.
 [^lab]: Measured in the lab.

@@ -47,8 +47,8 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   **Viewed** checkbox (collapses the file, remembered in this browser), and a **Rendered / Clean / Source diff** toggle.
 - **Rendered view** uses GitHub's own markdown CSS (`github-markdown-css`) and highlight.js's GitHub themes, light
   and dark. It also does what GitHub's renderer does: task lists, `> [!NOTE]` alerts, heading permalinks, aligned
-  tables, `<details>` and other raw HTML (sanitized with DOMPurify), relative links to the file on GitHub at the
-  PR's head commit, relative images served from it.
+  tables, footnotes (`[^1]`), `<details>` and other raw HTML (sanitized with DOMPurify), relative links (see *Links* below),
+  relative images served from the PR's head commit.
 - **Math**, as GitHub writes it: `$inline$`, `` $`inline`$ `` (for TeX that markdown would otherwise read), `$$display$$` in a
   paragraph or on lines of its own, and ` ```math ` fences. `$5 and $10` stays text (a closing `$` is never followed by a digit),
   as does `\$`. MathJax 3 draws them in the browser, as on GitHub, so the same commands work and the same ones fail: `\ce{H2O}`
@@ -288,9 +288,24 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
 - **Agent signals.** The header lists what the PR's own data says: a branch like `claude/…`, a bot author, commits with
   `Co-Authored-By`/`Assisted-by`/`Generated-by` trailers from an AI tool, and a `*-Session` link if a trailer holds a URL. It lists what
   it found and never says a PR is “human-written”.
-- **Heading links.** Clicking a heading's permalink icon (or a `#heading` link in the text) scrolls there and puts `#heading` in the address bar,
-  so the link can be shared: opening `…/6/abc1234?file=docs/plan.md#out-of-scope` lands on that heading, below the sticky bars (a link without
-  `?file=` finds the first file that has it; one that matches nothing is dropped).
+- **Links.** A link goes where it goes on GitHub, and stays in Rico when what it points at is in the change:
+  - `#place` in the same file scrolls there, below the sticky bars, and puts `#place` in the address bar. Places are named as GitHub
+    names them, so a link written against github.com finds its place: heading ids are GitHub's (`Plugs & sockets` is `#plugs--sockets`,
+    a second `Setup` is `#setup-1`, an `<h2>` written as HTML counts too), and so are an `<a name>` or `id="…"` in the file's HTML,
+    footnotes (`#fn-1`, and each note's arrow back), GitHub's own `#user-content-…` form, a link in other capitals, and `#top`. A place
+    folded into a closed `<details>` opens it. Checked against GitHub's own rendering of `test/fixtures/slugs.md`.
+  - A link to another document of the change (`guide.md#setup`, `../README.md`) gets Rico's address for it and opens it here, where its
+    changes are, at the place it names. Any other file of the repository opens on GitHub, at the PR's head commit, in a new tab (as do
+    GitHub's own views, like `?plain=1`, and the unchanged files a review flow reads beside the change). An AsciiDoc `xref:` to another
+    file points at its `.html`, as it does on GitHub, unless the document sets the usual `:outfilesuffix: .adoc`.
+  - Following a link is a step **Back** undoes: Back returns to the link, in the file it was in, and Forward to the place. Ctrl/Cmd-click
+    opens the place in a new tab. A link to a place that is not there leaves the page where it is and says so: it goes nowhere on GitHub
+    either. On a phone, a link in a comment closes the threads screen first.
+  - Opening `…/6/abc1234?file=docs/plan.md#out-of-scope` lands on that place (a link without `?file=` finds the first file that has
+    it; one that matches nothing is dropped). Clicking a heading's permalink icon puts its link in the address bar, to share it.
+- **Footnotes** are drawn as GitHub draws them: a bracketed number that goes to the note, the notes at the end of the page, numbered in
+  the order they are first referred to, with an arrow back to each place that refers to them. A note nothing refers to is not drawn
+  (GitHub leaves it out too), so *Not shown on the page* lists it.
 - **Front matter** (`---` at the top of a skill, a rule, a template) renders as a table of keys and values, not a divider and a paragraph.
 - **Ids.** OpenSpec's `- [ ] 2.3` in `tasks.md` defines `Task 2.3`, and `### Requirement: <name>` defines that requirement (linked
   where the full phrase appears).
@@ -398,7 +413,8 @@ RICO_POST=1 REAL_PR=1 bash e2e/desktop/run.sh   # same, but posts a real review 
 - GitHub doesn't document that a multi-line comment may span hunks, but it accepts one on either side of the diff (checked
   against github.com, hunks far apart included), so Rico posts them. A suggestion is still kept to one hunk.
 - The Conversation, Commits and Checks tabs open on GitHub; Rico only reviews files.
-- No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes or footnotes.
+- No expandable hidden context between hunks in the Source diff view yet, no emoji shortcodes. Footnote labels are matched as written
+  (`[^Note]` is not `[^note]`); inline notes (`^[…]`) are not GitHub's and stay text.
 - Mermaid element mapping covers flowcharts and sequence diagrams; other types comment on the whole block.
 - Math: a changed formula is marked whole, not the part of it that changed, and a changed display formula is drawn twice (old
   above new). A comment's highlight on words inside a formula is not drawn (the formula's block is).

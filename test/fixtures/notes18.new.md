@@ -14,7 +14,7 @@ Nothing grew.[^lab] Some moss came back.[^moss]
 
 ## Next
 
-Sample again in spring.
+Sample again in spring, as in [the setup](anchors.md#setup-1).
 
 [^twice]: Once in May, once in June, once in July.
 [^lab]: Measured in the lab.

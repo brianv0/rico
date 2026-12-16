@@ -32,6 +32,7 @@ const pr = (q = '') => `http://127.0.0.1:${PORT}/github.com/acme/docs/pull/18/ch
 const card = (p) => `.file-card[data-path="${p}"]`;
 const ANCHORS = card('docs/anchors.md');
 const NOTES = card('docs/notes.md');
+const linkIn = (c, name) => page.locator(c).getByRole('link', { name, exact: true });
 
 async function open(url) {
   await page?.close();
@@ -233,6 +234,109 @@ try {
     await page.click(`${ANCHORS} .thread a[href="#user-content-fn-1"]`);
     await page.waitForFunction(() => document.querySelector('.spec-flash'), null, { timeout: 3000 });
     assert.equal((await landed()).hash, '#fn-1');
+  });
+
+  await step('a link to another document of this change has this page\'s address for it; one to a file outside the change goes to GitHub', async () => {
+    await open(pr('?file=docs/anchors.md'));
+    await waitLoaded('docs/anchors.md');
+    const links = await R((c) => Object.fromEntries([...document.querySelectorAll(`${c} h2[data-slug="elsewhere"] + ul a`)].map((a) => [a.textContent, [a.getAttribute('href'), a.getAttribute('target')]])), ANCHORS);
+    const here = '/github.com/acme/docs/pull/18/changes?file=';
+    assert.deepEqual(links['The notes'], [`${here}docs%2Fnotes.md&at=a18a18a`, null]);
+    assert.deepEqual(links['Findings, in the notes'], [`${here}docs%2Fnotes.md&at=a18a18a#findings`, null]);
+    assert.deepEqual(links['The lab note, as GitHub writes it'], [`${here}docs%2Fnotes.md&at=a18a18a#user-content-fn-lab`, null]);
+    assert.deepEqual(links['Ärger und Öl'], [`${here}docs%2Fslugs.md&at=a18a18a#%C3%A4rger-und-%C3%B6l`, null]);
+    assert.deepEqual(links['This file, by its name'], [`${here}docs%2Fanchors.md&at=a18a18a#setup-1`, null]);
+    assert.deepEqual(links['The readme, not in this change'], ['https://github.com/acme/docs/blob/a18a18a18a18a1/README.md#install', '_blank']); // at the PR's head, as before
+    assert.deepEqual(links['The notes, as text'], ['https://github.com/acme/docs/blob/a18a18a18a18a1/docs/notes.md?plain=1#L3', '_blank']); // GitHub's own views stay GitHub's
+  });
+
+  await step('it opens that document here, at the place it names; Back returns to the link, in the file it was in', async () => {
+    const cases = [
+      ['Findings, in the notes', 'docs/notes.md', 'H2', /^Findings$/, 'findings'],
+      ['The lab note, as GitHub writes it', 'docs/notes.md', 'LI', /^Measured in the lab\./, 'fn-lab'],
+      ['Ärger und Öl', 'docs/slugs.md', 'H2', /^Ärger und Öl$/, 'ärger-und-öl'],
+      ['This file, by its name', 'docs/anchors.md', 'H2', /^Setup$/, 'setup-1'],
+    ];
+    for (const [text, file, tag, re, hash] of cases) {
+      await R(() => { for (const e of document.querySelectorAll('.spec-flash')) e.classList.remove('spec-flash'); });
+      await linkIn(ANCHORS, text).scrollIntoViewIfNeeded();
+      const y0 = await R(() => Math.round(scrollY));
+      await linkIn(ANCHORS, text).click();
+      await page.waitForFunction(() => document.querySelector('.spec-flash'), null, { timeout: 5000 });
+      const l = await landed();
+      assert.equal(l.tag, tag, text);
+      assert.match(l.text, re, text);
+      assert.equal(l.hash, '#' + hash, text);
+      assert.ok(l.shown && !l.removed, `${text}: ${JSON.stringify(l)}`);
+      assert.equal(await R(() => window.__rico.state.file.filename), file, text);
+      assert.equal(new URL(page.url()).searchParams.get('file'), file, text);
+      await page.goBack();
+      await page.waitForFunction(() => new URLSearchParams(location.search).get('file') === 'docs/anchors.md' && !location.hash);
+      await page.waitForTimeout(300);
+      assert.equal(await R(() => Math.round(scrollY)), y0, `${text}: back at the link`);
+      assert.equal(await R(() => window.__rico.state.file.filename), 'docs/anchors.md', `${text}: the file it was in is the open one again`);
+      assert.match(await R(() => document.querySelector('#files [aria-current="true"]')?.textContent || ''), /anchors\.md/, `${text}: the file tree says so too`);
+    }
+  });
+
+  await step('a link to a document with no place, or a place it does not have, opens the document at its top', async () => {
+    for (const [text, msg] of [['The notes', null], ['A place the notes do not have', /Nothing in notes\.md is named #nowhere/]]) {
+      await unflash();
+      await linkIn(ANCHORS, text).click();
+      await page.waitForFunction(() => window.__rico.state.file.filename === 'docs/notes.md');
+      await page.waitForTimeout(200);
+      const r = await R((c) => { const card = document.querySelector(c); return { top: Math.round(card.getBoundingClientRect().top - document.querySelector('.toolbar-in').getBoundingClientRect().bottom), hash: location.hash }; }, NOTES);
+      assert.ok(r.top >= 0 && r.top <= 60, `${text}: the card's top is just under the toolbar (${r.top})`);
+      assert.equal(r.hash, '', text);
+      if (msg) assert.match(await page.textContent('#status'), msg);
+      await page.goBack();
+      await page.waitForFunction(() => new URLSearchParams(location.search).get('file') === 'docs/anchors.md');
+    }
+  });
+
+  await step('Ctrl/Cmd-click on a link to another document opens a new tab of this page there', async () => {
+    const [tab] = await Promise.all([ctx.waitForEvent('page'), linkIn(ANCHORS, 'Findings, in the notes').click({ modifiers: ['ControlOrMeta'] })]);
+    await tab.waitForFunction(() => window.__rico?.state.slugFile === 'docs/notes.md' && window.__rico.state.slug === 'findings', null, { timeout: 10000 });
+    assert.equal(await tab.evaluate(() => window.__rico.state.file.filename), 'docs/notes.md');
+    await tab.close();
+    assert.equal(await R(() => window.__rico.state.file.filename), 'docs/anchors.md'); // this tab stayed where it was
+  });
+
+  await step('a link to another document whose place changed: the box says what it was and is, and goes there', async () => {
+    const changed = page.locator(`${NOTES} a.lchg`, { hasText: 'the setup' }).filter({ visible: true });
+    await changed.scrollIntoViewIfNeeded();
+    await changed.click();
+    await page.locator('.lpop').waitFor();
+    assert.equal(await page.locator('.lpop .lp-d').innerText(), 'docs/anchors.md#setup-1'); // the path and the place, not this page's address
+    assert.equal(await page.locator('.lpop .lp-d ins').innerText(), '-1');
+    assert.equal(await page.locator('.lpop .lp-row.was a').innerText(), 'docs/anchors.md#setup');
+    await unflash();
+    await page.locator('.lpop .lp-row.now a').click();
+    await page.waitForFunction(() => document.querySelector('.spec-flash'), null, { timeout: 5000 });
+    const l = await landed();
+    assert.equal(l.hash, '#setup-1');
+    assert.equal(await R(() => window.__rico.state.file.filename), 'docs/anchors.md');
+    assert.equal(await page.locator('.lpop').count(), 0);
+  });
+
+  await step('a link to a file the review reads beside the change (a reference) goes to GitHub, whenever the page is drawn', async () => {
+    // (references are found after the documents are first drawn: the link went to GitHub, then to Rico once redrawn)
+    await page?.close();
+    page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(/\/api\/file\?.*plan\.md/, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()) + '\n\nRead [the spec](spec.md#overview) and [the tasks](tasks.md) first.\n' });
+    });
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/8`);
+    const PLAN = 'specs/001-login/plan.md';
+    await page.waitForFunction((p) => window.__rico.state.spec?.refs.length === 3 && window.__rico.views.get(p)?.loaded, PLAN, { timeout: 10000 });
+    const hrefs = () => R((p) => Object.fromEntries([...window.__rico.views.get(p).doc.querySelectorAll('a')].filter((a) => /^the (spec|tasks)$/.test(a.textContent)).map((a) => [a.textContent, a.getAttribute('href')])), PLAN);
+    const want = { 'the spec': 'https://github.com/acme/docs/blob/a8a8a8a8a8a8a8/specs/001-login/spec.md#overview', 'the tasks': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Ftasks.md&at=a8a8a8a' };
+    assert.deepEqual(await hrefs(), want, 'first drawn');
+    await R(() => window.__rico.setMergeWords(false));
+    await page.waitForFunction((p) => window.__rico.views.get(p).doc.querySelector('a'), PLAN);
+    assert.deepEqual(await hrefs(), want, 'drawn again, the references now known');
   });
 
   await step('on a phone, a link in a comment closes the threads screen and goes there; Back returns to the text', async () => {
