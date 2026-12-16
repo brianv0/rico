@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diffLines, mixedSpan,
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, parseLinesParam, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, parseLinesParam, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals,
+  githubSlug, uniqueSlug, decodeFragment, fragmentNames, pickTarget
 } from '../public/lib.js';
+import fs from 'node:fs';
 
 test('parsePrRef accepts urls and short forms', () => {
   const want = { owner: 'o', repo: 'r.x', number: 12 };
@@ -998,4 +1000,60 @@ test('pixelDiff: a pixel changed when a channel moved by more than the tolerance
   assert.deepEqual(pixelDiff(px(0, 0, 0, 255, 10, 10, 10, 255), px(20, 0, 0, 255, 10, 10, 200, 255)), { changed: 1, total: 2 }); // 20 is within 24
   assert.deepEqual(pixelDiff(px(0, 0, 0, 255), px(0, 0, 0, 0)), { changed: 1, total: 1 }); // transparency counts
   assert.deepEqual(pixelDiff(px(0, 0, 0, 255), px(5, 0, 0, 255), 0), { changed: 1, total: 1 });
+});
+
+// GitHub's ids for the headings of test/fixtures/slugs.md, read from GitHub's own rendering of it (slugs.github.html), against
+// the heading's text as Rico's page has it (a formula's source; `:tada:` as written, which is what GitHub's id is made from).
+test('githubSlug and uniqueSlug give the ids GitHub gave the headings of slugs.md', () => {
+  const html = fs.readFileSync(new URL('./fixtures/slugs.github.html', import.meta.url), 'utf8');
+  const ids = [...html.matchAll(/<a id="user-content-([^"]*)" class="anchor"/g)].map((m) => m[1]);
+  const texts = ['Heading ids, as GitHub makes them', 'Q&A', 'Plugs & sockets', 'Two  spaces', 'Setup', 'Setup', 'setup-1', 'Setup',
+    'The $x$ value', 'The $`y`$ value', 'Ärger und Öl', 'Привет non-latin 你好', 'Emoji :tada: here 🎉', 'code and em and link',
+    'Foo_bar-baz.qux (1)', 'Tab\there', 'Image  after', 'Inline html and  comment', 'Entity & © A', 'Café', 'İstanbul ΣΑΣ ǅ',
+    '‿connector‿ —dash– ½ ① ²', 'über-größe', 'Trailing hashes', '-', 'Escaped # hash and *star*', 'struck and bold',
+    'With a name inside', 'A ref link here', 'Inside details', 'Raw HTML heading', 'Raw with id', 'Raw with name'];
+  assert.equal(ids.length, texts.length);
+  const seen = new Map();
+  assert.deepEqual(texts.map((t) => uniqueSlug(seen, githubSlug(t))), ids);
+});
+
+test('githubSlug: one dash for each space, punctuation and symbols dropped, letters lowercased one by one', () => {
+  assert.equal(githubSlug('Plugs & sockets'), 'plugs--sockets');
+  assert.equal(githubSlug('Q&A'), 'qa');
+  assert.equal(githubSlug('ΣΑΣ'), 'σασ'); // (String#toLowerCase would end it with ς)
+  assert.equal(githubSlug('Step ½ ①'), 'step--'); // digits that are not decimal digits are dropped too
+  assert.equal(githubSlug(' Padded '), '-padded-'); // raw HTML can have spaces at the ends: GitHub keeps them
+});
+
+test('uniqueSlug numbers repeats and steps over a number a heading already has', () => {
+  const seen = new Map();
+  assert.deepEqual(['a', 'a', 'a-1', 'a', 'a-2', 'b'].map((s) => uniqueSlug(seen, s)), ['a', 'a-1', 'a-1-1', 'a-2', 'a-2-1', 'b']);
+});
+
+test('decodeFragment and fragmentNames: decoded, and without GitHub\'s user-content- prefix', () => {
+  assert.equal(decodeFragment('#%C3%A4rger-und-%C3%B6l'), 'ärger-und-öl');
+  assert.equal(decodeFragment('#100%'), '100%'); // does not decode: as written
+  assert.equal(decodeFragment(''), '');
+  assert.deepEqual(fragmentNames('setup'), ['setup']);
+  assert.deepEqual(fragmentNames('user-content-fn-1'), ['user-content-fn-1', 'fn-1']);
+  assert.deepEqual(fragmentNames('User-Content-Caps'), ['User-Content-Caps', 'Caps']);
+  assert.deepEqual(fragmentNames('user-content-'), ['user-content-']); // nothing after it: the name is what is written
+});
+
+test('pickTarget: exact before ignoring case, the file as it is before removed text, nothing for an empty name', () => {
+  const t = [{ names: ['setup'], away: true }, { names: ['Setup'] }, { names: ['setup', 'other'] }, { names: [''] }];
+  assert.equal(pickTarget(['setup'], t), 2); // exact, and not removed
+  assert.equal(pickTarget(['Setup'], t), 1);
+  assert.equal(pickTarget(['SETUP'], t), 1); // ignoring case: the first one still there
+  assert.equal(pickTarget(['other'], t), 2);
+  assert.equal(pickTarget(['user-content-setup', 'setup'], t), 2); // the second name, exactly, before the first ignoring case
+  assert.equal(pickTarget(['gone'], [{ names: ['gone'], away: true }]), 0); // only in removed text: still found
+  assert.equal(pickTarget([''], t), -1);
+  assert.equal(pickTarget(['nowhere'], t), -1);
+});
+
+test('srcWords: a footnote\'s [^label]: is no word of its text', () => {
+  assert.equal(srcWords('[^1]: The first footnote.'), 3);
+  assert.equal(srcWords('   [^note]: Named.'), 1);
+  assert.equal(srcWords('A claim.[^1] Another.'), 3); // a reference is part of the word it follows
 });

@@ -213,7 +213,7 @@ export function wordCount(text) {
 export function srcWords(line) {
   let s = String(line);
   for (;;) {
-    const next = s.replace(/^\s*(?:>|[-*+]|\d+[.)])\s+/, '').replace(/^\s*#{1,6}\s+/, '').replace(/^\s*\[[ xX]\]\s+/, '');
+    const next = s.replace(/^\s*(?:>|[-*+]|\d+[.)])\s+/, '').replace(/^\s*#{1,6}\s+/, '').replace(/^\s*\[[ xX]\]\s+/, '').replace(/^\s*\[\^[^\]\s]+\]:\s*/, ''); // (and a footnote's [^1]:)
     if (next === s) break;
     s = next;
   }
@@ -879,6 +879,63 @@ export function statBlocks(additions, deletions) {
   if (deletions > 0 && r === 0) r = 1;
   while (g + r > 5) { if (g >= r) g--; else r--; }
   return 'g'.repeat(g) + 'r'.repeat(r) + 'n'.repeat(5 - g - r);
+}
+
+// ----- links inside a document (#heading, #a-name, #user-content-fn-1) -----
+// Checked against GitHub's own rendering of test/fixtures/slugs.md (test/fixtures/slugs.github.html).
+
+/**
+ * GitHub's id for a heading that reads `text` (its text as the page has it: a formula's source, no image's alt): letters,
+ * marks, decimal digits, joiners like `_`, `-` and spaces are kept and everything else is dropped; then each space becomes a
+ * `-`, one for one (`Plugs & sockets` is `plugs--sockets`). Letters are lowercased one at a time, as GitHub does (`ΣΑΣ` is `σασ`).
+ */
+export function githubSlug(text) {
+  let s = '';
+  for (const ch of String(text)) s += ch.toLowerCase();
+  return s.replace(/[^\p{L}\p{M}\p{Nd}\p{Pc}\- ]/gu, '').replace(/ /g, '-');
+}
+
+/**
+ * The id a heading gets on its page: a repeat is numbered -1, -2…, and a number some heading already has as its own id is
+ * passed over (`Setup`, `Setup`, `setup-1` are setup, setup-1, setup-1-1). `seen`: a Map, one for each rendered document.
+ */
+export function uniqueSlug(seen, slug) {
+  let out = slug;
+  while (seen.has(out)) { seen.set(slug, seen.get(slug) + 1); out = `${slug}-${seen.get(slug)}`; }
+  seen.set(out, 0);
+  return out;
+}
+
+/** A link's #fragment as the name it stands for: decoded, or as written when it does not decode (as GitHub's page reads it). */
+export function decodeFragment(hash) {
+  const f = String(hash || '').replace(/^#/, '');
+  try { return decodeURIComponent(f); } catch { return f; }
+}
+
+/**
+ * The names a fragment (decoded) can stand for, in the order GitHub's page tries them: itself, then without the `user-content-`
+ * GitHub puts before every id in a document (a link copied from github.com's HTML has it).
+ */
+export const fragmentNames = (name) => (/^user-content-./i.test(name) ? [name, name.slice('user-content-'.length)] : [name]);
+
+/**
+ * Which target a link's fragment names. `targets`: [{names: string[], away: boolean}] in document order (`away`: drawn from the
+ * old file, as removed). A name that matches exactly wins over one that matches only ignoring case, as on GitHub (which lowercases
+ * the ids of a document's HTML, so `#Caps` must still find `caps`); a target in the file as it is now wins over a removed one.
+ * -> its index, or -1
+ */
+export function pickTarget(names, targets) {
+  for (const fold of [false, true]) {
+    const same = fold ? (a, b) => a.toLowerCase() === b.toLowerCase() : (a, b) => a === b;
+    for (const n of names) {
+      if (!n) continue;
+      for (const away of [false, true]) {
+        const i = targets.findIndex((t) => !!t.away === away && t.names.some((x) => x && same(x, n)));
+        if (i >= 0) return i;
+      }
+    }
+  }
+  return -1;
 }
 
 /** GitHub's anchor for a file in the "Files changed" page: #diff-<sha256 of the path>. */

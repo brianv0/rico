@@ -11,6 +11,8 @@ export function vendorFiles(NM) {
     '/vendor/hljs-light.css': path.join(NM, '@highlightjs', 'cdn-assets', 'styles', 'github.min.css'),
     '/vendor/hljs-dark.css': path.join(NM, '@highlightjs', 'cdn-assets', 'styles', 'github-dark.min.css'),
     '/vendor/purify.js': path.join(NM, 'dompurify', 'dist', 'purify.min.js'),
+    // footnotes ([^1]), as GitHub renders them: app.js draws them with GitHub's markup
+    '/vendor/markdown-it-footnote.js': path.join(NM, 'markdown-it-footnote', 'dist', 'markdown-it-footnote.min.js'),
     '/vendor/viz.js': path.join(NM, '@viz-js', 'viz', 'dist', 'viz.js'),
     '/vendor/mermaid.js': path.join(NM, 'mermaid', 'dist', 'mermaid.min.js'),
     // AsciiDoc files (public/asciidoc.js): Asciidoctor.js's browser build, one ES module with no imports, loaded on first use

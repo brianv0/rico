@@ -1,6 +1,7 @@
 import {
   parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
   formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
+  githubSlug, uniqueSlug, decodeFragment, fragmentNames, pickTarget,
 } from './lib.js';
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
 import { renderAsciidoc, adocWords, adocCode } from './asciidoc.js';
@@ -44,6 +45,27 @@ const gfmAutolinks = (m) => {
   return m;
 };
 gfmAutolinks(md);
+// Footnotes ([^1] in the text, [^1]: … anywhere), drawn as GitHub draws them: a superscript number (GitHub's CSS adds the
+// brackets) linking to the note, in a list at the end of the page, and an arrow back from each note to each place that refers to
+// it. Numbered in the order they are first referred to; a note nothing refers to is not drawn (hidden.js reports it). The places'
+// names follow the labels, as GitHub's ids do under their user-content- prefix (fn-note, fnref-note, fnref-note-2 for a second
+// reference), so a link copied from github.com finds them too. GitHub has no inline ^[notes].
+if (window.markdownitFootnote) {
+  md.use(window.markdownitFootnote);
+  md.inline.ruler.disable('footnote_inline');
+  const label = (t) => md.utils.escapeHtml(t.meta.label);
+  const ref = (t) => `fnref-${label(t)}${t.meta.subId ? `-${t.meta.subId + 1}` : ''}`;
+  const R = md.renderer.rules;
+  R.footnote_ref = (T, i) => `<sup><a href="#fn-${label(T[i])}" data-anchor="${ref(T[i])}" data-footnote-ref="">${T[i].meta.id + 1}</a></sup>`;
+  R.footnote_block_open = () => '<section data-footnotes="" class="footnotes" aria-label="Footnotes">\n<ol>\n';
+  R.footnote_block_close = () => '</ol>\n</section>\n';
+  R.footnote_open = (T, i) => `<li data-anchor="fn-${label(T[i])}">\n`;
+  R.footnote_close = () => '</li>\n';
+  R.footnote_anchor = (T, i) => { // (U+FE0E: the arrow as text, not as an emoji)
+    const n = T[i].meta.subId + 1;
+    return ` <a href="#${ref(T[i])}" data-footnote-backref="" class="data-footnote-backref" aria-label="Back to reference ${T[i].meta.id + 1}${n > 1 ? `-${n}` : ''}">↩\uFE0E${n > 1 ? `<sup>${n}</sup>` : ''}</a>`;
+  };
+}
 // Stamp every block with its source line range (markdown-it's token.map): data-l="start0-end0".
 md.core.ruler.push('rico_lines', (state) => {
   for (const t of state.tokens) {
@@ -86,11 +108,9 @@ md.renderer.rules.link_open = (tokens, i, o, e, self) => {
 
 // ----- GitHub markdown features: task lists, alerts, heading anchors, table alignment, raw HTML -----
 const ALERTS = { note: ['Note', 'info'], tip: ['Tip', 'light-bulb'], important: ['Important', 'report'], warning: ['Warning', 'alert'], caution: ['Caution', 'stop'] };
-const slugify = (t) => t.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-');
 
 md.core.ruler.push('rico_github', (st) => {
   const T = st.tokens;
-  const seen = new Map();
   for (let i = 0; i < T.length; i++) {
     const t = T[i];
     // - [ ] / - [x] task list items
@@ -130,18 +150,7 @@ md.core.ruler.push('rico_github', (st) => {
         if (drop.length) T.splice(i + 4, 3);
       }
     }
-    // headings get GitHub's hover permalink icon
-    if (t.type === 'heading_open' && T[i + 1]?.type === 'inline') {
-      const text = T[i + 1].children.filter((c) => c.type === 'text' || c.type === 'code_inline').map((c) => c.content).join('');
-      let slug = slugify(text);
-      const n = seen.get(slug) || 0;
-      seen.set(slug, n + 1);
-      if (n) slug += `-${n}`;
-      const a = new st.Token('html_inline', '', 0);
-      a.content = `<a class="anchor" aria-label="Permalink: ${md.utils.escapeHtml(text)}" data-slug="${slug}" href="#${slug}">${icon('link', { cls: 'octicon-link' })}</a>`;
-      T[i + 1].children.push(a); // after the text: GitHub's left-hand spot is where Rico draws its change bars
-      t.attrSet('data-slug', slug);
-    }
+    // (headings get their ids and permalink icons from anchorHeadings, once the HTML is drawn: raw HTML ones count too)
     // markdown-it aligns table cells with style="text-align:x"; styles are stripped, so use align=
     if (t.type === 'th_open' || t.type === 'td_open') {
       const m = /text-align:\s*(\w+)/.exec(t.attrGet('style') || '');
@@ -178,6 +187,20 @@ const withRawRef = (ref, path, fn) => { const prev = rawRef; rawRef = ref ? { re
 if (window.DOMPurify) {
   window.DOMPurify.addHook('uponSanitizeElement', (node, data) => {
     if (data.tagName === 'input') data.allowedTags.input = node.getAttribute('type') === 'checkbox' && node.hasAttribute('disabled'); // only task-list boxes
+  });
+  // An id or a name the document gives an element (<a name="x">, <span id="x">) is a place its links go (#x), not an id of
+  // Rico's page: it is kept as data-anchor (see fragmentTarget), so a document cannot pose as Rico's own parts (#doc, #composer…),
+  // as GitHub prefixes them with user-content-. (An SVG keeps its ids: its own gradients and <use>s point at them.)
+  window.DOMPurify.addHook('beforeSanitizeAttributes', (node) => {
+    if (node.nodeType !== 1 || node.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
+    const names = [];
+    for (const a of ['id', 'name']) {
+      if (!node.hasAttribute(a)) continue;
+      const v = node.getAttribute(a);
+      node.removeAttribute(a);
+      if (v && !names.includes(v)) names.push(v);
+    }
+    if (names.length) node.setAttribute('data-anchor', names.join('\n'));
   });
   window.DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     if (node.tagName === 'A' && node.hasAttribute('href')) {
@@ -384,15 +407,19 @@ const samePr = (at, p) => !!(at && p && at.instance === 'github.com' && (p.kind 
 const hereAt = () => parsePrPath(location.pathname) || parseCommitPath(location.pathname) || parseBranchPath(location.pathname);
 function syncUrl(filename, push = false) {
   if (!state.pr) return;
+  const url = urlFor(filename);
+  if (location.pathname + location.search + location.hash === url) return;
+  if (push && !samePr(hereAt(), state.pr)) history.pushState(null, '', url);
+  else history.replaceState(history.state, '', url); // (keeps the entry's mark: see setHeadingLink)
+}
+/** The address of the PR (or commit) with this file open, and the place in it the address bar points at (state.slug). */
+function urlFor(filename) {
   const p = state.pr;
   // a commit opened from a branch keeps the branch in its link, so it can follow the branch later (see refreshComments)
   const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(filename && state.linked?.path === filename ? { lines: state.linked.from === state.linked.to ? String(state.linked.from) : `${state.linked.from}-${state.linked.to}` } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
   const q = params.size ? '?' + params : '';
   const hash = state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : ''; // a link to a heading belongs to its file
-  const url = (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number })) + q + hash;
-  if (location.pathname + location.search + location.hash === url) return;
-  if (push && !samePr(hereAt(), p)) history.pushState(null, '', url);
-  else history.replaceState(null, '', url);
+  return (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number })) + q + hash;
 }
 
 let bootSlug = ''; // a #heading in the link the page was opened with: loadPr scrolls to it once the files are in
@@ -1625,7 +1652,7 @@ function urlDiffEl(old, now) {
 function urlRow(label, url, cls, from = null) {
   const r = el('div', 'lp-row ' + cls);
   r.append(el('b', null, label));
-  if (from && url.startsWith('#') && headingFor(viewOfNode(from), url)) { // a heading of this file: followed in the page, as the link itself would be
+  if (from && url.startsWith('#') && fragmentTarget(viewOfNode(from), decodeFragment(url))) { // a place in this file: followed in the page, as the link itself would be
     const l = el('a', null, url);
     l.href = url;
     l.title = url;
@@ -1863,7 +1890,29 @@ function htmlOf(v, text, path = v.file.filename) {
 const sourceOnly = (text, message) => `<p class="render-err">${esc(message)}</p>\n`
   + `<pre data-l="0-${lineCount(text)}" data-k="fence"><code>${esc(text)}</code></pre>\n`;
 /** A document's HTML for the page: sanitized, or with no sanitizer its source, escaped. */
-const docHtml = (v, text, path) => (window.DOMPurify ? safeHtml(htmlOf(v, text, path)) : sourceOnly(text, NO_SANITIZER));
+const docHtml = (v, text, path) => {
+  if (!window.DOMPurify) return sourceOnly(text, NO_SANITIZER);
+  const html = safeHtml(htmlOf(v, text, path));
+  return docOf(v) === DOCS.markdown ? anchorHeadings(html) : html;
+};
+// GitHub's heading ids (githubSlug): every heading the document draws, an <h2> written as HTML too, numbered in the order they
+// come, from the text the page shows (a formula's source, not an image's alt). Each gets GitHub's permalink icon, after its text
+// (GitHub's spot, left of it, is where Rico draws its change bars). A heading with nothing in it has none, as on GitHub.
+// (Done on the HTML, not on markdown-it's tokens, which do not see the headings of raw HTML.)
+function anchorHeadings(html) {
+  if (!/<h[1-6][\s>]/i.test(html)) return html;
+  const t = document.createElement('template'); // (inert: nothing in it loads)
+  t.innerHTML = html;
+  const seen = new Map();
+  for (const h of t.content.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+    if (!h.firstChild) continue;
+    const text = h.textContent;
+    const slug = uniqueSlug(seen, githubSlug(text));
+    h.dataset.slug = slug;
+    h.insertAdjacentHTML('beforeend', `<a class="anchor" aria-label="Permalink: ${esc(text)}" data-slug="${esc(slug)}" href="#${esc(slug)}">${icon('link', { cls: 'octicon-link' })}</a>`);
+  }
+  return t.innerHTML;
+}
 const renderFailed = (text, e) => sourceOnly(text, `This file could not be rendered (${String(e?.message || e)}). Its source is below; Source diff shows the changes.`);
 
 function renderDoc(text) {
@@ -2826,43 +2875,98 @@ function scrollToHeading(h) {
   const head = h.closest('.file-card')?.querySelector('.file-header')?.offsetHeight || 44;
   window.scrollTo({ top: Math.max(0, h.getBoundingClientRect().top + scrollY - bar - head - 12) });
 }
-/** Make the address bar a link to this heading (what GitHub's permalink icon does). */
-function setHeadingLink(path, slug) {
+/**
+ * Make the address bar a link to this place in the file (what GitHub's permalink icon does). `push`: the reader followed a link
+ * in the page, which, as in any page, is a step Back undoes: a new history entry, and Back returns to where they were (the
+ * browser puts the scroll back). Both entries are marked, so going between them is not taken for a new link (hashchange).
+ */
+function setHeadingLink(path, slug, push = false) {
   state.slug = slug;
   state.slugFile = path;
-  syncUrl(path);
+  if (!push) return syncUrl(path);
+  const url = urlFor(path);
+  if (location.pathname + location.search + location.hash === url) return;
+  try { history.scrollRestoration = 'auto'; } catch { /* old browser */ } // (a phone's threads screen, just closed, may have left it manual)
+  history.replaceState({ ...history.state, ricoPlace: 1 }, '');
+  history.pushState({ ricoPlace: 1 }, '', url);
 }
-/** Open the file that has this heading and scroll to it. `prefer` is the file the link names. -> whether it was found */
-async function goToSlug(slug, prefer) {
-  if (!slug || !state.pr) return false;
-  const sel = `[data-slug="${CSS.escape(slug)}"]`;
+/**
+ * The place in a file that a link's #fragment names, found as GitHub's page finds it (fragmentNames, pickTarget): a heading's id
+ * (data-slug), or an id or name the document's HTML gives (data-anchor); with or without GitHub's user-content- prefix; exactly,
+ * else ignoring case; in the file as it is now before removed text. `#top`, or a bare `#`, that names nothing is the top of the
+ * file, as in a browser. -> {el, name, top} (name: the place's own name, for the address bar; '' for the top) | null
+ */
+function fragmentTarget(v, fragment) {
+  if (!v?.loaded || !v.doc) return null;
+  const want = fragmentNames(fragment);
+  const targets = [...v.doc.querySelectorAll('[data-slug], [data-anchor]')].map((e) => ({
+    e,
+    away: isRemoved(e),
+    // (a heading's permalink icon carries its slug too: the heading is the place)
+    names: [...(e.matches('a.anchor') ? [] : [e.dataset.slug]), ...(e.dataset.anchor ? e.dataset.anchor.split('\n') : [])].filter(Boolean),
+  }));
+  const i = pickTarget(want, targets);
+  if (i >= 0) {
+    const t = targets[i];
+    const name = t.names.find((x) => want.some((n) => n.toLowerCase() === x.toLowerCase())) || want[0];
+    return { el: t.e, name, top: false };
+  }
+  if (want[0] === '' || want[0].toLowerCase() === 'top') return { el: v.doc, name: '', top: true };
+  return null;
+}
+/**
+ * Show a place a link went to: open the <details> it is folded into, scroll it to just below the sticky bars, and flash it
+ * (or, for an empty <a name>, the block it is in).
+ */
+function showTarget(t) {
+  for (let d = t.el.parentElement?.closest('details'); d; d = d.parentElement?.closest('details')) {
+    if (!d.open && !d.querySelector(':scope > summary')?.contains(t.el)) d.open = true;
+  }
+  scrollToHeading(t.el);
+  if (!t.top) flash(t.el.textContent.trim() || t.el.querySelector('img') ? t.el : t.el.closest('[data-l]') || t.el);
+}
+/** Open the file that has this place (`fragment`: decoded) and scroll to it. `prefer` is the file the link names. -> whether it was found */
+async function goToSlug(fragment, prefer) {
+  if (!fragment || !state.pr) return false;
   const order = [prefer, ...orderedFiles().map((f) => f.filename)].map((p) => views.get(p)).filter(Boolean);
   for (const v of new Set(order)) {
     if (!v.loaded) { try { await loadView(v); } catch { continue; } }
-    const h = v.doc.querySelector(sel);
-    if (!h) continue;
+    const t = fragmentTarget(v, fragment);
+    if (!t) continue;
     await openFile(v.file.filename);
-    scrollToHeading(h);
-    flash(h);
-    setHeadingLink(v.file.filename, slug);
+    showTarget(t);
+    setHeadingLink(v.file.filename, t.name);
     return true;
   }
   return false;
 }
-/** The heading of this file a link (#slug) points at, or null (none by that name, or a malformed escape). */
-function headingFor(v, href) {
-  if (!v) return null;
-  let slug = '';
-  try { slug = decodeURIComponent(href.slice(1)); } catch { return null; }
-  return v.doc.querySelector(`[data-slug="${CSS.escape(slug)}"]`);
+/** Follow a link inside this file (#…) within the page: the address bar's own path names the PR, so the browser must not. */
+async function goToFragment(v, href) {
+  const fragment = decodeFragment(href);
+  const t = fragmentTarget(v, fragment);
+  if (t && phone.isOpen()) { // a link in a comment on a phone's threads screen: that screen gives its history entry back first
+    await new Promise((done) => {
+      const fin = () => { clearTimeout(timer); removeEventListener('popstate', fin); done(); };
+      const timer = setTimeout(fin, 500);
+      addEventListener('popstate', fin);
+      phone.close();
+    });
+  }
+  if (!t) { // a link to nowhere goes nowhere on GitHub too: say so, as a reviewer would want to know
+    const msg = `Nothing in ${v.file.filename.split('/').pop()} is named #${fragment}: this link goes nowhere, on GitHub too.`;
+    status(msg);
+    setTimeout(() => { if ($('#status').textContent === msg) status(''); }, 6000);
+    return;
+  }
+  setHeadingLink(v.file.filename, t.name, true); // (before scrolling: the entry the reader leaves keeps where they were)
+  showTarget(t);
 }
-/** Follow a link to a heading of this file (#slug) inside the page: the URL hash is ours (it holds the PR). */
-function goToFragment(v, href) {
-  const h = headingFor(v, href);
-  if (h) { scrollToHeading(h); flash(h); setHeadingLink(v.file.filename, h.dataset.slug); } // and the address bar becomes a link to it
-}
-const slugInHash = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
-window.addEventListener('hashchange', () => { const s = slugInHash(); if (s && state.pr && !s.includes('=')) goToSlug(s, state.file?.filename); }); // a heading link pasted into the address bar
+const slugInHash = () => decodeFragment(location.hash);
+window.addEventListener('hashchange', () => {
+  if (history.state?.ricoPlace) return; // Back or Forward between places a link went to: the browser puts the page back as it was
+  const s = slugInHash();
+  if (s && state.pr && !s.includes('=')) goToSlug(s, state.file?.filename); // a link to a place pasted into the address bar
+});
 
 $('#cards').addEventListener('click', (e) => {
   const v = viewOfNode(e.target);
@@ -2876,7 +2980,7 @@ $('#cards').addEventListener('click', (e) => {
     return;
   }
   const link = e.target.closest && e.target.closest('a[href^="#"]');
-  if (link && v) { // our own URL hash holds the PR, so keep fragment links in the page
+  if (link && v && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { // the address bar's path holds the PR, so keep fragment links in the page (a new tab or window opens this page there)
     e.preventDefault();
     goToFragment(v, link.getAttribute('href'));
     return;
@@ -4939,7 +5043,11 @@ initSuggest({ input: $('#pr'), list: $('#pr-list'), onPick: (ref) => { $('#pr').
 // Back / Forward to another PR (or to the start page): load what the address bar now names. A fragment change within
 // the same PR is not a new page.
 window.addEventListener('popstate', () => {
-  if (state.pr && samePr(hereAt(), state.pr)) return;
+  if (state.pr && samePr(hereAt(), state.pr)) { // Back or Forward in this PR: the place the address bar now points at, if any
+    state.slug = slugInHash().includes('=') ? '' : slugInHash();
+    state.slugFile = state.slug ? new URLSearchParams(location.search).get('file') : null;
+    return;
+  }
   location.reload();
 });
 const h = new URLSearchParams(location.hash.slice(1));

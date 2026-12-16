@@ -1,0 +1,28 @@
+@@ -1,20 +1,21 @@
+ # Field notes
+ 
+-Contents: [Method](#method), [Results](#results).
++Contents: [Method](#method), [Findings](#findings), [the lab note](#user-content-fn-lab).
+ 
+ ## Method
+ 
+-We sampled the river twice.[^twice] The water was cold.[^cold]
++We sampled the river three times.[^twice] The water was cold.[^cold]
+ 
+-[^cold]: Below ten degrees.
++[^cold]: Below ten degrees, every time.
+ 
+-## Results
++## Findings
+ 
+-Nothing grew.[^lab]
++Nothing grew.[^lab] Some moss came back.[^moss]
+ 
+ ## Next
+ 
+ Sample again in spring.
+ 
+-[^twice]: Once in May, once in June.
++[^twice]: Once in May, once in June, once in July.
+ [^lab]: Measured in the lab.
++[^moss]: On the north bank.

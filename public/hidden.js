@@ -24,6 +24,7 @@ export const HIDDEN_KINDS = {
   'html-comment': 'HTML comment',
   'comment-idiom': 'Link-reference comment',
   'unused-ref': 'Unused link reference definition',
+  'unused-footnote': 'Footnote nothing refers to',
   'zero-width': 'Zero-width or soft-hyphen characters',
   'tag-chars': 'Unicode tag characters (invisible text)',
   bidi: 'Bidirectional text controls',
@@ -166,7 +167,8 @@ function maskCode(lines, md) {
         for (let i = 0; i < seg.length; i++) out[a + i] = seg[i];
       }
     }
-    return { lines: out, blocks, refs: env.references || {}, norm: (l) => md.utils.normalizeReference(l) };
+    // (footnotes: markdown-it-footnote's own record, label -> -1 for a definition nothing refers to; none without the plugin)
+    return { lines: out, blocks, refs: env.references || {}, norm: (l) => md.utils.normalizeReference(l), notes: md.renderer.rules.footnote_ref ? env.footnotes?.refs || {} : null };
   }
   // No parser: fenced blocks (``` and ~~~) and one-line code spans. A fence inside an open HTML comment is not a fence.
   let fence = null;
@@ -191,7 +193,7 @@ function maskCode(lines, md) {
     if (l.lastIndexOf('<!--') > l.lastIndexOf('-->')) comment = true;
     out[i] = maskSpans(l);
   }
-  return { lines: out, blocks, refs: null, norm: null };
+  return { lines: out, blocks, refs: null, norm: null, notes: null };
 }
 
 // ---------- markdown and HTML patterns ----------
@@ -199,6 +201,8 @@ function maskCode(lines, md) {
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/g; // an unterminated comment hides the rest of the document
 const DEF = /^(?:[ \t]*>)* {0,3}\[((?:[^\]\\\n]|\\.)+)\]:[ \t]*\n?[ \t]*(<[^<>\n]*>|[^\s<]\S*)(?:[ \t]*\n?[ \t]*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t]*$/gm;
 const BRACKETS = /\[((?:[^[\]\\]|\\.)+)\]/g;
+const FOOTNOTE_DEF = /^ {0,3}\[\^([^\]\s]+)\]:/gm; // [^label]: text, as markdown-it-footnote reads it (a label has no spaces)
+const FOOTNOTE_REF = /\[\^([^\]\s]+)\](?!:)/g;
 const TAG = /<([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/g;
 const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const DETAILS = /<(\/?)details\b([^>]*)>/gi;
@@ -325,7 +329,7 @@ export function hiddenConstructs(lines, { changed = null, md = null, format = 'm
   for (const m of t2.replace(DEF, blank).matchAll(BRACKETS)) used.add(normLabel(m[1]));
   for (const m of defs) {
     const [, label, dest, title] = m;
-    if (label.startsWith('^')) continue; // footnote, which is shown
+    if (label.startsWith('^')) continue; // a footnote: see the footnotes below
     if (masked.refs && !(masked.norm(label) in masked.refs)) continue; // markdown-it says this line is not a definition (e.g. it follows paragraph text)
     const a = m.index;
     const b = a + m[0].length;
@@ -335,6 +339,26 @@ export function hiddenConstructs(lines, { changed = null, md = null, format = 'm
     } else if (!used.has(normLabel(label))) {
       emit('unused-ref', a, b, { cls: title && isToolDirective(unquote(title)) ? 'tool' : 'unknown' });
     }
+  }
+
+  // footnotes nothing refers to: GitHub leaves them off the page (one that is referred to is shown, at the end)
+  const noted = new Set([...t2.replace(FOOTNOTE_DEF, blank).matchAll(FOOTNOTE_REF)].map((m) => m[1]));
+  for (const m of t2.matchAll(FOOTNOTE_DEF)) {
+    const label = m[1];
+    if (masked.notes ? masked.notes[`:${label}`] !== -1 : noted.has(label)) continue;
+    // the definition runs to a blank line, and on through paragraphs indented under it
+    const first = lineAt(m.index) - 1;
+    let last = first;
+    for (let i = first + 1; i < lines.length; i++) {
+      if (/^ {0,3}\[\^[^\]\s]+\]:/.test(lines[i])) break;
+      if (trimWs(lines[i])) { last = i; continue; }
+      if (i + 1 < lines.length && /^(?: {4}|\t)\s*\S/.test(lines[i + 1])) continue;
+      break;
+    }
+    const a = m.index;
+    const b = starts[last] + lines[last].length;
+    const body = trimWs(t2.slice(a + m[0].length, b)); // (a comment in it is reported as one)
+    if (body) emit('unused-footnote', a, b, { line: first + 1, end: last + 1, cls: isToolDirective(body) ? 'tool' : 'unknown' });
   }
 
   // HTML tags and their attributes

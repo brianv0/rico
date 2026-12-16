@@ -131,6 +131,9 @@ export const BASE16 = 'b16b16b16b16b1';
 // (its CSS has an image of the repo), an app's page, and a template.
 export const SHA17 = 'a17a17a17a17a1';
 export const BASE17 = 'b17b17b17b17b1';
+// 18 (e2e/anchors.mjs): links within a document: to headings as GitHub names them, to ids and names in its HTML, to footnotes.
+export const SHA18 = 'a18a18a18a18a1';
+export const BASE18 = 'b18b18b18b18b1';
 const pageText = (n) => `# Page ${n}\n\n` + Array.from({ length: 40 }, (_, k) => `Page ${n}, paragraph ${k + 1}: enough words here to fill a line of the rendered page.`).join('\n\n') + '\n';
 const FIXPRS = {
   12: { title: 'Grow, reorder and move', sha: SHA12, base: BASE12, files: [
@@ -152,6 +155,11 @@ const FIXPRS = {
     { filename: 'reports/q3.html', status: 'modified', old: fx('q3.old.html'), new: fx('q3.new.html'), patch: fx('q3.html.patch') }, // its CSS has url(img/bg.png): reports/img/bg.png
     { filename: 'web/app.html', status: 'added', new: fx('app.html') },
     { filename: 'templates/base.html', status: 'added', new: '<html><body>{% block content %}{% endblock %}</body></html>\n' },
+  ] },
+  18: { title: 'Anchors', sha: SHA18, base: BASE18, files: [
+    { filename: 'docs/anchors.md', status: 'added', new: fx('anchors.md') },
+    { filename: 'docs/notes.md', status: 'modified', old: fx('notes18.old.md'), new: fx('notes18.new.md'), patch: fx('notes18.patch') },
+    { filename: 'docs/slugs.md', status: 'added', new: fx('slugs.md') }, // GitHub's own ids for it: slugs.github.html
   ] },
 };
 // the background of reports/q3.html, a picture of its own at each commit
@@ -178,6 +186,8 @@ export const COMMENTS = [
   C({ id: 301, path: 'docs/removed.md', side: 'LEFT', line: 5, original_line: 5, body: 'Why drop this paragraph?' }),
   C({ id: 302, path: 'docs/removed.md', line: 5, original_line: 5, body: 'Should "keep one" be bold?' }),
 ];
+// PR 18: a comment with links to places in the file (followed in the page, from the margin and from a phone's threads screen)
+FIXPRS[18].comments = [C({ id: 1801, path: 'docs/anchors.md', line: 32, original_line: 32, body: 'Compare [the second setup](#setup-1) with [the first note](#user-content-fn-1).', html_url: 'https://github.com/acme/docs/pull/18#discussion_r1801', created_at: '2026-12-07T10:00:00Z' })];
 
 // A single commit (the PR's head, diffing against MERGE_BASE as its parent) and its commit comments, anchored by diff position.
 // In PATCH, position 7 is new line 6 ('+across two lines…'), position 2 is old line 2 (the removed subtitle).
@@ -454,8 +464,8 @@ export async function startFake() {
         if (u.searchParams.get('ref') === SHA10) return text(LINKS_NEW);
         if (u.searchParams.get('ref') === BASE10) return text(LINKS_OLD);
       }
-      { // PRs 12, 13, 16 and 17: one table, the same routes
-        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[2367])(\/[a-z]+)?$/.exec(u.pathname);
+      { // PRs 12, 13, 16, 17 and 18: one table, the same routes
+        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[23678])(\/[a-z]+)?$/.exec(u.pathname);
         const fp = m && FIXPRS[m[2]];
         if (fp && req.method === 'GET') {
           const rest = m[3] || '';
@@ -464,6 +474,7 @@ export async function startFake() {
           if (m[1] === 'pulls' && !rest) return cached('pull' + m[2], () => ({ title: fp.title, state: 'open', draft: false, merged: false, commits: 1, changed_files: fp.files.length, additions: 0, deletions: 0, comments: 0, review_comments: 0, created_at: '2026-12-07T09:00:00Z', html_url: `https://github.com/acme/docs/pull/${m[2]}`, body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: fp.sha, ref: 'fix' + m[2], repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: fp.base } }));
           if (rest === '/files') return json(fp.files.map((f) => ({ filename: f.filename, ...(f.previous ? { previous_filename: f.previous } : {}), status: f.status, additions: count(f, '+'), deletions: count(f, '-'), patch: patchOf(f) })));
           if (rest === '/commits') return json([{ sha: `c${m[2]}c${m[2]}c${m[2]}c`, author: { login: 'bob', type: 'User' }, commit: { message: fp.title } }]);
+          if (rest === '/comments' && m[1] === 'pulls') return json(fp.comments || []);
           if (rest === '/reviews' || rest === '/comments') return json([]);
         }
         for (const fpr of Object.values(FIXPRS)) {
