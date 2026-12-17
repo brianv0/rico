@@ -54,18 +54,25 @@ export async function showNeedsReview(section, getJson) {
   try {
     const all = (await (getJson || ((u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))))('/api/suggest?needs=review')).items || [];
     if (!all.length || !section.isConnected) return false;
-    const groups = { review: all.filter((p) => p.review).slice(0, 5), mine: all.filter((p) => !p.review).slice(0, 5) };
-    for (const [kind, items] of Object.entries(groups)) {
-      const g = section.querySelector(`.nr-group[data-kind="${kind}"]`);
-      const ul = g.querySelector('ul');
-      ul.innerHTML = '';
+    const groups = [['review', 'May need your review', all.filter((p) => p.review).slice(0, 5)], ['mine', 'Your recent pull requests', all.filter((p) => !p.review).slice(0, 5)]];
+    // Drawn here, not in index.html: a page and a script from different deploys (one of them cached) must still show the list
+    section.replaceChildren(...groups.filter(([, , items]) => items.length).map(([kind, heading, items], i) => {
+      const g = document.createElement('div');
+      g.className = 'nr-group';
+      g.dataset.kind = kind;
+      const h = document.createElement('h3');
+      if (i === 0) h.id = 'nr-h'; // the section's label
+      h.textContent = heading;
+      const ul = document.createElement('ul');
+      ul.className = 'pr-picks';
       for (const p of items) {
         const li = document.createElement('li');
         li.innerHTML = link(p);
         ul.appendChild(li);
       }
-      g.hidden = !items.length;
-    }
+      g.append(h, ul);
+      return g;
+    }));
     section.hidden = false;
     return true;
   } catch { /* signed out, offline or no GraphQL: the start page just has no list */ }
