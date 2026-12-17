@@ -1,0 +1,95 @@
+@@ -7,7 +7,7 @@
+    "source": [
+     "# Quarterly revenue\n",
+     "\n",
+-    "This notebook loads the 2025 sales export and compares regions.\n",
++    "This notebook loads the 2026 sales export and compares regions.\n",
+     "\n",
+     "- one row per order\n",
+     "- amounts in euros"
+@@ -23,7 +23,7 @@
+      "name": "stdout",
+      "output_type": "stream",
+      "text": [
+-      "1480 orders\n"
++      "1532 orders\n"
+      ]
+     }
+    ],
+@@ -70,7 +70,7 @@
+        "    <tr>\n",
+        "      <th>1</th>\n",
+        "      <td>South</td>\n",
+-       "      <td>95</td>\n",
++       "      <td>101</td>\n",
+        "    </tr>\n",
+        "    <tr>\n",
+        "      <th>2</th>\n",
+@@ -84,7 +84,7 @@
+       "text/plain": [
+        "  region  revenue\n",
+        "0  North      120\n",
+-       "1  South      95\n",
++       "1  South      101\n",
+        "2   West       88"
+       ]
+      },
+@@ -99,14 +99,6 @@
+    ]
+   },
+   {
+-   "cell_type": "markdown",
+-   "id": "caveat",
+-   "metadata": {},
+-   "source": [
+-    "Returns are not subtracted yet: see the finance wiki."
+-   ]
+-  },
+-  {
+    "cell_type": "code",
+    "execution_count": 3,
+    "id": "plot",
+@@ -114,7 +106,7 @@
+    "outputs": [
+     {
+      "data": {
+-      "image/png": "iVBORw0KGgoAAAANSUhEUgAAAIwAAABkCAIAAADbtU+GAAABKElEQVR4nO3SwW3DQBAEQYWjIBiJI3ZWdgQCCLBlcYxq3HMfu6h7/JzoOI4zY3pTjzNDkD4bpIEgDQRpIEgDQRoI0kCQBoI00CWk59f3H7z03skgDQRpIEgDQRoI0kCQBoI0EKSBIA0EaSBIA0EaCNJAkAaCNBCkgf4h0j23uhIkSJCKIEGCVAQJEqQiSJAgFUGCBKkIEiRIRZAgQSqCBAlSESRIkIogQYJUBAkSpCJIkCAVQYIEqQgSJEhFkCBBKoIECVIRJEiQiiBBglQECRKkIkiQIBVBggSpCBIkSEWQIEEqggQJUhEkSJCKIEGCVAQJEqQiSJAgFUGCBKkIEiRIRZAgQSo6i6QPdgrpVff8s/fc6kqQIEEqggQJUhEkSJCKIEGCVPQLS1wrlAJURS8AAAAASUVORK5CYII=\n",
++      "image/png": "iVBORw0KGgoAAAANSUhEUgAAAIwAAABkCAIAAADbtU+GAAABJUlEQVR4nO3SwU0EQRAEwTMHI9ZYPAULkEbahNtCkZpnP7oV8/o66LqukzH9Uq+TIUjvDdJAkAaCNBCkgSANBGkgSANBGugW0sfn9QcvvXcySANBGgjSQJAGgjQQpIEgDQRpIEgDQRoI0kCQBvqHSM/c6k6QIEEqggQJUhEkSJCKIEGCVAQJEqQiSJAgFUGCBKkIEiRIRZAgQSqCBAlSESRIkIogQYJUBAkSpCJIkCAVQYIEqQgSJEhFkCBBKoIECVIRJEiQiiBBglQECRKkIkiQIBVBggSpCBIkSEWQIEEqggQJUhEkSJCKIEGCVAQJEqQiSJAgFUGCBKkIEiRIRZAgQSo6RdIbO0L6qWf+2WdudSdIkCAVQYIEqQgSJEhFkCBBKvoGc0hGF/erYkkAAAAASUVORK5CYII=\n",
+       "text/plain": [
+        "<Figure size 640x480 with 1 Axes>"
+       ]
+@@ -124,7 +116,7 @@
+     }
+    ],
+    "source": [
+-    "ax = summary.plot.bar(color=\"tab:blue\")\n",
++    "ax = summary.plot.bar(color=\"tab:green\")\n",
+     "ax.set_title(\"Revenue by region\")"
+    ]
+   },
+@@ -164,7 +156,7 @@
+          "type": "bar",
+          "y": [
+           120,
+-          95
++          101
+          ]
+         }
+        ]
+@@ -182,6 +174,16 @@
+     "import plotly.express as px\n",
+     "px.bar(summary)"
+    ]
++  },
++  {
++   "cell_type": "markdown",
++   "id": "next",
++   "metadata": {},
++   "source": [
++    "## Next steps\n",
++    "\n",
++    "Add the **returns** export, then rerun the comparison with $r = \\frac{a}{b}$."
++   ]
+   }
+  ],
+  "metadata": {

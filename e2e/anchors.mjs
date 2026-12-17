@@ -1,4 +1,4 @@
-// End-to-end for links within a document (PR 18 of the fake GitHub): a link to #place goes there in the page, as it does on GitHub.
+// End-to-end for links within a document (PR 19 of the fake GitHub): a link to #place goes there in the page, as it does on GitHub.
 // - headings get the ids GitHub gives them (checked against GitHub's own rendering of test/fixtures/slugs.md), raw HTML ones too;
 // - <a name>, id="…", GitHub's user-content- prefix and a link in other capitals all find their place; a closed <details> opens;
 // - footnotes are drawn as GitHub draws them, and their numbers and arrows go to the note and back;
@@ -28,7 +28,7 @@ let failed = false;
 let nfail = 0;
 const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name); } catch (e) { failed = true; console.log('FAIL ' + name + '\n     ' + e.message.split('\n').slice(0, 8).join(' | ')); await page?.screenshot({ path: path.join(root, 'e2e', `fail-anchors-${++nfail}.png`) }).catch(() => {}); } };
 const R = (fn, arg) => page.evaluate(fn, arg);
-const pr = (q = '') => `http://127.0.0.1:${PORT}/github.com/acme/docs/pull/18/changes${q}`;
+const pr = (q = '') => `http://127.0.0.1:${PORT}/github.com/acme/docs/pull/19/changes${q}`;
 const card = (p) => `.file-card[data-path="${p}"]`;
 const ANCHORS = card('docs/anchors.md');
 const NOTES = card('docs/notes.md');
@@ -147,7 +147,7 @@ try {
     await page.waitForTimeout(300);
     assert.equal(await R(() => Math.round(scrollY)), at);
     assert.equal(await R(() => window.__rico.state.slug), 'setup-1');
-    assert.match(page.url(), /\/pull\/18\/changes\?file=docs%2Fanchors\.md&at=a18a18a#setup-1$/);
+    assert.match(page.url(), /\/pull\/19\/changes\?file=docs%2Fanchors\.md&at=a19a19a#setup-1$/);
   });
 
   await step('a link to a place that is not there leaves the page where it is, and says so', async () => {
@@ -185,7 +185,7 @@ try {
     await waitLoaded('docs/anchors.md');
     const [tab] = await Promise.all([ctx.waitForEvent('page'), page.locator(`${ANCHORS} ul a[href="#setup-1"]`).click({ modifiers: ['ControlOrMeta'] })]);
     await tab.waitForFunction(() => window.__rico?.state.slugFile === 'docs/anchors.md' && window.__rico.state.slug === 'setup-1', null, { timeout: 10000 });
-    assert.match(tab.url(), /\/pull\/18\/changes\?file=docs%2Fanchors\.md.*#setup-1$/);
+    assert.match(tab.url(), /\/pull\/19\/changes\?file=docs%2Fanchors\.md.*#setup-1$/);
     assert.equal(await page.evaluate(() => location.hash), ''); // this tab stayed where it was
     await tab.close();
   });
@@ -208,8 +208,8 @@ try {
     await page.locator(NOTES).screenshot({ path: path.join(root, 'e2e', 'anchors-notes.png') });
   });
 
-  await step('in Clean, a note\'s number and arrow go to the note and back', async () => {
-    await page.locator(`${NOTES} .seg`).getByRole('button', { name: 'Clean', exact: true }).click();
+  await step('in the reading view, a note\'s number and arrow go to the note and back', async () => {
+    await page.locator(`${NOTES} .seg button[data-mode="clean"]`).click();
     await page.waitForFunction(() => window.__rico.views.get('docs/notes.md').clean);
     let l = await follow('sup a[href="#fn-cold"]', NOTES);
     assert.equal(l.tag, 'LI');
@@ -240,14 +240,14 @@ try {
     await open(pr('?file=docs/anchors.md'));
     await waitLoaded('docs/anchors.md');
     const links = await R((c) => Object.fromEntries([...document.querySelectorAll(`${c} h2[data-slug="elsewhere"] + ul a`)].map((a) => [a.textContent, [a.getAttribute('href'), a.getAttribute('target')]])), ANCHORS);
-    const here = '/github.com/acme/docs/pull/18/changes?file=';
-    assert.deepEqual(links['The notes'], [`${here}docs%2Fnotes.md&at=a18a18a`, null]);
-    assert.deepEqual(links['Findings, in the notes'], [`${here}docs%2Fnotes.md&at=a18a18a#findings`, null]);
-    assert.deepEqual(links['The lab note, as GitHub writes it'], [`${here}docs%2Fnotes.md&at=a18a18a#user-content-fn-lab`, null]);
-    assert.deepEqual(links['Ärger und Öl'], [`${here}docs%2Fslugs.md&at=a18a18a#%C3%A4rger-und-%C3%B6l`, null]);
-    assert.deepEqual(links['This file, by its name'], [`${here}docs%2Fanchors.md&at=a18a18a#setup-1`, null]);
-    assert.deepEqual(links['The readme, not in this change'], ['https://github.com/acme/docs/blob/a18a18a18a18a1/README.md#install', '_blank']); // at the PR's head, as before
-    assert.deepEqual(links['The notes, as text'], ['https://github.com/acme/docs/blob/a18a18a18a18a1/docs/notes.md?plain=1#L3', '_blank']); // GitHub's own views stay GitHub's
+    const here = '/github.com/acme/docs/pull/19/changes?file=';
+    assert.deepEqual(links['The notes'], [`${here}docs%2Fnotes.md&at=a19a19a`, null]);
+    assert.deepEqual(links['Findings, in the notes'], [`${here}docs%2Fnotes.md&at=a19a19a#findings`, null]);
+    assert.deepEqual(links['The lab note, as GitHub writes it'], [`${here}docs%2Fnotes.md&at=a19a19a#user-content-fn-lab`, null]);
+    assert.deepEqual(links['Ärger und Öl'], [`${here}docs%2Fslugs.md&at=a19a19a#%C3%A4rger-und-%C3%B6l`, null]);
+    assert.deepEqual(links['This file, by its name'], [`${here}docs%2Fanchors.md&at=a19a19a#setup-1`, null]);
+    assert.deepEqual(links['The readme, not in this change'], ['https://github.com/acme/docs/blob/a19a19a19a19a1/README.md#install', '_blank']); // at the PR's head, as before
+    assert.deepEqual(links['The notes, as text'], ['https://github.com/acme/docs/blob/a19a19a19a19a1/docs/notes.md?plain=1#L3', '_blank']); // GitHub's own views stay GitHub's
   });
 
   await step('it opens that document here, at the place it names; Back returns to the link, in the file it was in', async () => {
@@ -337,6 +337,15 @@ try {
     await R(() => window.__rico.setMergeWords(false));
     await page.waitForFunction((p) => window.__rico.views.get(p).doc.querySelector('a'), PLAN);
     assert.deepEqual(await hrefs(), want, 'drawn again, the references now known');
+  });
+
+  await step('a notebook\'s markdown headings get GitHub\'s ids too, and a link to one goes there', async () => {
+    await open(`http://127.0.0.1:${PORT}/github.com/acme/docs/pull/18/changes?file=docs/analysis.ipynb#quarterly-revenue`); // (the notebooks PR)
+    await page.waitForFunction(() => document.querySelector('.spec-flash'), null, { timeout: 15000 });
+    const l = await landed();
+    assert.deepEqual([l.tag, l.text, l.hash], ['H1', 'Quarterly revenue', '#quarterly-revenue']);
+    assert.ok(l.shown, JSON.stringify(l));
+    assert.equal(await R(() => document.querySelectorAll('.file-card[data-path="docs/analysis.ipynb"] h2[data-slug="next-steps"] a.anchor').length), 1);
   });
 
   await step('on a phone, a link in a comment closes the threads screen and goes there; Back returns to the text', async () => {

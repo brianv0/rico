@@ -5,15 +5,18 @@
 //   diagram   a whole file of Mermaid, D2 or Graphviz, drawn as one diagram (GitHub draws .mermaid and .mmd files itself)
 //   html      a page such as a report, drawn with its own CSS and no scripts (public/html.js). Not the HTML of a site or an app:
 //             not under folders that hold templates or built output (and html.js shows the source of a file that looks like one)
+//   notebook  a Jupyter notebook: its cells and their outputs, as GitHub draws it (public/ipynb.js); not Jupyter's own
+//             autosaved copies (.ipynb_checkpoints)
 
 export const FORMATS = [
   { id: 'markdown', name: 'Markdown', re: /\.(md|markdown|mdown|mdx|mdc)$/i },
   { id: 'asciidoc', name: 'AsciiDoc', re: /\.(adoc|asciidoc|asc)$/i },
   { id: 'diagram', name: 'Diagram', re: /\.(mmd|mermaid|d2|dot|gv)$/i },
+  { id: 'notebook', name: 'Notebook', re: /\.ipynb$/i, not: /(^|\/)\.ipynb_checkpoints\//i },
   { id: 'html', name: 'HTML', re: /\.(html?|xhtml)$/i, not: /(^|\/)(node_modules|dist|build|out|vendor|coverage|_site|public\/build|templates?|_includes|_layouts|includes|partials|layouts|views)\//i },
 ];
 
-/** The kind of document a path is ('markdown' | 'asciidoc' | 'diagram' | 'html'), or null for a file Rico does not draw. */
+/** The kind of document a path is ('markdown' | 'asciidoc' | 'diagram' | 'notebook' | 'html'), or null for a file Rico does not draw. */
 export function formatOf(path) {
   const p = String(path || '');
   for (const f of FORMATS) if (f.re.test(p) && !(f.not && f.not.test(p))) return f.id;

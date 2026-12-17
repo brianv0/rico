@@ -15,4 +15,4 @@ The page shows each picture as it is now. One this PR changed has an outline and
 - **Architecture**: the file was renamed (`architecture-draft.png` to `architecture.png`). Badge *Moved*; *Difference* says no pixel differs.
 - **Old menu**: a paragraph that lost its picture is drawn twice (old above new), so the picture that went is still seen.
 - **Mascot** and **Revenue, live** did not change in the text. The mascot has no mark; the live revenue picture is the redrawn chart again, inside a link that did not change, so its box says where it links.
-- **Clean** shows the page with no marks.
+- The **reading view** (the open book in the file header) shows the page with no marks.

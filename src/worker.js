@@ -5,6 +5,7 @@ import { createGithub, HttpError } from './github.js';
 import { seal, open, readCookie, setCookie } from './session.js';
 import { secure } from './security.js';
 import { parsePrPath } from '../public/lib.js';
+import { savedRead } from './explore.js';
 
 const SESSION = 'rico_session';
 const OAUTH = 'rico_oauth';
@@ -121,6 +122,10 @@ const PREVIEW_HINT = ' Preview mode only reads public repositories; sign in with
 async function preview(env, request, url) {
   if (url.pathname === '/api/me') return json(200, { hosted: true, preview: true });
   if (request.method !== 'GET' || !PREVIEW_GET.has(url.pathname)) return json(401, { error: 'Sign in with GitHub to comment.', signin: true });
+  // The Explore page's pull requests are saved in the app (src/explore.js): answered from there, GitHub is not asked and the
+  // limiter below has nothing to protect. EXPLORE_SNAPSHOT = "off" (a variable) turns that off without a deploy of new code.
+  const saved = env.EXPLORE_SNAPSHOT === 'off' ? null : await savedRead(env, url);
+  if (saved) return saved;
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   const key = new Request(url.toString(), { method: 'GET' });
   // a file at a full commit sha never changes: the visitor's browser keeps it for good, the edge for a day (a public

@@ -4,7 +4,9 @@
 // - an image in a removed block of a file that moved to another folder is read from the old folder, at the base commit;
 // - files near the screen load when a file that was loading (opened from the tree, say) has finished: they used to wait for
 //   the reader to scroll them out of range and back;
-// - a link to lines (?lines=) does not pull the page back to them once the reader has started reading elsewhere.
+// - a link to lines (?lines=) does not pull the page back to them once the reader has started reading elsewhere;
+// - a comment outside the diff that quotes a word found earlier in the file ("left", "A") is drawn on the line it names, on
+//   that word there (not on the first block with the word, nor on the "A" of "A2").
 // Real browser, fake GitHub.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -70,6 +72,34 @@ try {
     const q = new URLSearchParams(src.split('?')[1]);
     assert.equal(q.get('path'), 'docs/old/img/a.png');
     assert.equal(q.get('ref'), BASE12);
+  });
+
+  await step('a comment outside the diff that quotes a word found earlier in the file is on the line its header names', async () => {
+    // Rico posts these on the file, as **`path` L8** and the quote (quiver#6: "left" and "A" on L195 were drawn far above it)
+    const at = (id, line, quote) => ({ id, pr: 12, path: 'docs/far.md', subject_type: 'file', side: 'RIGHT', line: 1, original_line: 1, author_association: 'OWNER', user: { login: 'alice', avatar_url: '' }, created_at: '2026-12-15T10:00:00Z', html_url: '', body: `**\`docs/far.md\` L${line}**\n\n> ${quote}\n\nNote ${id}.` });
+    fake.state.comments.push(at(1201, 8, 'left'), at(1202, 8, 'A'), at(1203, 9, 'left'), at(1204, 4, 'left'));
+    fake.state.version++;
+    await open(pr(12, '?file=docs/far.md'));
+    await waitLoaded('docs/far.md');
+    await page.waitForFunction(() => window.__rico.views.get('docs/far.md').marginItems.length === 4);
+    const got = await R(() => Object.fromEntries(window.__rico.views.get('docs/far.md').marginItems.map((it) => {
+      const b = it.blocks[0];
+      const r = it.ranges[0];
+      if (!r) return [it.th.id, [b.dataset.l, null]];
+      const pre = document.createRange();
+      pre.setStart(b, 0);
+      pre.setEnd(r.startContainer, r.startOffset);
+      const before = pre.toString();
+      const text = b.textContent;
+      return [it.th.id, [b.dataset.l, r.toString(), before.split('\n').length, JSON.stringify(text[before.length + r.toString().length] || '')]]; // block (markdown-it's map: lines 8 to 10 are 7-10), words, line in block, the character after
+    })));
+    assert.deepEqual(got, {
+      1201: ['7-10', 'left', 1, '"."'], // "quarantined and left." on L8, not "can be left alone" (L4)
+      1202: ['7-10', 'A', 1, '"\\n"'], // the word "A" that ends L8, not the "A" of "A2" that starts it, nor "A node" (L4)
+      1203: ['7-10', 'left', 2, '" "'], // "has left is gone" on L9
+      1204: ['3-4', 'left', 1, '" "'], // and on L4, still L4
+    });
+    await page.locator(card('docs/far.md')).screenshot({ path: path.join(root, 'e2e', 'fixes-far.png') });
   });
 
   await step('files near the screen load once a file that was loading has finished, without another scroll', async () => {

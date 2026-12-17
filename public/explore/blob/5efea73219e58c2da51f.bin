@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rico: project status report (8 Dec 2026)</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --series-1: #257de0; --accent-bg: #eef5fd;
+    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+    --code-bg: #f3f3f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --series-1: #338ced; --accent-bg: #16243a; --code-bg: #232323;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 80px; }
+  header.top { margin-bottom: 28px; }
+  h1 { font-size: 30px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 21px; margin: 44px 0 12px; padding-top: 8px; border-top: 1px solid var(--grid); }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  p { margin: 8px 0; }
+  .sub { color: var(--ink-2); }
+  code { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg);
+         padding: 1px 5px; border-radius: 4px; }
+  a { color: var(--series-1); }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; margin: 14px 0 0; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin: 12px 0; }
+  .tldr { background: var(--accent-bg); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; }
+  .tldr ul { margin: 6px 0 0; padding-left: 20px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0; }
+  @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .n { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; }
+  .tile .l { color: var(--ink-2); font-size: 13px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--ink-2); font-weight: 600; font-size: 13px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+  ul.tight li { margin: 3px 0; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 1px 8px 1px 6px;
+          border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+  .pill i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .risk { display: grid; grid-template-columns: 112px 1fr; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--grid); }
+  .risk:last-child { border-bottom: 0; }
+  .risk h4 { margin: 0 0 4px; font-size: 15px; }
+  .risk p { margin: 4px 0; }
+  .risk .fix { color: var(--ink-2); font-size: 14px; }
+  @media (max-width: 600px) { .risk { grid-template-columns: 1fr; gap: 4px; } }
+  /* charts */
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart .tick { fill: var(--ink-2); font-size: 11px; }
+  .chart .gridline { stroke: var(--grid); stroke-width: 1; }
+  .chart .baseline { stroke: var(--axis); stroke-width: 1; }
+  .chart .bar { fill: var(--series-1); pointer-events: none; }
+  .chart .vlabel, .chart .rlabel, .chart .tick { pointer-events: none; }
+  .chart .hit { fill: transparent; cursor: default; }
+  .chart .hit:hover + .bar, .chart .bar.on { opacity: 0.78; }
+  .chart .vlabel { fill: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .chart .rlabel { fill: var(--ink); font-size: 12.5px; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+         box-shadow: 0 4px 14px rgba(0,0,0,0.15); border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: nowrap;
+         transform: translate(-50%, calc(-100% - 10px)); opacity: 0; transition: opacity .08s; }
+  .tip b { font-variant-numeric: tabular-nums; }
+  details.data { margin-top: 8px; font-size: 13px; color: var(--ink-2); }
+  details.data summary { cursor: pointer; }
+  .caption { color: var(--ink-2); font-size: 13px; margin-top: 6px; }
+  .arch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 760px) { .arch { grid-template-columns: 1fr; } }
+  .arch .box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+  .arch .box h4 { margin: 0 0 6px; font-size: 14px; }
+  .arch .box ul { margin: 0; padding-left: 18px; }
+  footer { margin-top: 48px; color: var(--ink-2); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="top">
+  <h1>Rico: where the project stands</h1>
+  <div class="sub">Status report as of 8 December 2026 &middot; checkout <code>rico-v1</code> at commit <code>e75057b</code> (the tip of <code>origin/stage</code>)</div>
+  <nav class="toc">
+    <a href="#what">What it is</a><a href="#built">How it's built</a><a href="#size">Size</a><a href="#tests">Testing</a>
+    <a href="#activity">Recent activity</a><a href="#risks">Risks and unfinished work</a><a href="#method">How this was measured</a>
+  </nav>
+</header>
+
+<section class="tldr">
+  <strong>Summary</strong>
+  <ul>
+    <li><strong>Rico is a working, deployed product.</strong> It is a GitHub pull-request reviewer for <em>rendered</em> markdown. It is live at ricorico.dev (production) and stage.ricorico.dev, with OAuth sign-in. It can also run locally with your own token.</li>
+    <li><strong>It is moving very fast.</strong> There are 254 commits in 19 days (20 Nov to 8 Dec). About 206 of the 207 non-merge commits were written or co-written by an AI agent (Claude), with one human maintainer.</li>
+    <li><strong>The core is well tested.</strong> All 308 unit and server tests pass in about 2 seconds. There are 11 browser end-to-end suites (227 steps) in CI, plus a nightly suite against real GitHub. The weak spots are the 4,900-line <code>app.js</code>, which only the browser suites exercise, and the D2 diagram suites, which CI never runs.</li>
+    <li><strong>Most of the code is a hand port of D2, not the review tool.</strong> About 82k of the roughly 114k lines of first-party code (not counting tests and docs) are a JavaScript port of the D2 diagram language and its TALA layout engine, plus a 20k-line verification harness written in Go and JS. That is the biggest maintenance commitment in the repository.</li>
+    <li><strong>Main things to watch:</strong> stale documentation that contradicts current behaviour; a CSP that still allows <code>'unsafe-eval'</code> for a component that has been removed; stage being 6 commits (math and images) ahead of production; and a bus factor of one.</li>
+  </ul>
+</section>
+
+<div class="tiles" aria-label="Key figures">
+  <div class="tile"><div class="n">254</div><div class="l">commits in 19 days (47 merges)</div></div>
+  <div class="tile"><div class="n">~12.3k</div><div class="l">lines: review app UI + server/Worker</div></div>
+  <div class="tile"><div class="n">~82k</div><div class="l">lines: D2 + TALA JavaScript port</div></div>
+  <div class="tile"><div class="n">308 / 308</div><div class="l">unit + server tests passing (1.8 s)</div></div>
+  <div class="tile"><div class="n">11</div><div class="l">browser e2e suites, 227 steps (not run here)</div></div>
+  <div class="tile"><div class="n">6</div><div class="l">commits on stage not yet in production</div></div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="what">What it is</h2>
+<p>Rico ("rich comments") lets you review a GitHub pull request's markdown <em>as it will be read</em>, in a page made to look like GitHub's <strong>Files changed</strong> tab. You can select any text, even across several paragraphs, and comment on it Google-Docs style. Comments are real GitHub review comments: single comments, pending reviews, replies, edits, resolve and reactions. They show up on github.com as usual, and Rico keeps no comments of its own.</p>
+<div class="two">
+  <div class="card">
+    <h3 style="margin-top:0">Main capabilities</h3>
+    <ul class="tight">
+      <li>A rendered diff like GitHub's rich diff: changed words in prose, line diffs inside code blocks, removed blocks in red, and a "Clean" reading view</li>
+      <li>Selections are mapped back to source lines, including across hunks and onto the removed (left) side</li>
+      <li>D2, Mermaid and Graphviz diagrams in sandboxed frames, with click-to-comment on nodes and edges</li>
+      <li>Math via MathJax and image change detection (both new on stage this week)</li>
+      <li>Reviewing single commits and branch tips, not just PRs</li>
+      <li>A full phone layout (bottom bar, threads sheet, selection tools)</li>
+      <li>"Review flows" for AI spec-driven work (Spec Kit, Superpowers, OpenSpec), with overlay layers: hidden content, agent instructions, and changes since your last review</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Two ways to run it</h3>
+    <ul class="tight">
+      <li><strong>Hosted</strong> (Cloudflare Worker): GitHub OAuth with <code>repo</code> scope. The token is kept sealed in an HttpOnly cookie, with ciphertext in KV. Signed-out visitors get a read-only preview of public PRs.</li>
+      <li><strong>Local</strong> (<code>npm start</code>): a Node server on 127.0.0.1 that uses <code>GITHUB_TOKEN</code> or <code>gh auth token</code>. The token never reaches the browser.</li>
+    </ul>
+    <p class="sub" style="font-size:13px">There is one maintainer (SECURITY.md: "this is a one-person project"). The licence is MIT, but the D2 port files are MPL-2.0 per file.</p>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="built">How it's built</h2>
+<p>The browser is plain ES-module JavaScript with no bundler, framework, TypeScript or linter. Both backends share one GitHub proxy, <code>src/github.js</code>. The "build" step only copies <code>public/</code> and the vendored libraries into <code>dist/</code> for Workers Assets.</p>
+<div class="arch">
+  <div class="box"><h4>Browser app &mdash; <code>public/</code></h4>
+    <ul class="tight">
+      <li><code>app.js</code> (4,896 lines): the UI, diff drawing, margin threads</li>
+      <li><code>lib.js</code> (1,607): pure logic such as line diff, anchoring and suggestions</li>
+      <li><code>mobile.js</code>, <code>spec.js</code>, <code>hidden.js</code>, <code>math.js</code>, <code>diagrams.js</code> and others</li>
+      <li>markdown-it, DOMPurify, highlight.js, github-markdown-css, MathJax 3; Mermaid and @viz-js as optional extras</li>
+      <li><code>public/d2/</code>: a JS port of D2 v0.9.0, with dagre, ELK and TALA layouts</li>
+    </ul></div>
+  <div class="box"><h4>Server side &mdash; <code>src/</code>, <code>server.js</code></h4>
+    <ul class="tight">
+      <li><code>github.js</code> (900): about 20 <code>/api/*</code> routes over GitHub REST and GraphQL</li>
+      <li><code>server.js</code>: the local server, bound to loopback, with a Host check and an <code>X-Rico</code> header required on POST</li>
+      <li><code>worker.js</code>: OAuth, split KV sessions, revoke on sign-out, preview mode, per-IP rate limits, usage analytics, client-error logging</li>
+      <li><code>security.js</code>: a shared CSP and framing headers</li>
+    </ul></div>
+  <div class="box"><h4>Delivery &mdash; <code>.github/workflows</code></h4>
+    <ul class="tight">
+      <li><strong>CI</strong> (push and PR): <code>npm test</code>, then Playwright e2e on Node 22</li>
+      <li><strong>Deploy stage</strong>: on push to <code>stage</code>, then a smoke test</li>
+      <li><strong>Deploy production</strong>: on push to <code>main</code>. It falls back to Cloudflare's Git build if no token is set.</li>
+      <li><strong>Live e2e</strong>: after each stage deploy and nightly, against real GitHub test PRs</li>
+    </ul></div>
+</div>
+<p class="caption">Branch model: feature branches → <code>stage</code> (stage.ricorico.dev) → PR into <code>main</code> (production). The latest is PR #41, merged 7 Dec.</p>
+
+<!-- ============================================================ -->
+<h2 id="size">How big it is</h2>
+<p>857 tracked files and about 16 MB on disk, of which <code>public/d2</code> is 11 MB. Lines of code by area (tracked files, <code>wc -l</code>):</p>
+<div class="card">
+  <div class="chart" id="sizeChart"></div>
+  <details class="data"><summary>Show as a table</summary>
+    <table id="sizeTable"><thead><tr><th>Area</th><th>Path</th><th class="num">Lines</th></tr></thead><tbody></tbody></table>
+  </details>
+  <p class="caption">The review tool itself (UI + server) is the two small bars. The D2 language port and its TALA layout engine make up most of the code. Vendored third-party code (dagre, ELK, rough.js, MathJax parts, about 10.4k lines) and data files (fonts, 296 syntax lexers) are left out.</p>
+</div>
+
+<h3>Largest first-party files in the review app</h3>
+<table>
+  <thead><tr><th>File</th><th class="num">Lines</th><th>Note</th></tr></thead>
+  <tbody>
+    <tr><td><code>public/app.js</code></td><td class="num">4,896</td><td>283 KB in one module; touched by 98 of 254 commits; 76 lines over 200 characters (longest 533)</td></tr>
+    <tr><td><code>public/lib.js</code></td><td class="num">1,607</td><td>Pure logic, about 99% line-covered by unit tests</td></tr>
+    <tr><td><code>public/style.css</code></td><td class="num">992</td><td>Touched by 78 commits</td></tr>
+    <tr><td><code>src/github.js</code></td><td class="num">900</td><td>The GitHub proxy shared by the local server and the Worker</td></tr>
+    <tr><td><code>public/mobile.js</code></td><td class="num">586</td><td>The phone UI, added 4–6 Dec</td></tr>
+    <tr><td><code>public/spec.js</code></td><td class="num">400</td><td>Review-flow detection</td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="tests">How well tested</h2>
+<div>
+  <div class="card">
+    <h3 style="margin-top:0">Test suites</h3>
+    <table>
+      <thead><tr><th>Suite</th><th class="num">Size</th><th>In CI?</th><th>Result here</th></tr></thead>
+      <tbody>
+        <tr><td><code>npm test</code>: unit + server integration against a fake GitHub</td><td class="num">17 files, 308 tests</td><td>Yes</td><td><span class="pill"><i style="background:var(--good)"></i>308 pass, 0 fail</span></td></tr>
+        <tr><td><code>npm run e2e</code>: Playwright Chromium, real mouse drags</td><td class="num">11 suites, 227 steps, ~1,080 asserts</td><td>Yes</td><td>Not run (needs browser install)</td></tr>
+        <tr><td><code>npm run e2e:live</code>: against real GitHub</td><td class="num">2 scripts</td><td>Nightly + after stage deploy</td><td>Not run (needs token)</td></tr>
+        <tr><td><code>npm run test:d2</code>: D2 / TALA port</td><td class="num">10 files, ~102 tests</td><td><strong>No</strong></td><td>Not run (outside scope)</td></tr>
+        <tr><td><code>tools/d2ref</code>: diff harness against the Go originals</td><td class="num">~20k lines, 60 Go files</td><td><strong>No</strong> (needs Go 1.27 + D2 source)</td><td>Not run</td></tr>
+        <tr><td><code>e2e/desktop</code>: real Chrome under Xvfb + xdotool</td><td class="num">4 files</td><td>No (manual)</td><td>Not run</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Line coverage from <code>npm test</code></h3>
+    <table>
+      <thead><tr><th>File</th><th class="num">Lines</th><th class="num">Branches</th></tr></thead>
+      <tbody>
+        <tr><td><code>public/lib.js</code></td><td class="num">99.0%</td><td class="num">91.7%</td></tr>
+        <tr><td><code>anchor / flow / spec / overlays / instructions / frontmatter</code></td><td class="num">100%</td><td class="num">88–97%</td></tr>
+        <tr><td><code>public/hidden.js</code></td><td class="num">99.5%</td><td class="num">97.8%</td></tr>
+        <tr><td><code>src/worker.js</code></td><td class="num">95.6%</td><td class="num">88.3%</td></tr>
+        <tr><td><code>src/session.js</code>, <code>security.js</code></td><td class="num">100%</td><td class="num">94–100%</td></tr>
+        <tr><td><code>public/math.js</code></td><td class="num">71.8%</td><td class="num">85.9%</td></tr>
+        <tr><td><code>src/github.js</code></td><td class="num">55.9%*</td><td class="num">62.6%*</td></tr>
+        <tr><td><code>public/diagrams.js</code></td><td class="num">30.0%</td><td class="num">68.8%</td></tr>
+        <tr><td><code>public/mobile.js</code></td><td class="num">28.0%</td><td class="num">94.7%</td></tr>
+        <tr><td><code>public/app.js</code></td><td class="num">not loaded</td><td class="num">&mdash;</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">* <code>server.test.js</code> and <code>comments.test.js</code> start <code>server.js</code> in a child process, which Node's coverage does not see. The real coverage of <code>github.js</code> is therefore higher than shown. <code>app.js</code>, the largest file, is covered only by the browser suites.</p>
+  </div>
+</div>
+<p>The testing culture is strong. <code>CLAUDE.md</code> keeps a checklist of regressions the project has already had ("Anything that opens must close", "A fix is a change like any other") and asks for a reproducing fixture before every fix. Many recent commits are test-stability fixes for the browser suites ("wait for the page to stay put before dragging"), which suggests the e2e suites can be timing-sensitive.</p>
+
+<!-- ============================================================ -->
+<h2 id="activity">What's been happening lately</h2>
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px">
+    <strong>Commits per day</strong><span class="sub" style="font-size:13px">author date, all branches merged into stage, 254 total</span>
+  </div>
+  <div class="chart" id="commitChart" style="margin-top:8px"></div>
+  <details class="data"><summary>Show as a table</summary>
+    <table id="commitTable"><thead><tr><th>Day</th><th class="num">Commits</th><th>Main theme</th></tr></thead><tbody></tbody></table>
+  </details>
+  <p class="caption">History starts on 20 Nov 2026. There are six root commits because the D2 and TALA port branches were merged in with unrelated histories. Some commits dated 21 Nov were rebased onto stage on 7 Dec, so their author dates are older than their position in the log.</p>
+</div>
+
+<h3>Phases</h3>
+<table>
+  <thead><tr><th style="width:130px">When</th><th>What</th></tr></thead>
+  <tbody>
+    <tr><td>20–22 Nov</td><td><strong>Foundation and the D2 port.</strong> The Cloudflare Worker with OAuth and KV sessions, security headers, preview mode, Google-Docs-style commenting, pending reviews and live refresh. The bulk of the D2 port arrived with dagre, ELK, sketch and syntax highlighting, then the TALA layout engine was ported package by package and checked against Go (about 47 D2/TALA commits). Stage environment set up.</td></tr>
+    <tr><td>23–24 Nov</td><td>Commit and branch review; usage analytics (DAU/WAU/MAU, GitHub logins); Node 20 dropped from CI.</td></tr>
+    <tr><td>27–30 Nov</td><td><strong>Review flows</strong> for spec-driven AI work (Spec Kit, Superpowers, OpenSpec), "changes since your review", re-anchored threads, example PRs, and "ready for real users": legal pages, revoke on sign-out, production deploy.</td></tr>
+    <tr><td>4–6 Dec</td><td><strong>Phone UI</strong> (about 15 commits); file-level comments; comments outside the diff; GitHub-style <code>/pull/N/changes</code> URLs.</td></tr>
+    <tr><td>7 Dec</td><td><strong>Rendered diff overhaul</strong>: removed blocks placed like GitHub's rich diff, code blocks shown as in-block line diffs, a "Clean" view, threads across hunks and sides, outdated-thread links, large-PR loading. PR #41 merged stage → main.</td></tr>
+    <tr><td>7–8 Dec (stage only)</td><td><strong>Math</strong> (MathJax, +713 lines), <strong>image change marking</strong> (+756 lines), new examples, the live regression suite, and the WASM D2 build dropped. <em>None of this is in production yet.</em></td></tr>
+  </tbody>
+</table>
+
+<div class="two">
+  <div class="card">
+    <h3 style="margin-top:0">Who</h3>
+    <table>
+      <thead><tr><th>Author (git)</th><th class="num">Non-merge</th><th class="num">Merges</th></tr></thead>
+      <tbody>
+        <tr><td>Claude (AI agent)</td><td class="num">181</td><td class="num">26</td></tr>
+        <tr><td>Brian Van Klaveren (maintainer)</td><td class="num">26</td><td class="num">21</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">25 of the maintainer's 26 non-merge commits carry a <code>Co-Authored-By: Claude</code> trailer. The maintainer's role is mostly direction, review and merging.</p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Branch state</h3>
+    <ul class="tight">
+      <li><code>main</code> (production) = <code>3669998</code>, "Merge pull request #41", 7 Dec</li>
+      <li><code>stage</code> = this checkout, <strong>6 commits ahead</strong> of main, 0 behind</li>
+      <li>Work in progress outside this checkout: local branch <code>claude/html-local</code> is 9 commits ahead of stage. It renders AsciiDoc, HTML pages and standalone diagram files behind a per-format interface (8 Dec).</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="risks">What looks risky or unfinished</h2>
+<p class="sub">Ranked by how much I'd want the team to look at each one. Severity is a judgement from reading the code and history, not the result of a security audit.</p>
+
+<div class="card">
+  <div class="risk">
+    <div><span class="pill"><i style="background:var(--critical)"></i>High</span></div>
+    <div><h4>Broad GitHub tokens behind a renderer for untrusted content</h4>
+      <p>Hosted sign-in asks for the classic <code>repo</code> scope, which can also write code, and sessions last 30 days. The page renders untrusted PR markdown, HTML, SVG and diagrams. The defences are good: DOMPurify, sandboxed diagram frames, a token that never reaches the browser, HttpOnly cookies, and split KV sessions revoked on sign-out. But the backstop CSP in <code>src/security.js</code> still allows <code>'unsafe-eval'</code> and <code>blob:</code> workers. Its own comment says these were for the removed WASM D2 build and "can probably go".</p>
+      <p class="fix">Suggested: remove <code>'unsafe-eval'</code> and <code>worker-src blob:</code>, then run the e2e suites (Graphviz needs only <code>'wasm-unsafe-eval'</code>). Consider a shorter session lifetime.</p></div>
+  </div>
+  <div class="risk">
+    <div><span class="pill"><i style="background:var(--critical)"></i>High</span></div>
+    <div><h4>Very high change rate, mostly AI-written, one maintainer</h4>
+      <p>There were 254 commits in 19 days, peaking at 67 in one day, and 206 of the 207 non-merge commits were written or co-written by an agent. <code>CLAUDE.md</code> lists several regressions that were introduced by the fix for the previous bug. With a bus factor of one, knowledge of why things are shaped as they are sits in commit messages and <code>CLAUDE.md</code>.</p>
+      <p class="fix">Suggested: a second human reviewer for security-relevant files (<code>src/</code>, the sanitising path), and a brief pause to consolidate before new feature areas.</p></div>
+  </div>
+  <div class="risk">
+    <div><span class="pill"><i style="background:var(--serious)"></i>Medium</span></div>
+    <div><h4>The D2/TALA port is most of the codebase, and CI does not test it</h4>
+      <p>About 82k lines (36.6k D2 + 45.5k TALA) were hand-ported from Go, plus a 20k-line harness that needs Go 1.27 and the D2 source tree. <code>npm run test:d2</code> (about 102 tests) is not part of any workflow, so a change to <code>public/d2</code> is only caught indirectly through the diagram e2e steps. The TALA engine is shipped and loads when a diagram asks for it; a quick probe here laid out a small diagram with both ELK and TALA. <code>docs/d2-tala-port.md</code> contradicts itself: the header says "Not started: everything from hierarchy up", while later rows mark those parts done.</p>
+      <p class="fix">Suggested: add <code>test:d2</code> to CI (maybe nightly), correct the status header, and decide whether TALA is worth its upkeep for a markdown review tool.</p></div>
+  </div>
+  <div class="risk">
+    <div><span class="pill"><i style="background:var(--serious)"></i>Medium</span></div>
+    <div><h4><code>app.js</code> is a 4,900-line hotspot with no unit tests</h4>
+      <p>It holds the UI, diff drawing and thread margin in one 283 KB module, and 98 of 254 commits touched it. Unit tests never load it; only the Playwright suites exercise it. There is no linter, formatter or type checking anywhere in the repo.</p>
+      <p class="fix">Suggested: keep moving pure logic into <code>lib.js</code> (already about 99% covered) and add a lint step.</p></div>
+  </div>
+  <div class="risk">
+    <div><span class="pill"><i style="background:var(--serious)"></i>Medium</span></div>
+    <div><h4>Unreleased work is piling up on stage</h4>
+      <p>Stage is 6 commits ahead of production: two sizeable features (math, images), the removal of the WASM D2 build (which touched <code>security.js</code> and <code>diagrams.js</code>), and the new live suite. The next local branch, with AsciiDoc and HTML rendering, is already stacked on top.</p>
+      <p class="fix">Suggested: let the live e2e run on stage, then merge to main before HTML/AsciiDoc lands.</p></div>
+  </div>
+  <div class="risk">
+    <div><span class="pill"><i style="background:var(--warning)"></i>Low</span></div>
+    <div><h4>Documentation contradicts the code</h4>
+      <ul class="tight">
+        <li><code>docs/architecture.md</code> describes the original local-only tool: "no database, no accounts, no build step", "Nothing is stored remotely", comments queued in <code>localStorage</code>, an API of 5 endpoints. The hosted Worker has OAuth, KV sessions and analytics, and about 20 routes.</li>
+        <li><code>src/worker.js</code> header: "Nothing is stored server-side", while KV sessions are bound in production.</li>
+        <li>README "Known limits" says removed blocks are whole, with no word-level highlighting. That contradicts the README's own feature list and <code>CLAUDE.md</code>. The README also has two <code>## Tests</code> sections.</li>
+        <li>Commit <code>3fdaaf1</code> says "CI also runs Node 20", but <code>ci.yml</code> runs only Node 22, and <code>engines</code> requires 22 or later.</li>
+      </ul></div>
+  </div>
+  <div class="risk">
+    <div><span class="pill"><i style="background:var(--warning)"></i>Low</span></div>
+    <div><h4>Small loose ends</h4>
+      <ul class="tight">
+        <li><code>public/d2/tala/stagepkgs.js</code> still probes module names that don't exist (<code>placement.js</code>, <code>routing/stages.js</code>, <code>routing/routing.js</code>). Each TALA diagram therefore causes failed fetches in the browser; the port doc itself says to trim the list once merged.</li>
+        <li>Rate limiters fail open, so the shared <code>PREVIEW_TOKEN</code> quota relies on the per-IP limit. <code>/api/event</code> makes an extra GitHub <code>/user</code> call for every event and has no rate limit.</li>
+        <li>Usage analytics stores GitHub logins for each load, comment and flow event. This is disclosed on the privacy page, but worth knowing.</li>
+        <li>Licensing: the top-level licence is MIT, but 142 files under <code>public/d2</code> carry MPL-2.0 headers, and the README and LICENSE don't mention it.</li>
+      </ul></div>
+  </div>
+</div>
+
+<h3>Known gaps the project itself lists</h3>
+<ul class="tight">
+  <li>Some rendered-diff cases still draw twice instead of merging: table rows, list items with nested lists, diagrams and display formulas (<code>CLAUDE.md</code>). A changed formula is marked whole.</li>
+  <li>Review flows: one base flow per PR, detected at the repository root only (no monorepos). BMAD, GSD and Kiro are not recognised. Markdown only.</li>
+  <li>No expandable context between hunks in the source diff; no emoji shortcodes or footnotes. Mermaid element mapping covers only flowcharts and sequence diagrams.</li>
+  <li>Resolve, pending reviews and "viewed" state need GraphQL and degrade when it is blocked. Re-anchoring fails if a force-push removed the old commit.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="method">How this was measured</h2>
+<ul class="tight sub">
+  <li>Read-only inspection of <code>/tmp/claude-0/s/137464636317/scratchpad/rico-v1</code> with <code>git log/show/shortlog</code>, <code>wc</code>, <code>grep</code> and <code>ls</code>. Nothing in the checkout was modified, built or committed.</li>
+  <li>The checkout has no <code>node_modules</code>. To run <code>npm test</code> without installing anything, I extracted <code>git archive HEAD</code> into a scratch folder and pointed it at the existing <code>node_modules</code> of the main <code>/home/user/rico</code> clone (a superset of this checkout's dependencies) on Node 22.23.5. Coverage came from the same run with <code>--experimental-test-coverage</code>. The TALA/ELK probe was a 10-line script in that copy.</li>
+  <li>Not run: the browser e2e suites, the live suite, <code>test:d2</code> and the Go harness.</li>
+  <li>Line counts are <code>wc -l</code> over git-tracked files. "First-party" leaves out <code>public/d2/vendor</code>, fonts, lexers and patterns.</li>
+</ul>
+
+<footer>Generated 8 December 2026 from commit e75057b.</footer>
+</main>
+
+<div class="tip" id="tip" role="tooltip"></div>
+<script>
+(function () {
+  const NS = 'http://www.w3.org/2000/svg';
+  const fmt = (n) => n.toLocaleString('en-US');
+  const tip = document.getElementById('tip');
+  function el(name, attrs, parent) { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+  function showTip(evt, html, host) {
+    const r = host.getBoundingClientRect();
+    tip.innerHTML = html; tip.style.opacity = 1;
+    tip.style.left = (evt.clientX + window.scrollX) + 'px'; tip.style.top = (evt.clientY + window.scrollY) + 'px';
+  }
+  function hideTip() { tip.style.opacity = 0; }
+  // rounded top corners only (4px), square at the baseline
+  function topRounded(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h);
+    return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+  }
+  function rightRounded(x, y, w, h, r) {
+    r = Math.min(r, h / 2, w);
+    return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
+  }
+
+  // ---- commits per day (vertical bars) ----
+  const days = [
+    ['2026-11-20', 14, 'Worker + OAuth, security headers, first UI'], ['2026-11-21', 67, 'D2 / TALA port, commenting, pending reviews'],
+    ['2026-11-22', 38, 'TALA placement + routing, word diff, stage env'], ['2026-11-23', 3, 'Commit and branch review'],
+    ['2026-11-24', 7, 'Usage analytics, CI drops Node 20'], ['2026-11-25', 0, ''], ['2026-11-26', 0, ''],
+    ['2026-11-27', 9, 'Spec review, changes since'], ['2026-11-28', 16, 'Review flows, production launch'],
+    ['2026-11-29', 9, 'Review flows follow-ups'], ['2026-11-30', 27, 'Merges, finish-review fixes'],
+    ['2026-12-01', 2, 'Start page, deploy fallback'], ['2026-12-02', 0, ''], ['2026-12-03', 0, ''],
+    ['2026-12-04', 12, 'Phone UI'], ['2026-12-05', 11, 'File-level and out-of-diff comments'],
+    ['2026-12-06', 11, 'GitHub-style URLs, gutter tooltips'], ['2026-12-07', 26, 'Rendered diff overhaul, PR #41'],
+    ['2026-12-08', 2, 'Math (stage), images (stage)'],
+  ];
+  (function () {
+    const host = document.getElementById('commitChart');
+    const W = 960, H = 260, m = { t: 16, r: 8, b: 34, l: 34 };
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Commits per day, 20 November to 8 December 2026; peak 67 on 21 November' }, host);
+    const max = 70, iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const y = (v) => m.t + ih - (v / max) * ih;
+    for (const v of [0, 20, 40, 60]) {
+      el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: v === 0 ? 'baseline' : 'gridline' }, svg);
+      const t = el('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'tick' }, svg); t.textContent = v;
+    }
+    const step = iw / days.length, bw = Math.max(6, step - 8);
+    const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    days.forEach(([d, n, theme], i) => {
+      const x = m.l + i * step + (step - bw) / 2;
+      const dt = new Date(d + 'T12:00:00Z'); const label = `${dt.getUTCDate()} ${mon[dt.getUTCMonth()]}`;
+      const g = el('g', {}, svg);
+      const hit = el('rect', { x: m.l + i * step, y: m.t, width: step, height: ih, class: 'hit' }, g);
+      let bar = null;
+      if (n > 0) bar = el('path', { d: topRounded(x, y(n), bw, y(0) - y(n), 4), class: 'bar' }, g);
+      if (n >= 20) { const t = el('text', { x: x + bw / 2, y: y(n) - 5, 'text-anchor': 'middle', class: 'vlabel' }, g); t.textContent = n; }
+      if (i % 2 === 0 || i === days.length - 1) { const t = el('text', { x: x + bw / 2, y: H - m.b + 16, 'text-anchor': 'middle', class: 'tick' }, svg); t.textContent = label; }
+      hit.addEventListener('mousemove', (e) => { bar && bar.classList.add('on'); showTip(e, `${label}: <b>${n}</b> commit${n === 1 ? '' : 's'}${theme ? '<br><span style="color:var(--ink-2)">' + theme + '</span>' : ''}`, host); });
+      hit.addEventListener('mouseleave', () => { bar && bar.classList.remove('on'); hideTip(); });
+    });
+    const tb = document.querySelector('#commitTable tbody');
+    days.forEach(([d, n, theme]) => { const tr = document.createElement('tr'); tr.innerHTML = `<td>${d}</td><td class="num">${n}</td><td>${theme || '&mdash;'}</td>`; tb.appendChild(tr); });
+  })();
+
+  // ---- lines by area (horizontal bars) ----
+  const areas = [
+    ['TALA layout engine port', 'public/d2/tala/', 45533],
+    ['D2 language + renderer port', 'public/d2/ (excl. tala, vendor, data)', 36583],
+    ['D2 verification harness', 'tools/d2ref/', 20371],
+    ['Review app UI', 'public/*.js, *.css, *.html', 10803],
+    ['Unit / server tests + fixtures', 'test/', 6990],
+    ['Browser e2e suites', 'e2e/', 5211],
+    ['Docs (incl. README, CLAUDE.md)', 'docs/, README.md, CLAUDE.md', 2349],
+    ['Server + Worker', 'src/, server.js', 1452],
+  ];
+  (function () {
+    const host = document.getElementById('sizeChart');
+    const rowH = 30, labelW = 250, valW = 70, W = 960, H = areas.length * rowH + 4;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Lines of code by area' }, host);
+    const max = 46000, iw = W - labelW - valW;
+    el('line', { x1: labelW, x2: labelW, y1: 0, y2: H, class: 'baseline' }, svg);
+    areas.forEach(([name, path, n], i) => {
+      const yy = i * rowH + 4, bh = rowH - 10;
+      const t = el('text', { x: labelW - 10, y: yy + bh / 2 + 4, 'text-anchor': 'end', class: 'rlabel' }, svg); t.textContent = name;
+      const w = (n / max) * iw;
+      const hit = el('rect', { x: 0, y: yy - 3, width: W, height: rowH, class: 'hit' }, svg);
+      const bar = el('path', { d: rightRounded(labelW, yy, w, bh, 4), class: 'bar' }, svg);
+      const v = el('text', { x: labelW + w + 8, y: yy + bh / 2 + 4, class: 'vlabel' }, svg); v.textContent = fmt(n);
+      hit.addEventListener('mousemove', (e) => { bar.classList.add('on'); showTip(e, `${name}<br><code>${path}</code><br><b>${fmt(n)}</b> lines`, host); });
+      hit.addEventListener('mouseleave', () => { bar.classList.remove('on'); hideTip(); });
+    });
+    const tb = document.querySelector('#sizeTable tbody');
+    areas.forEach(([name, path, n]) => { const tr = document.createElement('tr'); tr.innerHTML = `<td>${name}</td><td><code>${path}</code></td><td class="num">${fmt(n)}</td>`; tb.appendChild(tr); });
+  })();
+})();
+</script>
+</body>
+</html>

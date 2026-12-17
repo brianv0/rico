@@ -2,6 +2,7 @@
 // candidates (/api/suggest, one GraphQL request on the server), remembers recently opened PRs, and drives the dropdown.
 import { rankSuggestions, suggestLookup, shortAge } from './lib.js';
 import { icon } from './icons.js';
+import { EXPLORE } from './explore/index.js';
 
 const RECENT_KEY = 'rico:recent-prs';
 const RECENT_MAX = 15;
@@ -30,23 +31,16 @@ function rowHtml(p) {
   const st = stateOf(p);
   const ref = `${esc(p.owner)}/${esc(p.repo)}#${p.number}`;
   return p.title
-    ? `<span class="sg-ic sg-${st}">${icon(ICON[st])}</span><span class="sg-main"><span class="sg-title">${esc(p.title)}</span><span class="sg-meta">${ref}${p.author ? ' · ' + esc(p.author) : ''}${p.updatedAt ? ' · ' + shortAge(p.updatedAt) : ''}</span></span>`
+    ? `<span class="sg-ic sg-${st}">${icon(ICON[st])}</span><span class="sg-main"><span class="sg-title">${esc(p.title)}</span>${p.note ? `<span class="sg-note">${esc(p.note)}</span>` : ''}<span class="sg-meta">${ref}${p.author ? ' · ' + esc(p.author) : ''}${p.updatedAt ? ' · ' + shortAge(p.updatedAt) : ''}</span></span>`
     : `<span class="sg-ic sg-open">${icon('git-pull-request')}</span><span class="sg-main"><span class="sg-title">Open ${ref}</span></span>`;
 }
 
-// Public pull requests on the Explore page. The first three are the review flows Rico understands.
-const EXPLORE = [
-  { owner: 'brianv0', repo: 'rico-examples', number: 3, title: 'Superpowers: a plan for a merged design, and a new design with its plan' },
-  { owner: 'brianv0', repo: 'rico-examples', number: 2, title: 'Spec Kit: plan, research, data model and tasks (spec already merged)' },
-  { owner: 'brianv0', repo: 'rico-examples', number: 1, title: 'OpenSpec: a change that adds a fresh sign-in and an audit trail' },
-  { owner: 'brianv0', repo: 'rico', number: 6, title: 'Test PR: D2 diagrams in the getting-started guide' },
-  { owner: 'brianv0', repo: 'rico', number: 5, title: 'Test PR: Mermaid diagrams in the getting-started guide' },
-  { owner: 'brianv0', repo: 'rico', number: 1, title: '[test] Expand architecture overview (multi-hunk edit)' },
-].map((p) => ({ ...p, state: 'OPEN', author: 'brianv0' }));
-
 const link = (p) => `<a href="/github.com/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/pull/${p.number}/changes">${rowHtml(p)}</a>`;
 
-/** Fill the Explore page's list (static: it needs no sign-in and no network). */
+/**
+ * Fill the Explore page's list: the pull requests saved in the app (explore/index.js, written by `npm run explore:snapshot`),
+ * each with a line on what to look at. Static, and so are the pull requests behind it: nothing here asks GitHub.
+ */
 export function showExplore(ul) {
   ul.innerHTML = EXPLORE.map((p) => `<li>${link(p)}</li>`).join('');
 }

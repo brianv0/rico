@@ -20,6 +20,7 @@ export const SHA = 'abc1234def5678';
 export const BASE_SHA = 'bbbb2222cccc3333';
 export const MERGE_BASE = 'dddd0000eeee1111';
 const fx = (n) => fs.readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
+const ex = (n) => fs.readFileSync(new URL(`../examples/${n}`, import.meta.url), 'utf8');
 export const REMOVED_NEW = fx('removed.new.md');
 export const REMOVED_OLD = fx('removed.old.md');
 export const REMOVED_PATCH = fx('removed.patch');
@@ -117,7 +118,8 @@ export const IMAGES15 = { // `${ref}:${path}` -> PNG
 };
 // PRs 12 and 13 (e2e/fixes.mjs): fixtures for fixes found in review.
 // 12: a file whose only change is two lines added to a code block; a paragraph removed right above an edited code block; a file
-// moved to another folder that dropped an image (the old text's image is in the old folder, at the base commit).
+// moved to another folder that dropped an image (the old text's image is in the old folder, at the base commit); a file changed
+// only at its top, for comments outside the diff whose few quoted words are also earlier in the file.
 export const SHA12 = 'a12a12a12a12a1';
 export const BASE12 = 'b12b12b12b12b1';
 // 13: fourteen long new pages, more than are loaded up front.
@@ -131,15 +133,22 @@ export const BASE16 = 'b16b16b16b16b1';
 // (its CSS has an image of the repo), an app's page, and a template.
 export const SHA17 = 'a17a17a17a17a1';
 export const BASE17 = 'b17b17b17b17b1';
-// 18 (e2e/anchors.mjs): links within a document: to headings as GitHub names them, to ids and names in its HTML, to footnotes.
+// 18 (e2e/notebook.mjs): Jupyter notebooks: one edited and re-run (prose, code, outputs, a plot, a cell added and one removed),
+// one added, one left with a merge conflict (not JSON), and Jupyter's autosaved copy (not a document).
 export const SHA18 = 'a18a18a18a18a1';
 export const BASE18 = 'b18b18b18b18b1';
+// 19 (e2e/anchors.mjs): links within a document: to headings as GitHub names them, to ids and names in its HTML, to footnotes;
+// and to the other documents of the change.
+export const SHA19 = 'a19a19a19a19a1';
+export const BASE19 = 'b19b19b19b19b1';
 const pageText = (n) => `# Page ${n}\n\n` + Array.from({ length: 40 }, (_, k) => `Page ${n}, paragraph ${k + 1}: enough words here to fill a line of the rendered page.`).join('\n\n') + '\n';
 const FIXPRS = {
   12: { title: 'Grow, reorder and move', sha: SHA12, base: BASE12, files: [
     { filename: 'docs/grow.md', status: 'modified', old: fx('grow.old.md'), new: fx('grow.new.md'), patch: fx('grow.patch') },
     { filename: 'docs/order.md', status: 'modified', old: fx('order.old.md'), new: fx('order.new.md'), patch: fx('order.patch') },
     { filename: 'docs/guide.md', previous: 'docs/old/guide.md', status: 'renamed', old: fx('guide.old.md'), new: fx('guide.new.md'), patch: fx('guide.patch') },
+    // only its top line changed: comments on lines further down are outside the diff, and quote words that are there more than once
+    { filename: 'docs/far.md', status: 'modified', old: fx('far.new.md').replace(/^.*\n/, ''), new: fx('far.new.md'), patch: '@@ -1,3 +1,4 @@\n+<!-- REVIEW: not yet read. -->\n # Node health\n \n A node can be left alone while it drains.' },
   ] },
   13: { title: 'Many long pages', sha: SHA13, base: BASE13, files: Array.from({ length: 14 }, (_, i) => { const n = String(i + 1).padStart(2, '0'); return { filename: `docs/p${n}.md`, status: 'added', new: pageText(n) }; }) },
   16: { title: 'Other formats', sha: SHA16, base: BASE16, files: [
@@ -156,9 +165,20 @@ const FIXPRS = {
     { filename: 'web/app.html', status: 'added', new: fx('app.html') },
     { filename: 'templates/base.html', status: 'added', new: '<html><body>{% block content %}{% endblock %}</body></html>\n' },
   ] },
-  18: { title: 'Anchors', sha: SHA18, base: BASE18, files: [
+  18: { title: 'Re-run the revenue notebook', sha: SHA18, base: BASE18, files: [
+    { filename: 'docs/analysis.ipynb', status: 'modified', old: fx('analysis.old.ipynb'), new: fx('analysis.new.ipynb'), patch: fx('analysis.ipynb.patch') },
+    // pictures: pasted into a cell (new bytes behind the same text), and outputs added, removed (first, last, all, with the cell)
+    // (GitHub leaves a patch this size, of long lines of pictures, out of the files list: Rico takes it from the whole diff)
+    { filename: 'docs/pictures.ipynb', status: 'modified', old: fx('pictures.old.ipynb'), new: fx('pictures.new.ipynb'), patch: fx('pictures.ipynb.patch'), tooLarge: true },
+    // the example in examples/notebook (a quarter re-run: a DataFrame whose rows changed in several cells side by side)
+    { filename: 'docs/revenue.ipynb', status: 'modified', old: ex('notebook/base/analysis/regional-revenue.ipynb'), new: ex('notebook/head/analysis/regional-revenue.ipynb'), patch: fx('revenue.ipynb.patch') },
+    { filename: 'docs/scratch.ipynb', status: 'added', new: '{\n "cells": [\n  {\n   "cell_type": "markdown",\n   "metadata": {},\n   "source": [\n    "# Scratch\\n",\n    "\\n",\n    "Quick checks before the real run.\\n"\n   ]\n  },\n  {\n   "cell_type": "code",\n   "execution_count": null,\n   "metadata": {},\n   "outputs": [],\n   "source": [\n    "x = 1 + 1"\n   ]\n  }\n ],\n "metadata": {"language_info": {"name": "python"}},\n "nbformat": 4,\n "nbformat_minor": 5\n}\n' },
+    { filename: 'docs/broken.ipynb', status: 'added', new: '{\n "cells": [\n<<<<<<< HEAD\n  {"cell_type": "markdown", "metadata": {}, "source": ["# Ours"]}\n=======\n  {"cell_type": "markdown", "metadata": {}, "source": ["# Theirs"]}\n>>>>>>> main\n ]\n}\n' },
+    { filename: 'docs/.ipynb_checkpoints/analysis-checkpoint.ipynb', status: 'added', new: fx('analysis.new.ipynb') },
+  ] },
+  19: { title: 'Anchors', sha: SHA19, base: BASE19, files: [
     { filename: 'docs/anchors.md', status: 'added', new: fx('anchors.md') },
-    { filename: 'docs/notes.md', status: 'modified', old: fx('notes18.old.md'), new: fx('notes18.new.md'), patch: fx('notes18.patch') },
+    { filename: 'docs/notes.md', status: 'modified', old: fx('notes19.old.md'), new: fx('notes19.new.md'), patch: fx('notes19.patch') },
     { filename: 'docs/slugs.md', status: 'added', new: fx('slugs.md') }, // GitHub's own ids for it: slugs.github.html
   ] },
 };
@@ -186,8 +206,8 @@ export const COMMENTS = [
   C({ id: 301, path: 'docs/removed.md', side: 'LEFT', line: 5, original_line: 5, body: 'Why drop this paragraph?' }),
   C({ id: 302, path: 'docs/removed.md', line: 5, original_line: 5, body: 'Should "keep one" be bold?' }),
 ];
-// PR 18: a comment with links to places in the file (followed in the page, from the margin and from a phone's threads screen)
-FIXPRS[18].comments = [C({ id: 1801, path: 'docs/anchors.md', line: 32, original_line: 32, body: 'Compare [the second setup](#setup-1) with [the first note](#user-content-fn-1).', html_url: 'https://github.com/acme/docs/pull/18#discussion_r1801', created_at: '2026-12-07T10:00:00Z' })];
+// PR 19: a comment with links to places in the file (followed in the page, from the margin and from a phone's threads screen)
+FIXPRS[19].comments = [C({ id: 1901, path: 'docs/anchors.md', line: 32, original_line: 32, body: 'Compare [the second setup](#setup-1) with [the first note](#user-content-fn-1).', html_url: 'https://github.com/acme/docs/pull/19#discussion_r1901', created_at: '2026-12-07T10:00:00Z' })];
 
 // A single commit (the PR's head, diffing against MERGE_BASE as its parent) and its commit comments, anchored by diff position.
 // In PATCH, position 7 is new line 6 ('+across two lines…'), position 2 is old line 2 (the removed subtitle).
@@ -464,17 +484,20 @@ export async function startFake() {
         if (u.searchParams.get('ref') === SHA10) return text(LINKS_NEW);
         if (u.searchParams.get('ref') === BASE10) return text(LINKS_OLD);
       }
-      { // PRs 12, 13, 16, 17 and 18: one table, the same routes
-        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[23678])(\/[a-z]+)?$/.exec(u.pathname);
+      { // PRs 12, 13, 16, 17, 18 and 19: one table, the same routes
+        const m = /^\/repos\/acme\/docs\/(pulls|issues)\/(1[236789])(\/[a-z]+)?$/.exec(u.pathname);
         const fp = m && FIXPRS[m[2]];
         if (fp && req.method === 'GET') {
           const rest = m[3] || '';
           const patchOf = (f) => f.patch ?? add8(f.new);
           const count = (f, sign) => patchOf(f).split('\n').filter((l) => l[0] === sign).length;
+          if (m[1] === 'pulls' && !rest && req.headers.accept === 'application/vnd.github.diff') { // the whole diff, as git writes it
+            return text(fp.files.map((f) => { const a = f.previous || f.filename; return `diff --git a/${a} b/${f.filename}\n${f.status === 'added' ? 'new file mode 100644\n' : ''}index 1111111..2222222 100644\n--- ${f.status === 'added' ? '/dev/null' : 'a/' + a}\n+++ b/${f.filename}\n${patchOf(f)}\n`; }).join(''));
+          }
           if (m[1] === 'pulls' && !rest) return cached('pull' + m[2], () => ({ title: fp.title, state: 'open', draft: false, merged: false, commits: 1, changed_files: fp.files.length, additions: 0, deletions: 0, comments: 0, review_comments: 0, created_at: '2026-12-07T09:00:00Z', html_url: `https://github.com/acme/docs/pull/${m[2]}`, body: '', user: { login: 'bob', type: 'User', avatar_url: AVATAR }, head: { sha: fp.sha, ref: 'fix' + m[2], repo: { full_name: 'acme/docs' } }, base: { ref: 'main', sha: fp.base } }));
-          if (rest === '/files') return json(fp.files.map((f) => ({ filename: f.filename, ...(f.previous ? { previous_filename: f.previous } : {}), status: f.status, additions: count(f, '+'), deletions: count(f, '-'), patch: patchOf(f) })));
+          if (rest === '/files') return json(fp.files.map((f) => ({ filename: f.filename, ...(f.previous ? { previous_filename: f.previous } : {}), status: f.status, additions: count(f, '+'), deletions: count(f, '-'), ...(f.tooLarge ? {} : { patch: patchOf(f) }) })));
           if (rest === '/commits') return json([{ sha: `c${m[2]}c${m[2]}c${m[2]}c`, author: { login: 'bob', type: 'User' }, commit: { message: fp.title } }]);
-          if (rest === '/comments' && m[1] === 'pulls') return json(fp.comments || []);
+          if (m[1] === 'pulls' && rest === '/comments') return json([...(fp.comments || []), ...state.comments.filter((c) => c.pr === Number(m[2]))]); // (a test adds its own)
           if (rest === '/reviews' || rest === '/comments') return json([]);
         }
         for (const fpr of Object.values(FIXPRS)) {

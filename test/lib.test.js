@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diffLines, mixedSpan,
   commitMessageParts, parseCommitRef, parseBranchRef, parseBranchPath, commitPath, parseCommitPath, parsePrPath, patchPosition, positionLine,
-  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, parseLinesParam, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals,
+  parsePrRef, resolveRepoPath, parsePatch, clampRange, wordCount, srcWords, lineForWord, trimBlock, locateLine, buildReview, rangeDetails, canSuggest, suggestionBody, proposalBody, removalPlan, lineDiff, codeDiff, parseSuggestion, mapPosition, positionSlope, spreadPositions, parseLinesParam, buildLineComment, buildPrComment, parseQuote, normalizeWithMap, findQuote, findQuotes, lineWordSpan, pickQuote, formatQuote, plainQuote, coversWholeLines, clipMiddle, quoteText, parseD2Range, decodeD2Class, d2LineMaps, findMermaidLines, findDotLines, dotTokens, buildFileTree, statBlocks, diffAnchor, parsePatchRows, patchHunkRanges, patchDeletions, oldToNewMap, wordDiff, diffGroups, urlDiff, linkChanges, parseTrailers, buildReceipt, agentSignals,
   githubSlug, uniqueSlug, decodeFragment, fragmentNames, pickTarget
 } from '../public/lib.js';
 import fs from 'node:fs';
@@ -1056,4 +1056,71 @@ test('srcWords: a footnote\'s [^label]: is no word of its text', () => {
   assert.equal(srcWords('[^1]: The first footnote.'), 3);
   assert.equal(srcWords('   [^note]: Named.'), 1);
   assert.equal(srcWords('A claim.[^1] Another.'), 3); // a reference is part of the word it follows
+});
+
+import { inlineCode } from '../public/lib.js';
+test('formatQuote: part of a line of code is quoted inline, in a blockquote with the prose around it', () => {
+  assert.equal(formatQuote([{ kind: 'code', lang: 'python', text: 'read_csv', inline: true }]), '> `read_csv`');
+  assert.equal(formatQuote([{ kind: 'text', text: 'Before.' }, { kind: 'code', lang: 'js', text: 'a = 1', inline: true }]), '> Before.\n>\n> `a = 1`');
+  assert.equal(plainQuote([{ kind: 'code', text: 'read_csv', inline: true }]), 'read_csv');
+});
+test('inlineCode: a run of backticks longer than any inside, padded where the code starts or ends with one', () => {
+  assert.equal(inlineCode('x'), '`x`');
+  assert.equal(inlineCode('a `b` c'), '``a `b` c``');
+  assert.equal(inlineCode('`x'), '`` `x ``');
+  assert.equal(inlineCode('a\n  b'), '`a b`');
+});
+test('pickQuote: a short quote that is in a paragraph more than once is the one on the line the comment is on, as a whole word', () => {
+  // Shaped like quiver#6 README L195: the line starts with "A2", ends with the word "A", and a later line starts with "A" too.
+  const lines = [
+    'A2 node health: built. States are active, quarantined and left. A',
+    'node that stops reporting is suspect, and a node that has left is gone.',
+    'A start the leader sent is taken back.',
+  ];
+  const hay = lines.join('\n'); // as the page draws the paragraph
+  const block = { s: 1, e: 3 };
+  const total = wordCount(hay);
+  assert.equal(findQuotes(hay, 'A').length, 3);
+  assert.equal(findQuote(hay, 'A').start, 0, 'the first match is the "A" of "A2": the bug');
+  const on = (line, q) => { const m = pickQuote(hay, q, lineWordSpan(lines, block, line, total)); return [hay.slice(0, m.start).split('\n').length, hay.slice(m.start, m.end), hay[m.end] || '']; };
+  assert.deepEqual(on(1, 'A'), [1, 'A', '\n'], 'L1: the word "A" that ends the line, not "A2"');
+  assert.deepEqual(on(3, 'A'), [3, 'A', ' ']);
+  assert.deepEqual(on(1, 'left'), [1, 'left', '.']);
+  assert.deepEqual(on(2, 'left'), [2, 'left', ' ']);
+  assert.deepEqual(on(2, 'node'), [2, 'node', ' '], 'not the "node" on line 1');
+  // the line's words: the page and the source count the same; when they do not, there is no telling, and no span
+  assert.deepEqual(lineWordSpan(lines, block, 2, total), { from: 11, to: 25 });
+  assert.equal(lineWordSpan(lines, block, 2, total + 1), null);
+  assert.equal(lineWordSpan(lines, block, 4, total), null);
+  // no span: the first whole-word match; one match: that one
+  assert.equal(hay.slice(0, pickQuote(hay, 'A', null).start).split('\n').length, 1);
+  assert.equal(pickQuote(hay, 'A', null).start, lines[0].length - 1);
+  assert.deepEqual(pickQuote(hay, 'gone', null), findQuote(hay, 'gone'));
+  assert.equal(pickQuote(hay, 'purple', null), null);
+});
+
+test('findQuote: a quote that is all inline code is looked for as the code', () => {
+  const hay = 'orders = pd.read_csv("x.csv")';
+  assert.deepEqual(findQuote(hay, '`read_csv`'), { start: 12, end: 20 });
+  assert.deepEqual(findQuote('a `b` c', '``a `b` c``'), { start: 0, end: 7 });
+  assert.equal(findQuote(hay, '`read_csv` and `x`'), null); // two pieces of code with prose between: not one piece of code
+});
+
+import { splitDiff } from '../public/lib.js';
+test('splitDiff: a whole diff as each file\'s patch, the way the files list gives one', () => {
+  const diff = [
+    'diff --git a/docs/a.md b/docs/a.md', 'index 1111111..2222222 100644', '--- a/docs/a.md', '+++ b/docs/a.md',
+    '@@ -1,2 +1,2 @@', ' same', '-old', '+new',
+    'diff --git a/gone.md b/gone.md', 'deleted file mode 100644', 'index 1111111..0000000', '--- a/gone.md', '+++ /dev/null', '@@ -1 +0,0 @@', '-bye',
+    'diff --git a/pic.png b/pic.png', 'index 1111111..2222222 100644', 'Binary files a/pic.png and b/pic.png differ',
+    'diff --git "a/caf\\303\\251 notes.md" "b/caf\\303\\251 notes.md"', 'index 1111111..2222222 100644', '--- "a/caf\\303\\251 notes.md"', '+++ "b/caf\\303\\251 notes.md"', '@@ -1 +1 @@', '-x', '+y', '\\ No newline at end of file',
+    'diff --git a/with space.md b/with space.md', '--- a/with space.md\t', '+++ b/with space.md\t', '@@ -1 +1 @@', '-p', '+q', '',
+  ].join('\n');
+  const got = splitDiff(diff);
+  assert.deepEqual([...got.keys()], ['docs/a.md', 'gone.md', 'café notes.md', 'with space.md']); // the picture has no hunks
+  assert.equal(got.get('docs/a.md'), '@@ -1,2 +1,2 @@\n same\n-old\n+new');
+  assert.equal(got.get('gone.md'), '@@ -1 +0,0 @@\n-bye');
+  assert.equal(got.get('café notes.md'), '@@ -1 +1 @@\n-x\n+y\n\\ No newline at end of file');
+  assert.equal(got.get('with space.md'), '@@ -1 +1 @@\n-p\n+q');
+  assert.equal(splitDiff('').size, 0);
 });

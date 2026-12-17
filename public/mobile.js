@@ -1,5 +1,7 @@
 // The phone layer: on a narrow screen the comments leave the margin.
 //   - Reading: a slim rail at the right edge of the text carries one chip per passage that has threads (count, coloured by state).
+//   - While text is selected, a "+" stands there beside its paragraph (and one for the list, table or quote it is in): one tap
+//     comments on the whole of it. With nothing selected the rail has only the chips.
 //   - Tapping a chip opens that passage's threads on their own full screen, with the passage quoted at the top, arrows to the next
 //     and previous passage that has comments, and a button to comment on the passage.
 // The thread cards are the same elements the desktop margin uses (reply, edit, resolve, reactions all keep working): on a phone the
@@ -142,24 +144,122 @@ export function createPhone(api) {
     return v.rail;
   }
 
+  // ----- "+": comment on the line the selection starts on -----
+  // Nothing of this shows until text is selected. Then the rail has one "+" beside the selection's line: a tap opens the comment
+  // box on that line of the file, with no quote (the bar at the bottom is for a comment that quotes the words selected). A thread
+  // chip that would be in its way stands a place lower for as long (chips are pushed down past each other the same way). It goes
+  // when the selection does. A tap on a line, with nothing selected, asks for the same "+" (further down).
+  let picked = null; // {v, range, passages}: the selection that is up, and what its "+" is for
+  /** -> [{sel, label}]: the comment the "+" opens, or none. Called with the selection's view current. */
+  function plusPassages(v, range) {
+    if (!v.doc || !v.doc.contains(range.commonAncestorContainer)) return [];
+    const sel = api.startLine(range);
+    return sel ? [{ sel, label: `Comment on ${sel.side === 'LEFT' ? 'removed ' : ''}line ${sel.start}` }] : [];
+  }
+
+  /** Everything on the rail gets its place: the "+" on the selection's line, each chip at its passage, pushed down so no two overlap. */
+  function arrange(v) {
+    if (!v.rail) return;
+    for (const x of v.rail.querySelectorAll('.m-plus')) x.remove();
+    const base = v.margin.parentElement.getBoundingClientRect().top;
+    const items = [];
+    const passages = picked && picked.v === v && v.doc?.contains(picked.range.commonAncestorContainer) ? picked.passages : []; // (the text drawn again: that selection is gone)
+    // a tapped line has no selection to show which line it is: the line is tinted while its "+" is up
+    if (!picked || picked.v === v) { try { CSS.highlights.delete('rico-tap'); if (picked?.tap && passages.length) CSS.highlights.set('rico-tap', new Highlight(passages[0].sel.range)); } catch { /* an old browser: the "+" alone */ } }
+    if (passages.length) {
+      // (a selection with no box of its own, as inside a formula, whose text is its source and is not drawn: the block it is in)
+      const at = picked.range.startContainer;
+      const line = [...picked.range.getClientRects()].find((r) => r.width > 0 && r.height > 0) || ((at.nodeType === 1 ? at : at.parentElement).closest('[data-l]') || v.doc).getBoundingClientRect();
+      const want = (line.top + line.bottom) / 2 - base - CHIP_GAP / 2; // its middle on the middle of the selection's first line
+      // (it comes first here, so it is ahead of a chip that wants that place)
+      for (const p of passages) {
+        const b = makeBtn('m-plus', p.label, icon('plus', { size: 12 }), () => commentOn(v, p));
+        b.dataset.tip = p.label; b.dataset.tipHover = ''; // for a mouse in a narrow window; a finger has the comment box to say what it took
+        items.push({ b, want });
+      }
+    }
+    for (const c of v.chips || []) items.push({ b: c.chip, want: c.block.getBoundingClientRect().top - base });
+    const tops = spreadChips(items.map((it) => it.want)).map((t) => Math.max(0, t));
+    items.forEach((it, i) => { it.b.style.top = tops[i] + 'px'; });
+    v.rail.append(...items.map((it, i) => [tops[i], i, it.b]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2])); // down the page, for the keyboard and a screen reader
+  }
+
+  /** Called when a selection's bar goes up (v, its range) or away (nothing): the "+" follows the selection. */
+  function selection(v, range) {
+    if (!(v && range) && picked?.tap) return; // "nothing is selected" is said often: a tapped line's "+" is not a selection's to take away
+    const was = picked;
+    picked = v && range && mq.matches ? { v, range, passages: null } : null; // (a wide window has no rail: nothing to work out)
+    // the same selection, said again (the bar is shown again when a selection settles): its "+" stays the button it is, for a finger already on it
+    const same = (a, b) => { try { return a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0; } catch { return false; } }; // (ranges of two documents do not compare)
+    if (was && picked && was.v === picked.v && same(was.range, picked.range)) { picked.passages = was.passages; if (v.rail?.querySelector('.m-plus')) return; }
+    if (picked && !picked.passages) picked.passages = plusPassages(v, range);
+    for (const x of new Set([was?.v, picked?.v])) if (x) arrange(x);
+  }
+
+  // the same composer a selection opens, on that line
+  function commentOn(v, p) {
+    if (document.querySelector('#composer:not([hidden])')) return; // a comment is being written: it keeps the box
+    api.use(v);
+    const sel = api.startLine(p.sel.range) || p.sel; // (said again: the diff may have been loaded since)
+    untap();
+    api.showComposer(sel);
+  }
+
+  // ----- a tap on a line of the text asks for the same "+", with nothing selected -----
+  // It goes with: a tap anywhere that is not text, Escape, a selection (which has its own), its comment box opening, the text drawn again.
+  const untap = () => { if (picked?.tap) { const v = picked.v; picked = null; arrange(v); } };
+  const NOT_TEXT = 'a, button, input, textarea, select, summary, label, img, svg, video, audio, [role="button"], [contenteditable], .imgchg'; // these have a tap of their own
+  // one character of the text at a point, as a range: the line is found from it, and the "+" stands beside it
+  function charAt(v, x, y, target) {
+    let node, offset;
+    const math = target.closest('.math'); // a formula is drawn apart from its text, which is its source
+    if (math) { const w = document.createTreeWalker(math, NodeFilter.SHOW_TEXT); node = w.nextNode(); offset = 0; }
+    else if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); node = c?.offsetNode; offset = c?.offset; }
+    else { const c = document.caretRangeFromPoint?.(x, y); node = c?.startContainer; offset = c?.startOffset; }
+    if (!node || node.nodeType !== 3 || !v.doc.contains(node) || !node.parentElement.closest('[data-l]') || node.parentElement.closest('.away')) return null;
+    let i = Math.min(offset, node.data.length - 1);
+    while (i < node.data.length && /\s/.test(node.data[i])) i++;
+    if (i >= node.data.length) { i = Math.min(offset, node.data.length) - 1; while (i >= 0 && /\s/.test(node.data[i])) i--; }
+    if (i < 0) return null;
+    const r = document.createRange();
+    r.setStart(node, i); r.setEnd(node, i + 1);
+    return r;
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!mq.matches || !(t instanceof Element) || t.closest('.m-plus, #selbar')) return;
+    const doc = t.closest('.rico-doc');
+    const v = doc && [...api.views()].find((x) => x.doc === doc);
+    if (!v || !t.closest('[data-l]') || t.closest(NOT_TEXT)) return untap();
+    const s = getSelection();
+    if (open || document.querySelector('#composer:not([hidden])') || (s && !s.isCollapsed)) return; // (a selection has its own "+")
+    const range = charAt(v, e.clientX, e.clientY, t);
+    if (!range) return untap();
+    api.use(v);
+    const passages = plusPassages(v, range);
+    if (!passages.length) return untap();
+    const was = picked;
+    picked = { v, range, passages, tap: true };
+    for (const x of new Set([was?.v, v])) if (x) arrange(x);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !typing(e)) untap(); });
+
   // Called by the margin layout when the margin is not beside the text. On a phone: draw the rail, and refresh the screen if it is open.
   function layoutRail(v) {
     if (!mq.matches) { v.rail?.remove(); v.rail = null; if (open && open.v === v) close(); return; }
     furniture(v);
     const rail = ensureRail(v);
-    const body = v.margin.parentElement;
     const groups = groupsOf(v);
     v.groups = groups;
-    const base = body.getBoundingClientRect().top;
-    const tops = spreadChips(groups.map((g) => g.block.getBoundingClientRect().top - base));
     rail.textContent = '';
-    groups.forEach((g, i) => {
+    v.chips = groups.map((g) => {
       const st = chipState(g.items);
       const chip = makeBtn(`m-chip ${st}`, chipLabel(g.items, g.key === WHOLE_FILE), `${icon(st === 'resolved' ? 'check' : 'comment', { size: 12 })}<span>${g.items.length}</span>`, () => openGroup(v, g.key));
-      chip.style.top = Math.max(0, tops[i]) + 'px';
+      chip.dataset.key = g.key;
       if (open && open.v === v && open.key === g.key) chip.classList.add('on');
-      rail.append(chip);
+      return { chip, block: g.block };
     });
+    arrange(v);
     if (open && open.v === v) show(); // the cards were rebuilt (a reply, a refresh): show the same passage again
   }
 
@@ -215,7 +315,7 @@ export function createPhone(api) {
     v.card.classList.remove('m-active');
     if (!keepEntry) leave(fromPop);
     if (g && toText) g.block.scrollIntoView({ block: 'center' });
-    const chip = [...(v.rail?.children || [])][(v.groups || []).indexOf(g)];
+    const chip = g && [...(v.rail?.querySelectorAll('.m-chip') || [])].find((c) => c.dataset.key === g.key);
     if (!toText) chip?.focus({ preventScroll: true });
   }
 
@@ -249,7 +349,7 @@ export function createPhone(api) {
     return true;
   }
 
-  return { layoutRail, close: () => close(), isOpen: () => !!open, openThread };
+  return { layoutRail, close: () => close(), isOpen: () => !!open, openThread, selection };
 }
 
 /** The bottom bar's button for the sidebar: where you are in the review flow, or just the files. posText is the toolbar's own "Step 4 of 8 · Plan". */
@@ -343,83 +443,6 @@ export function selectionSummary(sel) {
   const noun = sel.side === 'LEFT' ? 'Removed line' : 'Line';
   const where = sel.start === sel.end ? `${noun} ${sel.start}` : `${noun}s ${sel.start}–${sel.end}`;
   return `${where} · ${words} word${words === 1 ? '' : 's'} selected`;
-}
-
-const TERM = /[.!?]/;
-const CLOSER = /["'”’)\]]/;
-/** The whole sentences that cover text[s..e): where the one holding s begins and the one holding e ends. A sentence ends at . ! or ?
- * followed by a space or the end (closing quotes and brackets stay with it); "e.g. " is mistaken for an end, which is the price of a rule. */
-export function sentenceBounds(text, s, e) {
-  const n = text.length;
-  while (e > s && /\s/.test(text[e - 1])) e--; // trailing space belongs to no sentence
-  let start = 0;
-  for (let i = s - 1; i >= 0; i--) {
-    if (TERM.test(text[i]) && (i + 1 >= n || /\s/.test(text[i + 1]))) {
-      start = i + 1;
-      while (start < s && /\s/.test(text[start])) start++;
-      break;
-    }
-  }
-  let end = n;
-  const endsAt = (j) => { let k = j; while (k + 1 < n && CLOSER.test(text[k + 1])) k++; return k + 1 >= n || /\s/.test(text[k + 1]) ? k + 1 : -1; };
-  let t = e;
-  while (t > 0 && CLOSER.test(text[t - 1])) t--; // "stop." ends on the full stop, closing quote and all
-  if (t > 0 && TERM.test(text[t - 1]) && (e >= n || /\s/.test(text[e]))) end = e; // already ends on a sentence end
-  else {
-    for (let j = Math.max(e, s); j < n; j++) {
-      if (TERM.test(text[j])) { const k = endsAt(j); if (k > 0) { end = k; break; } }
-    }
-  }
-  return [start, Math.max(end, start)];
-}
-
-const isLeaf = (b) => !b.querySelector('[data-l]');
-const flat = (block, node, off) => { const r = document.createRange(); r.selectNodeContents(block); r.setEnd(node, off); return r.toString().length; };
-function pointAt(block, offset) { // the text node and offset that flat text offset `offset` of the block falls in
-  const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-  let n; let left = offset; let last = null;
-  while ((n = w.nextNode())) { last = n; if (left <= n.nodeValue.length) return [n, left]; left -= n.nodeValue.length; }
-  return last ? [last, last.nodeValue.length] : [block, 0];
-}
-const leafOf = (doc, node) => { const b = (node.nodeType === 1 ? node : node.parentElement)?.closest('[data-l]'); return b && doc.contains(b) ? (isLeaf(b) ? b : [...b.querySelectorAll('[data-l]')].find(isLeaf) || b) : null; };
-
-/** A bigger range around `range`, never smaller: kind is 'sentence', 'paragraph' (the blocks it touches) or 'section' (from its
- * heading to the next heading of the same or a higher level). null when the range is not in the document's text. */
-export function growRange(doc, range, kind) {
-  const first = leafOf(doc, range.startContainer);
-  const lastB = leafOf(doc, range.endContainer);
-  if (!first || !lastB) return null;
-  const out = document.createRange();
-  if (kind === 'sentence') {
-    const s = flat(first, range.startContainer, range.startOffset);
-    const e = flat(lastB, range.endContainer, range.endOffset);
-    const [s0] = sentenceBounds(first.textContent, s, s);
-    const [, e1] = sentenceBounds(lastB.textContent, first === lastB ? s : 0, e);
-    out.setStart(...pointAt(first, s0));
-    out.setEnd(...pointAt(lastB, e1));
-    return out;
-  }
-  const inRm = !!first.closest('.rm'); // removed blocks are the old file's: they join only a selection that began in one
-  const leaves = [...doc.querySelectorAll('[data-l]')].filter((b) => isLeaf(b) && (inRm || !b.closest('.rm') || b === lastB));
-  const i0 = leaves.indexOf(first);
-  const i1 = leaves.indexOf(lastB);
-  if (i0 < 0 || i1 < 0) return null;
-  let a = i0;
-  let z = i1;
-  if (kind === 'section') {
-    const level = (b) => (/^H[1-6]$/.test(b.tagName) ? +b.tagName[1] : 0);
-    let h = i0;
-    while (h > 0 && !level(leaves[h])) h--;
-    const L = level(leaves[h]) || 7;
-    a = level(leaves[h]) ? h : 0;
-    z = Math.max(i1, a);
-    for (let k = z + 1; k < leaves.length; k++) { const lv = level(leaves[k]); if (lv && lv <= L) break; z = k; }
-  }
-  out.selectNodeContents(leaves[a]);
-  const tail = document.createRange();
-  tail.selectNodeContents(leaves[z]);
-  out.setEnd(tail.endContainer, tail.endOffset);
-  return out;
 }
 
 // ---------- the thread list ----------

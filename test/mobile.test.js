@@ -51,22 +51,19 @@ test('the bottom bar says where you are in the flow, or just Files', () => {
   assert.equal(stepsLabel('', false), 'Files');
 });
 
-import { selectionSummary, sentenceBounds } from '../public/mobile.js';
+import { selectionSummary } from '../public/mobile.js';
 test('the selection bar says the line and the word count', () => {
   assert.equal(selectionSummary({ start: 8, end: 8, side: 'RIGHT', quote: 'keeps none of the text' }), 'Line 8 · 5 words selected');
   assert.equal(selectionSummary({ start: 8, end: 11, side: 'RIGHT', quote: 'one' }), 'Lines 8–11 · 1 word selected');
   assert.equal(selectionSummary({ start: 2, end: 2, side: 'LEFT', quote: 'a b' }), 'Removed line 2 · 2 words selected');
 });
-test('growing to a sentence covers whole sentences, and never shrinks', () => {
-  const t = 'First one. The server reads the threads (FR-001) when asked! Then it stops? Yes.';
-  const at = (x) => t.indexOf(x);
-  const second = [at('The server'), at('asked!') + 6];
-  assert.deepEqual(sentenceBounds(t, at('server'), at('server') + 6), second); // a word inside
-  assert.deepEqual(sentenceBounds(t, at('The server'), at('asked!') + 6), second); // already a sentence
-  assert.deepEqual(sentenceBounds(t, at('The server'), at('asked!') + 7), second); // plus the space after it
-  assert.deepEqual(sentenceBounds(t, at('reads'), at('Then') + 4), [second[0], at('stops?') + 6]); // across two
-  assert.deepEqual(sentenceBounds('No terminator here', 3, 6), [0, 18]);
-  assert.deepEqual(sentenceBounds('He said "stop." Then left.', 9, 11), [0, 15]); // the closing quote stays with it
+
+test('a "+" asks for the selected line ahead of the chips: it has it, and a chip that wanted that place stands lower', () => {
+  // as the rail asks: the "+" (two of them for a list item: the item, the list) first, then the thread chips at their passages
+  assert.deepEqual(spreadChips([200, 100, 300]), [200, 100, 300], 'room for all: nothing moves');
+  assert.deepEqual(spreadChips([200, 190, 300]), [226, 190, 300], 'a chip a little above: the "+" is under it');
+  assert.deepEqual(spreadChips([200, 200, 230]), [200, 236, 272], 'a chip on that very line, and the next: both step down');
+  assert.deepEqual(spreadChips([200, 200, 210, 100]), [200, 236, 272, 100], 'two "+" stand together, the chip after them');
 });
 
 import { threadStatus, filterRows, countRows } from '../public/mobile.js';
@@ -92,12 +89,6 @@ test('a removed block and a new block on the same line numbers are different pas
   const mk = (l, rm) => ({ dataset: { l }, textContent: 'x', closest: (sel) => (rm && sel === '.rm' ? {} : null) });
   assert.notEqual(blockKey(mk('20-21', true)), blockKey(mk('20-21', false)));
   assert.equal(blockKey(mk('20-21', false)), blockKey(mk('20-21', false)));
-});
-test('a sentence that ends in a closing quote, or is followed by a space, is already whole', () => {
-  const t = 'He said "stop." Then left.';
-  const end = t.indexOf('"', 9) + 1; // just after the closing quote
-  assert.deepEqual(sentenceBounds(t, 0, end), [0, end]);
-  assert.deepEqual(sentenceBounds(t, 0, end + 1), [0, end], 'a trailing space is dropped, not grown from');
 });
 
 import { keyboardInset } from '../public/mobile.js';

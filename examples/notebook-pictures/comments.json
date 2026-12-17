@@ -1,0 +1,32 @@
+[
+  {
+    "path": "walkthrough/onboarding.ipynb",
+    "line": 25,
+    "body": "> Sign-in is by email link now: no password to set.\n\nCustomers on SSO never see this page. Worth a line for them, or a link to the SSO walkthrough."
+  },
+  {
+    "path": "walkthrough/onboarding.ipynb",
+    "line": 16,
+    "body": "The new screenshot shows the logo with the ✦, which marketing has not signed off yet. Retake it with the current logo, or crop the header out."
+  },
+  {
+    "path": "walkthrough/onboarding.ipynb",
+    "line": 40,
+    "body": "This cell no longer draws the funnel, it only prints it. On purpose? The chart was the quickest way to see where people drop off."
+  },
+  {
+    "path": "walkthrough/onboarding.ipynb",
+    "line": 87,
+    "body": "The November cohort is not 30 days old yet, so the day-30 point can only be an estimate. Draw it dashed, or stop the curve at day 14."
+  },
+  {
+    "path": "walkthrough/onboarding.ipynb",
+    "line": 135,
+    "body": "The picture sits in the middle of the sentence's line. Put it on its own line, as the others are, so it is not squeezed beside the text."
+  },
+  {
+    "path": "walkthrough/onboarding.ipynb",
+    "line": 163,
+    "body": "This cell lost its output: run it again before merging, or remove it."
+  }
+]
