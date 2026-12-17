@@ -186,6 +186,7 @@ const FIXPRS = {
     'README.md': '# Docs\n\nThe project\'s documents.\n\n## Install\n\nRun the installer.\n\nSee [the setup guide](docs/guide/setup.md#first-run).\n',
     'docs/guide/setup.md': '# Setup\n\nBefore anything else.\n\n## First run\n\nStart it once by hand.\n',
     'docs/guide/faq.adoc': '= FAQ\n\nAsked often.\n',
+    'docs/index.md': '# Documentation\n\nWhere the site starts.\n',
     'src/main.js': 'export const main = () => 1;\n',
   } },
 };

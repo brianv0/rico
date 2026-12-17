@@ -45,7 +45,9 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   status icons, comment counts, a filter, and "viewed" progress. Files Rico cannot render (code, data) link to their diff on GitHub.
   Below it, **Unchanged documents** lists every other file of the repository Rico can draw (markdown, AsciiDoc, diagrams,
   notebooks, HTML pages), as a folder tree, at the PR's head or at the commit. It is asked for (one request, GitHub's recursive
-  tree) only when first opened; the filter covers it too. Choosing one opens it as a card after the change's own, marked
+  tree) only when first opened; the filter covers it too. Where a reader starts is on top, by its whole path: the readme, a book's
+  table of contents (`SUMMARY.md`: mdBook, GitBook) and a site's home page (`index.md`, `index.html`…), at the root, then in
+  `docs/` (GitHub Pages' other source folder), then mdBook's `src/SUMMARY.md`. Choosing one opens it as a card after the change's own, marked
   *Unchanged · for reference* (*Unchanged in this commit*), to read beside the change. None of the counts include these.
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
   **Viewed** checkbox (collapses the file, remembered in this browser), and three icon buttons for the

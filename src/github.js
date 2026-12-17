@@ -607,7 +607,9 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     const ref = q.get('ref') || '';
     if (!/^[0-9a-f]{7,64}$/i.test(ref)) throw new HttpError(400, 'bad ref');
     const t = await ghJson(`/repos/${owner}/${repo}/git/trees/${ref}?recursive=1`);
-    const paths = (t.tree || []).filter((e) => e.type === 'blob' && isDocument(e.path)).map((e) => e.path);
+    // shallowest first (stable: GitHub's own order within a depth), so a cut list still has the root's readme and the like
+    const depth = (p) => p.split('/').length;
+    const paths = (t.tree || []).filter((e) => e.type === 'blob' && isDocument(e.path)).map((e) => e.path).sort((a, b) => depth(a) - depth(b));
     return { paths: paths.slice(0, TREE_MAX), truncated: !!t.truncated || paths.length > TREE_MAX };
   }
 

@@ -1124,3 +1124,11 @@ test('splitDiff: a whole diff as each file\'s patch, the way the files list give
   assert.equal(got.get('with space.md'), '@@ -1 +1 @@\n-p\n+q');
   assert.equal(splitDiff('').size, 0);
 });
+
+import { entryDocs } from '../public/lib.js';
+test('entryDocs: the readme first, then a book\'s contents and a site\'s home page; the root, then docs/, then mdBook\'s src/', () => {
+  assert.deepEqual(entryDocs(['docs/index.md', 'index.html', 'guide/README.md', 'SUMMARY.md', 'src/SUMMARY.md', 'README.md', 'docs/README.md', 'notes.md', 'docs/a/index.md']),
+    ['README.md', 'SUMMARY.md', 'index.html', 'docs/README.md', 'docs/index.md', 'src/SUMMARY.md']);
+  assert.deepEqual(entryDocs(['readme.adoc', 'Index.MD', 'summary.md']), ['readme.adoc', 'summary.md', 'Index.MD']); // any capitals
+  assert.deepEqual(entryDocs(['docs/guide/setup.md', 'CHANGELOG.md', 'src/x/SUMMARY.md']), []);
+});

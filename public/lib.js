@@ -929,6 +929,23 @@ export function findDotLines(source, hint) {
  * single-child directories collapsed into one row ("docs/guide").
  *   -> [{type: 'dir', name, path, children} | {type: 'file', name, path, file}]
  */
+// The documents a reader of a repository starts from, in this order: its readme (what GitHub shows first), a book's table of
+// contents (SUMMARY.md: mdBook, GitBook) and a site's home page (index.*: Jekyll, MkDocs, Docsify, any static site). At the root,
+// then in docs/ (GitHub Pages' other source folder, MkDocs' and Docsify's own), then mdBook's own place, src/SUMMARY.md.
+const ENTRY_NAMES = [/^readme\.(md|markdown|mdown|adoc|asciidoc|asc)$/i, /^summary\.md$/i, /^index\.(md|markdown|mdown|adoc|asciidoc|html?)$/i];
+const ENTRY_DIRS = ['', 'docs/'];
+/** Of these paths, the documents to start reading from (above), in that order. */
+export function entryDocs(paths) {
+  const out = [];
+  const add = (p) => { if (!out.includes(p)) out.push(p); };
+  for (const dir of ENTRY_DIRS) {
+    const here = paths.filter((p) => p.startsWith(dir) && !p.slice(dir.length).includes('/'));
+    for (const re of ENTRY_NAMES) for (const p of here) if (re.test(p.slice(dir.length))) add(p);
+  }
+  for (const p of paths) if (/^src\/summary\.md$/i.test(p)) add(p);
+  return out;
+}
+
 export function buildFileTree(files) {
   const root = { type: 'dir', name: '', path: '', children: [] };
   for (const f of files) {

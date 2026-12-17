@@ -1,6 +1,6 @@
 import {
   parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, pickQuote, lineWordSpan, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
-  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
+  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, entryDocs, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
   githubSlug, uniqueSlug, decodeFragment, fragmentNames, pickTarget,
 } from './lib.js';
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
@@ -3267,7 +3267,8 @@ function renderOthers() {
   if (o.changed !== changed.size || !o.tree) { // (made once: the repository's documents do not change while the page is open)
     o.changed = changed.size;
     o.files = o.paths.filter((x) => !changed.has(x)).map((x) => ({ filename: x }));
-    o.tree = buildFileTree(o.files);
+    o.start = entryDocs(o.files.map((f) => f.filename)); // (on top, by their whole path, and not again in their folder)
+    o.tree = buildFileTree(o.files.filter((f) => !o.start.includes(f.filename)));
   }
   $('#others-n').textContent = String(o.files.length);
   if (!o.files.length || o.truncated) {
@@ -3294,16 +3295,20 @@ function renderOthers() {
         if (open) walk(n.children, depth + 1);
         continue;
       }
-      const row = el('button', 'tree-file');
-      row.type = 'button';
-      row.dataset.path = n.path;
-      row.style.setProperty('--depth', depth);
-      row.innerHTML = `${icon('file', { cls: 'st-other' })}<span class="nm" title="${esc(n.path)}">${esc(n.name)}</span>`;
-      if (cur && cur.file.filename === n.path) row.setAttribute('aria-current', 'true');
-      row.addEventListener('click', () => openOther(n.path));
-      list.append(row);
+      list.append(fileRow(n.path, n.name, depth));
     }
   };
+  const fileRow = (path, name, depth, start = false) => {
+    const row = el('button', 'tree-file' + (start ? ' start' : ''));
+    row.type = 'button';
+    row.dataset.path = path;
+    row.style.setProperty('--depth', depth);
+    row.innerHTML = `${icon(start ? 'book' : 'file', { cls: 'st-other' })}<span class="nm" title="${esc(start ? `${path}: where a reader starts` : path)}">${esc(name)}</span>`;
+    if (cur && cur.file.filename === path) row.setAttribute('aria-current', 'true');
+    row.addEventListener('click', () => openOther(path));
+    return row;
+  };
+  for (const x of o.start) if (!filter || x.toLowerCase().includes(filter)) list.append(fileRow(x, x, 0, true)); // the readme, the contents, the home page
   walk(o.tree, 0);
 }
 $('#others').addEventListener('toggle', () => { if ($('#others').open) loadOthers(); renderOthers(); });

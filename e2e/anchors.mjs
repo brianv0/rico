@@ -400,11 +400,14 @@ try {
     assert.equal(treeAsked(), asked0, 'not asked for until opened');
     await page.click('#others > summary');
     await page.locator('#others-list .tree-file').first().waitFor();
-    assert.equal(await page.locator('#others-n').innerText(), '3'); // README.md, docs/guide/setup.md, docs/guide/faq.adoc
+    assert.equal(await page.locator('#others-n').innerText(), '4'); // README.md, docs/index.md, docs/guide/setup.md, docs/guide/faq.adoc
     const rows = () => R(() => [...document.querySelectorAll('#others-list > *')].map((r) => (r.classList.contains('tree-dir') ? `${r.getAttribute('aria-expanded') === 'true' ? 'v' : '>'} ${r.textContent}` : r.textContent)));
-    assert.deepEqual(await rows(), ['> docs/guide', 'README.md'], 'folders folded; changed documents and code left out');
+    // where a reader starts first (the readme, then the site's home page), by their whole path; folders folded; changed documents
+    // and code left out
+    assert.deepEqual(await rows(), ['README.md', 'docs/index.md', '> docs/guide']);
+    assert.deepEqual(await R(() => [...document.querySelectorAll('#others-list .tree-file.start')].map((r) => r.dataset.path)), ['README.md', 'docs/index.md']);
     await page.click('#others-list .tree-dir');
-    assert.deepEqual(await rows(), ['v docs/guide', 'faq.adoc', 'setup.md', 'README.md']);
+    assert.deepEqual(await rows(), ['README.md', 'docs/index.md', 'v docs/guide', 'faq.adoc', 'setup.md']);
     await page.fill('#tree-filter', 'faq');
     assert.deepEqual(await rows(), ['v docs/guide', 'faq.adoc']);
     assert.equal(await page.locator('#files .tree-file').count(), 0, 'the same filter for the changed files');
