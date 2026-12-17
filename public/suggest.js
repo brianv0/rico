@@ -45,20 +45,26 @@ export function showExplore(ul) {
   ul.innerHTML = EXPLORE.map((p) => `<li>${link(p)}</li>`).join('');
 }
 
-/** Fill the start page's "may need your review" list (top 5) when signed in; stays hidden when there is nothing or no access. */
+/**
+ * Fill the start page's lists when signed in: review requests, then the viewer's own recent PRs (up to 5 each). A review
+ * request does not push the viewer's own work off the page: one stale request would otherwise be all they see.
+ * Stays hidden when there is nothing or no access.
+ */
 export async function showNeedsReview(section, getJson) {
   try {
-    let items = ((await (getJson || ((u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))))('/api/suggest?needs=review')).items || []).slice(0, 5);
-    if (!items.length || !section.isConnected) return false;
-    const reviews = items.filter((p) => p.review);
-    if (reviews.length) items = reviews; // review requests only, never padded with other PRs
-    section.querySelector('h3').textContent = reviews.length ? 'May need your review' : 'Your recent pull requests';
-    const ul = section.querySelector('ul');
-    ul.innerHTML = '';
-    for (const p of items) {
-      const li = document.createElement('li');
-      li.innerHTML = link(p);
-      ul.appendChild(li);
+    const all = (await (getJson || ((u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))))('/api/suggest?needs=review')).items || [];
+    if (!all.length || !section.isConnected) return false;
+    const groups = { review: all.filter((p) => p.review).slice(0, 5), mine: all.filter((p) => !p.review).slice(0, 5) };
+    for (const [kind, items] of Object.entries(groups)) {
+      const g = section.querySelector(`.nr-group[data-kind="${kind}"]`);
+      const ul = g.querySelector('ul');
+      ul.innerHTML = '';
+      for (const p of items) {
+        const li = document.createElement('li');
+        li.innerHTML = link(p);
+        ul.appendChild(li);
+      }
+      g.hidden = !items.length;
     }
     section.hidden = false;
     return true;

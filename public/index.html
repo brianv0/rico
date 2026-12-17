@@ -156,9 +156,15 @@
           <p>Each one is <a href="/explore">on Explore</a>, ready to try.</p>
         </section>
 
-        <section id="needs-review" class="needs-review" aria-labelledby="nr-h" hidden>
-          <h3 id="nr-h">May need your review</h3>
-          <ul class="pr-picks"></ul>
+        <section id="needs-review" class="needs-review" aria-label="Pull requests" hidden>
+          <div class="nr-group" data-kind="review" hidden>
+            <h3>May need your review</h3>
+            <ul class="pr-picks"></ul>
+          </div>
+          <div class="nr-group" data-kind="mine" hidden>
+            <h3>Your recent pull requests</h3>
+            <ul class="pr-picks"></ul>
+          </div>
         </section>
 
         <ol class="steps">

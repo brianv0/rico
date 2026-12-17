@@ -674,6 +674,7 @@ body.since-on .rico-bars i:not(.since):not(.sgone) { opacity: .35; }
 
 .needs-review { margin: 20px 0; }
 .needs-review h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.nr-group + .nr-group { margin-top: 16px; }
 .pr-picks { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .pr-picks li + li { border-top: 1px solid var(--border-muted); }
 .pr-picks a { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; color: var(--fg); text-decoration: none; }
