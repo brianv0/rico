@@ -139,9 +139,15 @@
 
         <img class="shot for-preview" src="/img/rico-spec-d2.webp" width="2000" height="1250" alt="Rico reviewing a Spec Kit pull request: the plan's rendered D2 architecture diagram, with a review thread in the margin asking whether the session store should be Redis or the main database">
 
-        <section id="needs-review" class="needs-review" aria-labelledby="nr-h" hidden>
-          <h3 id="nr-h">May need your review</h3>
-          <ul class="pr-picks"></ul>
+        <section id="needs-review" class="needs-review" aria-label="Pull requests" hidden>
+          <div class="nr-group" data-kind="review" hidden>
+            <h3>May need your review</h3>
+            <ul class="pr-picks"></ul>
+          </div>
+          <div class="nr-group" data-kind="mine" hidden>
+            <h3>Your recent pull requests</h3>
+            <ul class="pr-picks"></ul>
+          </div>
         </section>
 
         <ol class="steps">

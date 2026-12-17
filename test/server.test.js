@@ -256,8 +256,8 @@ test('GET /api/suggest?needs=review: open non-draft PRs awaiting the viewer, dir
   assert.match(q[1], /review-requested:@me -user-review-requested:@me updated:>=\d{4}-\d\d-\d\d /, 'then team requests');
   assert.match(q[2], /^is:pr is:open archived:false involves:@me updated:>=\d{4}-\d\d-\d\d /, 'the fallback: the viewer\'s own recent PRs');
   const items = JSON.parse(r.body).items;
-  assert.deepEqual(items.map((i) => i.number), [7], 'every search returns PR 7: listed once');
-  assert.equal(items[0].review, true, 'and it stays a review request');
+  assert.deepEqual(items.map((i) => i.number), [7, 8], 'every search returns PR 7: listed once; the fallback adds the viewer\'s own PR 8');
+  assert.deepEqual(items.map((i) => i.review), [true, false], 'PR 7 stays a review request');
 });
 
 test('GET /api/suggest?name=…: the exact PR from whichever candidate owner has that repo; missing repos are not errors', async () => {

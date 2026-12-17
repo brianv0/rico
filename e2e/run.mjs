@@ -112,8 +112,16 @@ page.on('response', (r) => { if (new URL(r.url()).hostname.endsWith('terrastruct
 await page.goto(`http://localhost:${PORT}/`);
 await step('start page, signed in: the PRs that may need your review are listed (not the signed-out Sign in / Explore)', async () => {
   await page.waitForSelector('#needs-review li a', { timeout: 8000 });
-  assert.equal(await page.getAttribute('#needs-review li a', 'href'), '/github.com/acme/docs/pull/7/changes');
-  assert.match(await page.textContent('#needs-review li a'), /Update the docs/);
+  const review = page.locator('#needs-review [data-kind="review"]');
+  assert.deepEqual(await review.locator('li a').evaluateAll((as) => as.map((a) => a.getAttribute('href'))), ['/github.com/acme/docs/pull/7/changes']);
+  assert.match(await review.locator('li a').textContent(), /Update the docs/);
+  assert.equal(await review.locator('h3').textContent(), 'May need your review');
+  // a review request does not hide the viewer's own work: one stale request was once all the start page showed
+  const mine = page.locator('#needs-review [data-kind="mine"]');
+  assert.equal(await mine.isVisible(), true, 'the viewer\'s own recent PRs are listed beside the review requests');
+  assert.deepEqual(await mine.locator('li a').evaluateAll((as) => as.map((a) => a.getAttribute('href'))), ['/github.com/acme/docs/pull/8/changes'], 'each PR once: 7 is not repeated under the viewer\'s own');
+  assert.equal(await mine.locator('h3').textContent(), 'Your recent pull requests');
+  await page.locator('#needs-review').screenshot({ path: path.join(root, 'e2e', 'start-lists.png') });
   assert.equal(await page.isVisible('.hero'), false);
   assert.equal(await page.isVisible('#side'), false, 'no empty file tree before a PR is open');
 });
