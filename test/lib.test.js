@@ -1131,4 +1131,6 @@ test('entryDocs: the readme first, then a book\'s contents and a site\'s home pa
     ['README.md', 'SUMMARY.md', 'index.html', 'docs/README.md', 'docs/index.md', 'src/SUMMARY.md']);
   assert.deepEqual(entryDocs(['readme.adoc', 'Index.MD', 'summary.md']), ['readme.adoc', 'summary.md', 'Index.MD']); // any capitals
   assert.deepEqual(entryDocs(['docs/guide/setup.md', 'CHANGELOG.md', 'src/x/SUMMARY.md']), []);
+  // GitHub's home page shows .github/README.md in place of the root's: it comes first; nothing else in .github/ is a start
+  assert.deepEqual(entryDocs(['README.md', '.github/README.md', '.github/index.md', '.github/ISSUE_TEMPLATE/README.md']), ['.github/README.md', 'README.md']);
 });

@@ -931,13 +931,15 @@ export function findDotLines(source, hint) {
  */
 // The documents a reader of a repository starts from, in this order: its readme (what GitHub shows first), a book's table of
 // contents (SUMMARY.md: mdBook, GitBook) and a site's home page (index.*: Jekyll, MkDocs, Docsify, any static site). At the root,
-// then in docs/ (GitHub Pages' other source folder, MkDocs' and Docsify's own), then mdBook's own place, src/SUMMARY.md.
+// then in docs/ (GitHub Pages' other source folder, MkDocs' and Docsify's own), then mdBook's own place, src/SUMMARY.md. A readme in
+// .github/ comes before all of them: GitHub shows it on the repository's home page in place of the root's.
 const ENTRY_NAMES = [/^readme\.(md|markdown|mdown|adoc|asciidoc|asc)$/i, /^summary\.md$/i, /^index\.(md|markdown|mdown|adoc|asciidoc|html?)$/i];
 const ENTRY_DIRS = ['', 'docs/'];
 /** Of these paths, the documents to start reading from (above), in that order. */
 export function entryDocs(paths) {
   const out = [];
   const add = (p) => { if (!out.includes(p)) out.push(p); };
+  for (const p of paths) if (p.startsWith('.github/') && ENTRY_NAMES[0].test(p.slice(8))) add(p);
   for (const dir of ENTRY_DIRS) {
     const here = paths.filter((p) => p.startsWith(dir) && !p.slice(dir.length).includes('/'));
     for (const re of ENTRY_NAMES) for (const p of here) if (re.test(p.slice(dir.length))) add(p);
