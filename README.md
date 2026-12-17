@@ -43,6 +43,10 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   here: single comments never carry one. Submit sends GitHub's own pending review; *Discard review* deletes it.
 - **File tree** of *every* changed file (folders collapse and single-child chains merge like GitHub's), with
   status icons, comment counts, a filter, and "viewed" progress. Files Rico cannot render (code, data) link to their diff on GitHub.
+  Below it, **Unchanged documents** lists every other file of the repository Rico can draw (markdown, AsciiDoc, diagrams,
+  notebooks, HTML pages), as a folder tree, at the PR's head or at the commit. It is asked for (one request, GitHub's recursive
+  tree) only when first opened; the filter covers it too. Choosing one opens it as a card after the change's own, marked
+  *Unchanged · for reference* (*Unchanged in this commit*), to read beside the change. None of the counts include these.
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
   **Viewed** checkbox (collapses the file, remembered in this browser), and three icon buttons for the
   view, GitHub's two and one more: **source diff** (`<>`), **reading view** (the open book) and **rich diff** (the document, the
@@ -303,15 +307,18 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     a second `Setup` is `#setup-1`, an `<h2>` written as HTML counts too), and so are an `<a name>` or `id="…"` in the file's HTML,
     footnotes (`#fn-1`, and each note's arrow back), GitHub's own `#user-content-…` form, a link in other capitals, and `#top`. A place
     folded into a closed `<details>` opens it. Checked against GitHub's own rendering of `test/fixtures/slugs.md`.
-  - A link to another document of the change (`guide.md#setup`, `../README.md`) gets Rico's address for it and opens it here, where its
-    changes are, at the place it names. Any other file of the repository opens on GitHub, at the PR's head commit, in a new tab (as do
-    GitHub's own views, like `?plain=1`, and the unchanged files a review flow reads beside the change). An AsciiDoc `xref:` to another
-    file points at its `.html`, as it does on GitHub, unless the document sets the usual `:outfilesuffix: .adoc`.
+  - A link to another document (`guide.md#setup`, `../README.md`) gets Rico's address for it and opens it here, at the place it names:
+    where its changes are when the change touches it, and otherwise as it is at the PR's head (or the commit), as a reference card
+    after the change's own (see *Unchanged documents*). Which way a link goes is told by its path alone (a file Rico draws), so it does
+    not depend on what the page has loaded yet; a link to a document that is not there says so and leaves no card, as it would go
+    nowhere on GitHub. Any other file of the repository (code, a folder) opens on GitHub, at the PR's head commit, in a new tab, as do
+    GitHub's own views, like `?plain=1`. An AsciiDoc `xref:` to another file points at its `.html`, as it does on GitHub, unless the
+    document sets the usual `:outfilesuffix: .adoc`.
   - Following a link is a step **Back** undoes: Back returns to the link, in the file it was in, and Forward to the place. Ctrl/Cmd-click
     opens the place in a new tab. A link to a place that is not there leaves the page where it is and says so: it goes nowhere on GitHub
     either. On a phone, a link in a comment closes the threads screen first.
   - Opening `…/6/abc1234?file=docs/plan.md#out-of-scope` lands on that place (a link without `?file=` finds the first file that has
-    it; one that matches nothing is dropped). Clicking a heading's permalink icon puts its link in the address bar, to share it.
+    it; one that matches nothing is dropped). `?file=` can name any document of the repository, changed or not. Clicking a heading's permalink icon puts its link in the address bar, to share it.
 - **Footnotes** are drawn as GitHub draws them: a bracketed number that goes to the note, the notes at the end of the page, numbered in
   the order they are first referred to, with an arrow back to each place that refers to them. A note nothing refers to is not drawn
   (GitHub leaves it out too), so *Not shown on the page* lists it.

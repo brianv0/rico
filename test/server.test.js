@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startFake, SHA, SHA8, FILE, PNG, AVATAR, MERGE_BASE } from './fake-github.js';
+import { startFake, SHA, SHA8, SHA19, FILE, PNG, AVATAR, MERGE_BASE } from './fake-github.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let fake;
@@ -391,6 +391,18 @@ test('GET /api/dir lists a directory at a commit, and validates its input', asyn
   assert.equal((await get(port, q({ path: '' }))).status, 400);
   assert.equal((await get(port, q({ ref: 'main' }))).status, 400);
   assert.equal((await get(port, q({ path: 'specs/none' }))).status, 404);
+});
+
+test('GET /api/tree lists the documents of a repository at a commit (not code, not folders), and validates its input', async () => {
+  const q = (o) => '/api/tree?' + new URLSearchParams({ owner: 'acme', repo: 'docs', ref: SHA19, ...o });
+  const ok = await get(port, q({}));
+  assert.equal(ok.status, 200);
+  const t = JSON.parse(ok.body);
+  assert.equal(t.truncated, false);
+  assert.deepEqual(t.paths.sort(), ['README.md', 'docs/anchors.md', 'docs/guide/faq.adoc', 'docs/guide/setup.md', 'docs/notes.md', 'docs/slugs.md']);
+  assert.equal((await get(port, q({ ref: 'main' }))).status, 400);
+  assert.equal((await get(port, q({ ref: 'abcdef0123456' }))).status, 404); // (a commit GitHub does not have)
+  assert.equal((await get(port, q({ owner: '../x' }))).status, 400);
 });
 
 test('GET /api/pr: the commit each comment was made on, and whether a bot wrote it', async () => {

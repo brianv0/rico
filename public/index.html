@@ -108,7 +108,7 @@
 <div class="container layout" id="layout">
   <aside id="side">
     <div class="tree-head">
-      <input id="tree-filter" type="search" aria-label="Filter changed files" placeholder="Filter changed files">
+      <input id="tree-filter" type="search" aria-label="Filter files" placeholder="Filter files">
       <div id="tree-mode" class="seg" role="group" aria-label="Sidebar" hidden>
         <button type="button" data-tree="steps" aria-pressed="true">Review steps</button>
         <button type="button" data-tree="files" aria-pressed="false">All files</button>
@@ -116,6 +116,11 @@
       <div id="viewed-count"></div>
     </div>
     <nav id="files" aria-label="Changed files"></nav>
+    <details id="others" hidden>
+      <summary>Unchanged documents <span id="others-n" class="Counter" hidden></span></summary>
+      <p id="others-note" hidden></p>
+      <nav id="others-list" aria-label="Unchanged documents"></nav>
+    </details>
   </aside>
 
   <main id="main">

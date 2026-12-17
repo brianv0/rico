@@ -1218,10 +1218,11 @@ await step('GitHub markdown: task lists, alerts, tables, anchors, details, relat
   // raw HTML is sanitized like GitHub does: nothing executes, nothing dangerous remains
   assert.deepEqual(await page.evaluate(() => [window.__pwned2, window.__pwned3, window.__pwned4].map((x) => x === undefined)), [true, true, true]);
   assert.equal(await page.evaluate(() => document.querySelectorAll('#doc script, #doc [onerror], #doc a[href^="javascript:"]').length), 0);
-  // relative links go to the file on GitHub at the PR's head commit; relative images load via the server
+  // a relative link to a document opens it here (as it is at the PR's head: this PR leaves it alone; see e2e/anchors.mjs);
+  // relative images load via the server
   const link = q('a:has-text("relative link")');
-  assert.equal(await link.getAttribute('href'), `https://github.com/acme/docs/blob/${SHA}/docs/glossary.md#term`);
-  assert.equal(await link.getAttribute('target'), '_blank');
+  assert.equal(await link.getAttribute('href'), `/github.com/acme/docs/pull/7/changes?file=docs%2Fglossary.md&at=${SHA.slice(0, 7)}#term`);
+  assert.equal(await link.getAttribute('target'), null);
   assert.match(await q('img[alt="relative image"]').getAttribute('src'), /^\/api\/raw\?/);
   await page.waitForFunction(() => { const i = document.querySelector('#doc img[alt="relative image"]'); return i && i.complete && i.naturalWidth > 0; });
   // a picture has no words to select: a click comments on it, on the line that writes it, saying which picture

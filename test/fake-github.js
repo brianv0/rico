@@ -180,7 +180,14 @@ const FIXPRS = {
     { filename: 'docs/anchors.md', status: 'added', new: fx('anchors.md') },
     { filename: 'docs/notes.md', status: 'modified', old: fx('notes19.old.md'), new: fx('notes19.new.md'), patch: fx('notes19.patch') },
     { filename: 'docs/slugs.md', status: 'added', new: fx('slugs.md') }, // GitHub's own ids for it: slugs.github.html
-  ] },
+  ],
+  // the repository's other files at the head (git/trees): documents the change leaves alone, and code that is not one
+  unchanged: {
+    'README.md': '# Docs\n\nThe project\'s documents.\n\n## Install\n\nRun the installer.\n\nSee [the setup guide](docs/guide/setup.md#first-run).\n',
+    'docs/guide/setup.md': '# Setup\n\nBefore anything else.\n\n## First run\n\nStart it once by hand.\n',
+    'docs/guide/faq.adoc': '= FAQ\n\nAsked often.\n',
+    'src/main.js': 'export const main = () => 1;\n',
+  } },
 };
 // the background of reports/q3.html, a picture of its own at each commit
 IMAGES15[`${BASE17}:reports/img/bg.png`] = png(40, 40, flat([209, 36, 47]));
@@ -434,6 +441,10 @@ export async function startFake() {
         return cached('br-' + name, () => ({ name, commit: { sha: state.branchTip || SHA } }));
       }
       if (u.pathname === '/repos/acme/docs' && req.method === 'GET') return json({ full_name: 'acme/docs', private: false });
+      if (u.pathname === `/repos/acme/docs/git/trees/${SHA}`) { // the repository at the commit: two documents it leaves alone (served at SHA below)
+        ops.push({ op: 'tree', sha: SHA });
+        return json({ sha: SHA, truncated: false, tree: [{ path: 'docs', type: 'tree' }, ...['docs/plan.md', 'docs/removed.md', 'docs/folded.md', 'docs/github.md', 'src/x.js'].map((path) => ({ path, type: 'blob' }))] });
+      }
       let cm = /^\/repos\/acme\/docs\/commits\/([0-9a-f]+)$/.exec(u.pathname);
       if (cm && req.method === 'GET') {
         if (!SHA.startsWith(cm[1])) return json({ message: 'No commit found for SHA: ' + cm[1] }, 422);
@@ -502,6 +513,16 @@ export async function startFake() {
         }
         for (const fpr of Object.values(FIXPRS)) {
           if (u.pathname === `/repos/acme/docs/compare/${fpr.base}...${fpr.sha}`) return json({ merge_base_commit: { sha: fpr.base } });
+          if (u.pathname === `/repos/acme/docs/git/trees/${fpr.sha}` && fpr.unchanged) { // (git/trees lists folders too; a path is a blob)
+            ops.push({ op: 'tree', sha: fpr.sha });
+            const blobs = [...fpr.files.filter((f) => f.status !== 'removed').map((f) => f.filename), ...Object.keys(fpr.unchanged)];
+            const dirs = [...new Set(blobs.flatMap((b) => b.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))];
+            return json({ sha: fpr.sha, truncated: false, tree: [...dirs.map((d) => ({ path: d, type: 'tree' })), ...blobs.map((b) => ({ path: b, type: 'blob' }))] });
+          }
+          if (u.pathname.startsWith('/repos/acme/docs/contents/') && u.searchParams.get('ref') === fpr.sha && fpr.unchanged) {
+            const t = fpr.unchanged[decodeURIComponent(u.pathname.slice('/repos/acme/docs/contents/'.length))];
+            if (t !== undefined) return text(t);
+          }
           const cm = /^\/repos\/acme\/docs\/contents\/(.+)$/.exec(u.pathname);
           const ref = u.searchParams.get('ref');
           if (cm && (ref === fpr.sha || ref === fpr.base) && !state.contents.has(`${ref}:${decodeURIComponent(cm[1])}`)) {

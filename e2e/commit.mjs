@@ -235,6 +235,22 @@ try {
     }
   });
 
+  await step('a commit lists the documents it leaves alone; one opens as it is at the commit', async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/github.com/acme/docs/commit/${SHA}`);
+    await page.waitForFunction(() => window.__rico.state.pr?.kind === 'commit' && window.__rico.views.get('docs/plan.md')?.loaded, null, { timeout: 8000 });
+    await page.click('#others > summary');
+    await page.locator('#others-list .tree-dir').waitFor();
+    assert.equal(await page.getAttribute('#others > summary', 'title'), `The repository's documents this commit does not change, as they are at ${SHA.slice(0, 7)}`);
+    await page.click('#others-list .tree-dir'); // docs
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#others-list .tree-file')].map((r) => r.dataset.path)), ['docs/folded.md', 'docs/github.md']); // not its own files, not code
+    await page.click('#others-list .tree-file[data-path="docs/github.md"]');
+    await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/github.md' && window.__rico.views.get('docs/github.md').loaded, null, { timeout: 8000 });
+    assert.equal(await page.locator('.file-card[data-path="docs/github.md"] .diffstat').innerText(), 'Unchanged in this commit');
+    assert.equal(new URL(page.url()).pathname, `/github.com/acme/docs/commit/${SHA}`);
+    assert.equal(new URL(page.url()).searchParams.get('file'), 'docs/github.md');
+    assert.match(await page.textContent('#viewed-count'), /\/ 2 documents viewed/, 'the commit\'s own two documents only');
+  });
+
   await step('no page errors', async () => assert.deepEqual(errors, []));
 } finally {
   await browser.close(); srv.kill(); await fake.close();

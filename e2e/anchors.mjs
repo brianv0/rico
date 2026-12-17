@@ -236,7 +236,7 @@ try {
     assert.equal((await landed()).hash, '#fn-1');
   });
 
-  await step('a link to another document of this change has this page\'s address for it; one to a file outside the change goes to GitHub', async () => {
+  await step('a link to another document has this page\'s address for it, in the change or not; one to code, or to GitHub\'s own view, goes to GitHub', async () => {
     await open(pr('?file=docs/anchors.md'));
     await waitLoaded('docs/anchors.md');
     const links = await R((c) => Object.fromEntries([...document.querySelectorAll(`${c} h2[data-slug="elsewhere"] + ul a`)].map((a) => [a.textContent, [a.getAttribute('href'), a.getAttribute('target')]])), ANCHORS);
@@ -246,7 +246,7 @@ try {
     assert.deepEqual(links['The lab note, as GitHub writes it'], [`${here}docs%2Fnotes.md&at=a19a19a#user-content-fn-lab`, null]);
     assert.deepEqual(links['Ärger und Öl'], [`${here}docs%2Fslugs.md&at=a19a19a#%C3%A4rger-und-%C3%B6l`, null]);
     assert.deepEqual(links['This file, by its name'], [`${here}docs%2Fanchors.md&at=a19a19a#setup-1`, null]);
-    assert.deepEqual(links['The readme, not in this change'], ['https://github.com/acme/docs/blob/a19a19a19a19a1/README.md#install', '_blank']); // at the PR's head, as before
+    assert.deepEqual(links['The readme, not in this change'], [`${here}README.md&at=a19a19a#install`, null]); // read here as it is at the PR's head
     assert.deepEqual(links['The notes, as text'], ['https://github.com/acme/docs/blob/a19a19a19a19a1/docs/notes.md?plain=1#L3', '_blank']); // GitHub's own views stay GitHub's
   });
 
@@ -319,8 +319,8 @@ try {
     assert.equal(await page.locator('.lpop').count(), 0);
   });
 
-  await step('a link to a file the review reads beside the change (a reference) goes to GitHub, whenever the page is drawn', async () => {
-    // (references are found after the documents are first drawn: the link went to GitHub, then to Rico once redrawn)
+  await step('a link to a file the review reads beside the change (a reference) goes the same place whenever the page is drawn', async () => {
+    // (references are found after the documents are first drawn: the link once went to GitHub, then to Rico once redrawn)
     await page?.close();
     page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -332,11 +332,113 @@ try {
     const PLAN = 'specs/001-login/plan.md';
     await page.waitForFunction((p) => window.__rico.state.spec?.refs.length === 3 && window.__rico.views.get(p)?.loaded, PLAN, { timeout: 10000 });
     const hrefs = () => R((p) => Object.fromEntries([...window.__rico.views.get(p).doc.querySelectorAll('a')].filter((a) => /^the (spec|tasks)$/.test(a.textContent)).map((a) => [a.textContent, a.getAttribute('href')])), PLAN);
-    const want = { 'the spec': 'https://github.com/acme/docs/blob/a8a8a8a8a8a8a8/specs/001-login/spec.md#overview', 'the tasks': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Ftasks.md&at=a8a8a8a' };
+    const want = { 'the spec': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Fspec.md&at=a8a8a8a#overview', 'the tasks': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Ftasks.md&at=a8a8a8a' };
     assert.deepEqual(await hrefs(), want, 'first drawn');
     await R(() => window.__rico.setMergeWords(false));
     await page.waitForFunction((p) => window.__rico.views.get(p).doc.querySelector('a'), PLAN);
     assert.deepEqual(await hrefs(), want, 'drawn again, the references now known');
+  });
+
+  // ----- documents the change leaves alone -----
+  const README = card('README.md');
+  const SETUP = card('docs/guide/setup.md');
+  const treeAsked = () => fake.ops.filter((o) => o.op === 'tree').length;
+
+  await step('a link to a document the change leaves alone opens it here, as it is at the head, at the place it names; Back returns', async () => {
+    await open(pr('?file=docs/anchors.md'));
+    await waitLoaded('docs/anchors.md');
+    const viewed0 = await page.textContent('#viewed-count');
+    await linkIn(ANCHORS, 'The readme, not in this change').scrollIntoViewIfNeeded();
+    const y0 = await R(() => Math.round(scrollY));
+    await unflash();
+    await linkIn(ANCHORS, 'The readme, not in this change').scrollIntoViewIfNeeded();
+    await linkIn(ANCHORS, 'The readme, not in this change').click();
+    await page.waitForFunction(() => document.querySelector('.spec-flash'), null, { timeout: 5000 });
+    const l = await landed();
+    assert.deepEqual([l.tag, l.text, l.hash], ['H2', 'Install', '#install']);
+    assert.ok(l.shown, JSON.stringify(l));
+    assert.equal(await R(() => window.__rico.state.file.filename), 'README.md');
+    assert.equal(new URL(page.url()).searchParams.get('file'), 'README.md');
+    assert.equal(await page.locator(`${README} .badge.ref`).innerText(), 'Unchanged · for reference');
+    assert.equal(await R((c) => document.querySelector(c).classList.contains('collapsed'), README), false);
+    assert.equal(await R(() => document.querySelector('#cards').lastElementChild.dataset.path), 'README.md', 'after the change\'s own cards');
+    assert.equal(await page.textContent('#viewed-count'), viewed0, 'not counted with the change\'s documents');
+    assert.equal(await page.locator('#files .tree-file[data-path="README.md"]').count(), 0, 'not in the tree of changed files');
+    // the README's own link to another unchanged document, from the repository's root
+    await unflash();
+    await linkIn(README, 'the setup guide').click();
+    await page.waitForFunction(() => document.querySelector('.spec-flash'), null, { timeout: 5000 });
+    assert.deepEqual(await landed().then((x) => [x.text, x.hash]), ['First run', '#first-run']);
+    assert.equal(await R(() => window.__rico.state.file.filename), 'docs/guide/setup.md');
+    await page.goBack();
+    await page.waitForFunction(() => new URLSearchParams(location.search).get('file') === 'README.md');
+    await page.goBack();
+    await page.waitForFunction(() => new URLSearchParams(location.search).get('file') === 'docs/anchors.md' && !location.hash);
+    await page.waitForTimeout(300);
+    assert.equal(await R(() => Math.round(scrollY)), y0, 'back at the link');
+    assert.equal(await R(() => window.__rico.state.file.filename), 'docs/anchors.md');
+  });
+
+  await step('a link to a document that is not in the repository says so, and leaves no card', async () => {
+    await R(() => { const a = document.createElement('a'); a.id = 'nowhere-link'; a.href = location.pathname + '?file=docs%2Fmissing.md&at=a19a19a'; a.textContent = 'missing'; document.querySelector('.file-card[data-path="docs/anchors.md"] .rico-doc, .file-card[data-path="docs/anchors.md"] .markdown-body').prepend(a); });
+    const url0 = page.url();
+    await page.click('#nowhere-link');
+    await page.waitForFunction(() => /Nothing is at docs\/missing\.md in a19a19a/.test(document.querySelector('#status').textContent), null, { timeout: 5000 });
+    assert.equal(await page.locator(card('docs/missing.md')).count(), 0);
+    assert.equal(await R(() => window.__rico.views.has('docs/missing.md')), false);
+    assert.equal(page.url(), url0, 'the page stays where it was');
+    assert.equal(await R(() => window.__rico.state.file.filename), 'docs/anchors.md');
+    await R(() => document.querySelector('#nowhere-link').remove());
+  });
+
+  await step('the sidebar lists the documents the change leaves alone (asked for once, when opened); one opens from there', async () => {
+    await open(pr('?file=docs/anchors.md'));
+    await waitLoaded('docs/anchors.md');
+    const asked0 = treeAsked();
+    assert.equal(await page.locator('#others').isVisible(), true);
+    await page.waitForTimeout(300);
+    assert.equal(treeAsked(), asked0, 'not asked for until opened');
+    await page.click('#others > summary');
+    await page.locator('#others-list .tree-file').first().waitFor();
+    assert.equal(await page.locator('#others-n').innerText(), '3'); // README.md, docs/guide/setup.md, docs/guide/faq.adoc
+    const rows = () => R(() => [...document.querySelectorAll('#others-list > *')].map((r) => (r.classList.contains('tree-dir') ? `${r.getAttribute('aria-expanded') === 'true' ? 'v' : '>'} ${r.textContent}` : r.textContent)));
+    assert.deepEqual(await rows(), ['> docs/guide', 'README.md'], 'folders folded; changed documents and code left out');
+    await page.click('#others-list .tree-dir');
+    assert.deepEqual(await rows(), ['v docs/guide', 'faq.adoc', 'setup.md', 'README.md']);
+    await page.fill('#tree-filter', 'faq');
+    assert.deepEqual(await rows(), ['v docs/guide', 'faq.adoc']);
+    assert.equal(await page.locator('#files .tree-file').count(), 0, 'the same filter for the changed files');
+    await page.fill('#tree-filter', '');
+    await page.click('#others-list .tree-file[data-path="docs/guide/setup.md"]');
+    await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/guide/setup.md', null, { timeout: 5000 });
+    assert.equal(new URL(page.url()).searchParams.get('file'), 'docs/guide/setup.md');
+    assert.equal(await page.locator('#others-list .tree-file[aria-current="true"]').getAttribute('data-path'), 'docs/guide/setup.md');
+    assert.equal(await page.locator('#files .tree-file[aria-current="true"]').count(), 0);
+    // (the last card, and a short one: the page ends before its top can reach the toolbar)
+    const r = await R((c) => { const b = document.querySelector(c).getBoundingClientRect(); return { top: Math.round(b.top - document.querySelector('.toolbar-in').getBoundingClientRect().bottom), bottom: b.bottom <= innerHeight, end: Math.round(innerHeight + scrollY) >= document.documentElement.scrollHeight - 1 }; }, SETUP);
+    assert.ok(r.top >= 0 && (r.top <= 60 || (r.end && r.bottom)), `the card is on screen, its top just under the toolbar unless the page ends (${JSON.stringify(r)})`);
+    await page.click('#files .tree-file[data-path="docs/notes.md"]');
+    await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/notes.md');
+    assert.equal(await page.locator('#others-list .tree-file[aria-current="true"]').count(), 0);
+    await page.click('#others > summary');
+    await page.click('#others > summary');
+    await page.locator('#others-list .tree-file').first().waitFor();
+    assert.equal(treeAsked(), asked0 + 1, 'asked for once');
+    await page.screenshot({ path: path.join(root, 'e2e', 'shot-others.png') });
+  });
+
+  await step('an address that names a document the change leaves alone opens it, at its place; one not there says so', async () => {
+    await open(pr('?file=README.md#install'));
+    await page.waitForFunction(() => document.querySelector('.spec-flash'), null, { timeout: 10000 });
+    const l = await landed();
+    assert.deepEqual([l.text, l.hash], ['Install', '#install']);
+    assert.equal(await R(() => window.__rico.state.file.filename), 'README.md');
+    await open(pr('?file=docs/missing.md'));
+    await page.waitForFunction(() => window.__rico?.views.get('docs/anchors.md')?.loaded, null, { timeout: 10000 });
+    await page.waitForFunction(() => /Nothing is at docs\/missing\.md/.test(document.querySelector('#status').textContent), null, { timeout: 5000 });
+    assert.equal(await page.locator(card('docs/missing.md')).count(), 0);
+    assert.equal(new URL(page.url()).searchParams.get('file'), await R(() => window.__rico.state.file.filename), 'the address names the file the page is on, not the missing one');
+    assert.equal(await R(() => window.__rico.state.file.filename), 'docs/anchors.md');
   });
 
   await step('a notebook\'s markdown headings get GitHub\'s ids too, and a link to one goes there', async () => {

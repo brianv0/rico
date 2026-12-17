@@ -45,6 +45,8 @@ const compact = (c) => ({
 });
 
 // GitHub's reaction names: REST uses '+1', GraphQL uses THUMBS_UP.
+/** The most documents /api/tree lists (a sidebar of more is not read; the reader filters). */
+export const TREE_MAX = 5000;
 export const REACTIONS = { '+1': 'THUMBS_UP', '-1': 'THUMBS_DOWN', laugh: 'LAUGH', hooray: 'HOORAY', confused: 'CONFUSED', heart: 'HEART', rocket: 'ROCKET', eyes: 'EYES' };
 const REACTION_REST = Object.fromEntries(Object.entries(REACTIONS).map(([k, v]) => [v, k]));
 function restReactions(r) {
@@ -596,6 +598,19 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     return Array.isArray(list) ? list.slice(0, 300).map((e) => ({ name: e.name, path: e.path, type: e.type })) : [];
   }
 
+  /**
+   * The documents of a repository at a commit (the files public/formats.js draws), for reading the ones a change leaves alone:
+   * {paths, truncated}. One request: GitHub's recursive tree, which it cuts short past 100,000 entries or 7 MB (`truncated`).
+   */
+  async function apiTree(q) {
+    const { owner, repo } = repoParams(q);
+    const ref = q.get('ref') || '';
+    if (!/^[0-9a-f]{7,64}$/i.test(ref)) throw new HttpError(400, 'bad ref');
+    const t = await ghJson(`/repos/${owner}/${repo}/git/trees/${ref}?recursive=1`);
+    const paths = (t.tree || []).filter((e) => e.type === 'blob' && isDocument(e.path)).map((e) => e.path);
+    return { paths: paths.slice(0, TREE_MAX), truncated: !!t.truncated || paths.length > TREE_MAX };
+  }
+
   /** Tick or untick a file as "viewed" on GitHub itself, so the mark follows the reviewer to github.com and across pushes. */
   async function apiViewed(b) {
     if (b?.sha != null) throw noReviews();
@@ -896,6 +911,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
         return new Response(data, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff' } });
       }
       if (method === 'GET' && p === '/api/dir') return j(200, await apiDir(url.searchParams));
+      if (method === 'GET' && p === '/api/tree') return new Response(JSON.stringify(await apiTree(url.searchParams)), { status: 200, headers: { 'Content-Type': 'application/json', ...(pinned ? { 'Cache-Control': FOREVER, Vary: 'Cookie' } : { 'Cache-Control': 'no-store' }) } });
       if (method === 'GET' && p === '/api/file') return new Response(await apiFile(url.searchParams), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...(pinned ? { 'Cache-Control': FOREVER, Vary: 'Cookie' } : { 'Cache-Control': 'no-store' }) } });
       if (method === 'POST' && p === '/api/review') return j(200, await apiReview(await readBody()));
       if (method === 'POST' && p === '/api/reply') return j(200, await apiReply(await readBody()));

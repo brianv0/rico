@@ -76,6 +76,7 @@ The browser only talks to the local server.
 | `/api/pr` | GET | Pull request, markdown files with patches, review comments |
 | `/api/file` | GET | A file's contents at the head commit |
 | `/api/raw` | GET | An image at the head commit |
+| `/api/tree` | GET | The repository's documents at a commit, for reading the ones the change leaves alone |
 | `/api/review` | POST | Create a review with inline comments |
 | `/api/reply` | POST | Reply to an existing thread |
 

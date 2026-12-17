@@ -209,16 +209,16 @@ if (window.DOMPurify) {
       if (!href.startsWith('#') && state.pr) {
         const path = resolveRepoPath(fileDir(), href);
         const frag = href.includes('#') ? '#' + href.split('#').slice(1).join('#') : '';
-        if (path && views.has(path) && !views.get(path).file.ref && !href.split('#')[0].includes('?')) {
-          // a document of this pull request (this one too, by its name): its page here, where its changes are, at the place the
-          // link names. Followed in the page (docLink); a new tab or window opens this page there. (?plain=1 and such are GitHub's.)
-          // Not a file the review only reads beside the change (a reference): those come in later, and a link should not
-          // go one place or the other by when the page drew it.
+        if (path && isDocument(path) && !href.split('#')[0].includes('?')) {
+          // a document of the repository (this one too, by its name): its page here, at the place the link names. One the change
+          // touches opens where its changes are; any other as it is at the head, to read beside them (readerView). Followed in the
+          // page (docLink); a new tab or window opens this page there. (?plain=1 and such are GitHub's.) Told by the path alone,
+          // not by which files the page knows of yet: a link must not go one place or the other by when the page drew it.
           node.setAttribute('href', urlFor(path, decodeFragment(frag)));
           node.removeAttribute('target');
           node.removeAttribute('rel');
         } else {
-          if (path) node.setAttribute('href', repoUrl('blob', path, (/\?[^#]*/.exec(href) || [''])[0] + frag)); // any other file of the repo: on GitHub, at the PR's head
+          if (path) node.setAttribute('href', repoUrl('blob', path, (/\?[^#]*/.exec(href) || [''])[0] + frag)); // any other file of the repo (code, a folder): on GitHub, at the PR's head
           node.setAttribute('target', '_blank');
           node.setAttribute('rel', 'noopener noreferrer');
         }
@@ -265,6 +265,9 @@ const state = {
   leftThreads: [], // those threads, shown under their lines in the source diff
 
   pr: null, // {owner, repo, number, headSha, files, ...}
+  extra: [], // documents the change leaves alone, opened to read (from a link, the address, the list of them): cards after the change's
+  others: null, // that list: the repository's documents at the head, asked for when the reader opens it {pr, paths, truncated, error}
+  othersOpen: new Set(), // its folders the reader opened
   file: null, // current file entry
   lines: [],
   diff: { hunks: [], added: new Set() },
@@ -447,6 +450,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
   const parsed = commit || branch || parsePrRef(ref);
   if (!parsed) return status('That does not look like a GitHub PR, commit or branch link (try https://github.com/owner/repo/pull/123, owner/repo#123, https://github.com/owner/repo/commit/abc1234 or https://github.com/owner/repo/tree/my-branch).', true);
   status(commit ? 'Loading commit…' : branch ? `Loading the latest commit on ${branch.branch}…` : 'Loading PR…');
+  let note = ''; // (said once the page has loaded: the status line says what it is doing until then)
   try {
     const url = '/api/pr?ref=' + encodeURIComponent(ref);
     const early = window.__ricoEarly; // the page's own PR, asked for by early.js while this script was still loading
@@ -456,14 +460,16 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     if (pr.kind === 'commit' && !pr.branch && isBranchName(wantBranch)) pr.branch = wantBranch; // a pinned commit, still following its branch
     const wantLines = push || !wantFile ? null : parseLinesParam(new URLSearchParams(location.search).get('lines'));
     state.linked = wantLines ? { path: wantFile, ...wantLines } : null;
-    // the linked file as it was at this commit, also when the commit did not touch it (a comment is made on the head of the day)
-    if (state.linked && pr.kind === 'commit' && isDocument(wantFile) && !pr.files.some((f) => f.filename === wantFile)) {
-      pr.files = [...pr.files, { filename: wantFile, status: 'unchanged', additions: 0, deletions: 0, previous: null, patch: null, ref: true }];
-    }
     // a file renamed into another format (notes.md -> notes.adoc): its old text would be read as the new format, so it is shown as
     // a new file, as a badly formatted file that was fixed would be (Source diff still has the old lines)
     pr.files = pr.files.map((f) => (f.previous && formatOf(f.previous) !== formatOf(f.filename) ? { ...f, status: 'added', previous: null } : f));
     state.pr = pr;
+    // a document the change leaves alone that the address names (a link to it from another document, a link to its lines: a
+    // comment is made on the head of the day): read as it is at this commit, after the change's own files (see readerView)
+    const other = wantFile && isDocument(wantFile) && !pr.files.some((f) => f.filename === wantFile) ? wantFile : '';
+    state.extra = other ? [otherFile(other)] : [];
+    state.others = null;
+    state.othersOpen = new Set();
     if (pr.kind !== 'commit') rememberPr(pr);
     if (wantSha && pr.headSha && !pr.headSha.startsWith(wantSha)) {
       setTimeout(() => status(`This link was made at commit ${wantSha}; the PR is now at ${pr.headSha.slice(0, 7)}, so lines and comments may have moved.`, true), 0);
@@ -487,19 +493,26 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     renderFiles();
     renderSpecBar();
     renderSinceBar();
-    if (!pr.files.length) {
+    const empty = () => {
       syncUrl('', push);
-      $('#cards').innerHTML = `<p class="empty">This ${pr.kind === 'commit' ? 'commit' : 'PR'} changes no files Rico can show (markdown, AsciiDoc, diagrams).</p>`;
-      status('');
-      return;
-    }
+      $('#cards').innerHTML = `<p class="empty">This ${pr.kind === 'commit' ? 'commit' : 'PR'} changes no files Rico can show (markdown, AsciiDoc, diagrams). <em>Unchanged documents</em>, in the sidebar, lists the ones it can.</p>`;
+      status(note, !!note);
+    };
+    if (!orderedFiles().length) return empty();
     const order = orderedFiles();
     const first = order.find((x) => x.filename === wantFile) || order[0];
     syncUrl(wantFile && first.filename === wantFile ? wantFile : '', push);
     use(views.get(first.filename)); // active before anything renders
-    if (state.linked && first.filename === state.linked.path) { const v = views.get(first.filename); v.card.classList.remove('collapsed'); v.chev.setAttribute('aria-expanded', 'true'); } // (a file the commit did not change starts folded)
+    if (first.filename === wantFile && (first.ref || state.linked?.path === wantFile)) { const v = views.get(first.filename); v.card.classList.remove('collapsed'); v.chev.setAttribute('aria-expanded', 'true'); } // (a file the change leaves alone starts folded; unfolded before it is drawn, its lines are shown as soon as it is)
     const eager = [first, ...order.filter((f) => f !== first)].slice(0, flowOn() ? 16 : EAGER);
-    await Promise.all(eager.map((f) => loadView(views.get(f.filename)).catch((e) => status(e.message, true))));
+    await Promise.all(eager.map((f) => (f.filename === other ? readerView(other) : loadView(views.get(f.filename))).catch((e) => {
+      if (f.filename === other && !views.has(other)) note = e.message; // not in the repository: its card is gone
+      else status(e.message, true);
+    })));
+    if (other && !views.has(other)) { // (the address named it: it names the file the page is on now)
+      if (!pr.files.length) return empty();
+      syncUrl(cur?.file.filename || '', false);
+    }
     loadNear(); // short files can leave an unloaded card on screen already
     // Do NOT force the first file active again here: the user may have opened another file while these loads ran.
     if (wantFile && cur === views.get(first.filename) && !state.linked) scrollToCard(first.filename); // (a link to lines goes to the lines, not to the top of their file)
@@ -515,7 +528,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     status(e.message, true);
     return;
   }
-  status('');
+  status(note, !!note);
 }
 
 // ----- pull request header, tabs, toolbar -----
@@ -694,7 +707,7 @@ function renderFiles() {
   const steps = flowOn() && state.treeMode === 'steps';
   $('#tree-mode').hidden = !flowOn();
   for (const b of $('#tree-mode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tree === state.treeMode));
-  if (steps) return renderSteps(nav);
+  if (steps) { renderOthers(); return renderSteps(nav); }
   const all = p.allFiles || p.files;
   const reviewable = new Set(p.files.map((f) => f.filename));
   const filter = $('#tree-filter').value.trim().toLowerCase();
@@ -748,6 +761,7 @@ function renderFiles() {
     }
   };
   walk(buildFileTree(all), 0);
+  renderOthers();
 }
 
 // ----- file cards -----
@@ -784,7 +798,7 @@ function makeView(f) {
   copy.innerHTML = icon('copy');
   copy.addEventListener('click', () => { navigator.clipboard?.writeText(f.filename).catch(() => {}); });
   const stat = el('span', 'diffstat');
-  if (f.ref) stat.innerHTML = `<span class="badge ref" title="${isCommit() ? 'This commit does not change this file. It is here as it was at this commit, for the lines the link points at.' : 'This file is not part of the PR. It is here to read beside the changes; comments on it go on the pull request.'}">${isCommit() ? 'Unchanged in this commit' : 'Unchanged · for reference'}</span>`;
+  if (f.ref) stat.innerHTML = `<span class="badge ref" title="${isCommit() ? 'This commit does not change this file. It is here as it was at this commit, to read beside the change.' : 'This file is not part of the PR. It is here to read beside the changes; comments on it go on the pull request.'}">${isCommit() ? 'Unchanged in this commit' : 'Unchanged · for reference'}</span>`;
   else stat.innerHTML = `<span class="add">+${f.additions}</span><span class="del">−${f.deletions}</span><span class="sqs">${[...statBlocks(f.additions, f.deletions)].map((c) => `<i class="sq ${c === 'n' ? '' : c}"></i>`).join('')}</span>`;
   const seg = el('div', 'seg');
   seg.setAttribute('role', 'group');
@@ -3160,26 +3174,151 @@ async function goToFragment(v, href) {
   setHeadingLink(v.file.filename, t.name, true); // (before scrolling: the entry the reader leaves keeps where they were)
   showTarget(t);
 }
-/** A link to a document of this pull request, as the page writes one (urlFor): {path, fragment} (decoded), or null for any other. */
+/** A link to a document of the repository in this page, as the page writes one (urlFor): {path, fragment} (decoded), or null for any other. */
 function docLink(href) {
   if (!state.pr || !href || href.startsWith('#')) return null;
   let u;
   try { u = new URL(href, location.href); } catch { return null; }
   if (u.origin !== location.origin || !samePr(parsePrPath(u.pathname) || parseCommitPath(u.pathname) || parseBranchPath(u.pathname), state.pr)) return null;
   const path = u.searchParams.get('file');
-  return path && views.has(path) ? { path, fragment: decodeFragment(u.hash) } : null;
+  return path && (views.has(path) || isDocument(path)) ? { path, fragment: decodeFragment(u.hash) } : null;
+}
+// ----- documents the change leaves alone -----
+// Any document of the repository can be read here as it is at the head (PR) or at the commit: one a link goes to, one the address
+// names, one chosen from the list of them in the sidebar. Each is a reference card (`ref`, as a review flow's unchanged neighbours
+// are) after the change's own cards, made when first asked for. They are not part of the change: no counts include them.
+const otherFile = (path) => ({ filename: path, status: 'unchanged', additions: 0, deletions: 0, previous: null, patch: null, ref: true });
+/** The view of this document, a new card when the page has none for it (folded, as a reference is, until opened). */
+function extraView(path) {
+  let v = views.get(path);
+  if (v) return v;
+  const f = otherFile(path);
+  state.extra.push(f);
+  v = makeView(f);
+  views.set(path, v);
+  $('#cards').append(v.card);
+  return v;
 }
 /**
- * Follow a link to a document of this pull request (another one, or this one by its name): open it here, where its changes are,
- * and go to the place the link names, found as in the page (fragmentTarget). A step Back undoes, as for a link within a file.
+ * The view of this document, loaded. Throws the reason it cannot be read; a document that is not in the repository at this commit
+ * (a link to nowhere, a mistyped address) leaves no card behind.
+ */
+async function readerView(path) {
+  const v = extraView(path);
+  try {
+    await loadView(v);
+  } catch (e) {
+    if (e.status !== 404 || !state.extra.includes(v.file)) throw e;
+    if (views.get(path) === v) { views.delete(path); v.card.remove(); }
+    state.extra = state.extra.filter((f) => f !== v.file);
+    if (cur === v) use(views.get(orderedFiles()[0]?.filename));
+    renderFiles();
+    throw Object.assign(new Error(`Nothing is at ${path} in ${state.pr.headSha.slice(0, 7)}: a link to it goes nowhere, on GitHub too.`), { status: 404 });
+  }
+  return v;
+}
+/** Open a document the change leaves alone (from the list of them), as a changed file is opened from the file tree. */
+async function openOther(path) {
+  if (!views.get(path)?.loaded) {
+    status('Loading file…');
+    try { await readerView(path); } catch (e) { status(e.message, true); return; }
+    status('');
+  }
+  await openFile(path);
+}
+/** The list of the repository's other documents: asked for once per page, when the reader first opens it. */
+async function loadOthers() {
+  const p = state.pr;
+  if (!p?.headSha || (state.others?.pr === p && !state.others.error)) return;
+  const o = { pr: p, paths: null, truncated: false, error: '' };
+  state.others = o;
+  renderOthers();
+  try {
+    Object.assign(o, JSON.parse(await api('/api/tree?' + new URLSearchParams({ owner: p.owner, repo: p.repo, ref: p.headSha }))));
+  } catch (e) {
+    o.error = e.message;
+  }
+  if (state.others === o) renderOthers();
+}
+/** The sidebar's list of the documents the change leaves alone, as a folder tree (folders folded until opened, or a filter is typed). */
+function renderOthers() {
+  const box = $('#others');
+  const p = state.pr;
+  box.hidden = !p;
+  if (!p) return;
+  const at = p.headSha ? p.headSha.slice(0, 7) : '';
+  const sum = box.querySelector('summary');
+  sum.querySelector('.octicon')?.remove();
+  sum.insertAdjacentHTML('afterbegin', icon(box.open ? 'chevron-down' : 'chevron-right'));
+  sum.title = p.kind === 'commit' ? `The repository's documents this commit does not change, as they are at ${at}` : `The repository's documents this pull request does not change, as they are at its head (${at})`;
+  const o = state.others?.pr === p ? state.others : null;
+  const list = $('#others-list');
+  const note = $('#others-note');
+  list.textContent = '';
+  note.hidden = true;
+  $('#others-n').hidden = !o?.paths;
+  if (!box.open) return;
+  if (!o?.paths) {
+    note.hidden = false;
+    note.textContent = o?.error ? `Could not list them: ${o.error}` : 'Listing the repository…';
+    return;
+  }
+  const changed = new Set((p.allFiles || p.files).map((f) => f.filename));
+  if (o.changed !== changed.size || !o.tree) { // (made once: the repository's documents do not change while the page is open)
+    o.changed = changed.size;
+    o.files = o.paths.filter((x) => !changed.has(x)).map((x) => ({ filename: x }));
+    o.tree = buildFileTree(o.files);
+  }
+  $('#others-n').textContent = String(o.files.length);
+  if (!o.files.length || o.truncated) {
+    note.hidden = false;
+    note.textContent = !o.files.length ? `No other documents at ${at}.` : 'GitHub listed only part of the repository (it has too many files). A document not listed here still opens from a link to it.';
+  }
+  const filter = $('#tree-filter').value.trim().toLowerCase();
+  const matches = (n) => (n.type === 'file' ? n.path.toLowerCase().includes(filter) : n.children.some(matches));
+  const walk = (nodes, depth) => {
+    for (const n of nodes) {
+      if (filter && !matches(n)) continue;
+      if (n.type === 'dir') {
+        const open = !!filter || state.othersOpen.has(n.path);
+        const row = el('div', 'tree-dir');
+        row.style.setProperty('--depth', depth);
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.setAttribute('aria-expanded', String(open));
+        row.innerHTML = `${icon(open ? 'chevron-down' : 'chevron-right')}${icon(open ? 'file-directory-open-fill' : 'file-directory-fill', { cls: 'fold' })}<span class="nm">${esc(n.name)}</span>`;
+        const toggle = () => { if (state.othersOpen.has(n.path)) state.othersOpen.delete(n.path); else state.othersOpen.add(n.path); renderOthers(); };
+        row.addEventListener('click', toggle);
+        row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+        list.append(row);
+        if (open) walk(n.children, depth + 1);
+        continue;
+      }
+      const row = el('button', 'tree-file');
+      row.type = 'button';
+      row.dataset.path = n.path;
+      row.style.setProperty('--depth', depth);
+      row.innerHTML = `${icon('file', { cls: 'st-other' })}<span class="nm" title="${esc(n.path)}">${esc(n.name)}</span>`;
+      if (cur && cur.file.filename === n.path) row.setAttribute('aria-current', 'true');
+      row.addEventListener('click', () => openOther(n.path));
+      list.append(row);
+    }
+  };
+  walk(o.tree, 0);
+}
+$('#others').addEventListener('toggle', () => { if ($('#others').open) loadOthers(); renderOthers(); });
+
+/**
+ * Follow a link to a document of the repository (another one, or this one by its name): open it here, where its changes are (or as
+ * it is, when the change leaves it alone), and go to the place the link names, found as in the page (fragmentTarget). A step Back
+ * undoes, as for a link within a file.
  */
 async function goToDoc(path, fragment) {
-  const v = views.get(path);
-  if (!v) return;
   await leavePhoneScreen();
-  if (!v.loaded) {
+  let v = views.get(path);
+  if (!v?.loaded) {
     status('Loading file…');
-    try { await loadView(v); } catch (e) { status(e.message, true); return; }
+    try { v = await readerView(path); } catch (e) { status(e.message, true); return; }
     status('');
   }
   const t = fragment ? fragmentTarget(v, fragment) : null;
@@ -4530,11 +4669,11 @@ const flowOn = () => !!state.flow?.on;
 /** The files as cards, in the order they are read: the PR's own order, or the review flow's steps. */
 function orderedFiles() {
   const s = state.spec;
-  if (!flowOn()) return state.pr.files;
+  if (!flowOn()) return [...state.pr.files, ...state.extra]; // (documents opened to read beside the change: after it)
   const byPath = new Map([...state.pr.files, ...s.refFiles].map((f) => [f.filename, f]));
   const out = stepPaths(state.flow.steps).map((p) => byPath.get(p)).filter(Boolean);
   const seen = new Set(out.map((f) => f.filename));
-  return [...out, ...state.pr.files.filter((f) => !seen.has(f.filename))]; // a file no step names still has its card
+  return [...out, ...[...state.pr.files, ...state.extra].filter((f) => !seen.has(f.filename))]; // a file no step names still has its card
 }
 
 const refPrKey = () => `${state.pr.owner}/${state.pr.repo}@${state.pr.headSha}`;

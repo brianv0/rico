@@ -430,7 +430,7 @@ export function createBar() {
   x.addEventListener('click', () => setOpen(false));
   $('m-scrim').addEventListener('click', () => setOpen(false));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('m-sheet')) setOpen(false); });
-  $('files').addEventListener('click', (e) => { if (mq.matches && e.target.closest('.tree-file')) setTimeout(() => setOpen(false), 0); }); // chosen: on to it
+  for (const id of ['files', 'others-list']) $(id)?.addEventListener('click', (e) => { if (mq.matches && e.target.closest('.tree-file')) setTimeout(() => setOpen(false), 0); }); // chosen: on to it
   $('m-finish').addEventListener('click', () => { setOpen(false); $('review-btn').click(); });
   mq.addEventListener?.('change', () => { if (!mq.matches) setOpen(false); });
   return { close: () => setOpen(false) };

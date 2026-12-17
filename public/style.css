@@ -150,6 +150,14 @@ textarea { resize: vertical; padding: 8px 12px; }
 .tree-file .Counter { font-size: 11px; }
 .tree-file .tick { color: var(--success); }
 .tree-dir[hidden], .tree-file[hidden] { display: none; }
+/* the repository's other documents (renderOthers): below the change's files, folded until opened */
+#others { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 14px; }
+#others > summary { display: flex; align-items: center; gap: 6px; padding: 4px 8px; color: var(--fg-muted); font-weight: 600; cursor: pointer; border-radius: 6px; list-style: none; }
+#others > summary::-webkit-details-marker { display: none; }
+#others > summary:hover { background: var(--bg-hover); }
+#others > summary .Counter { font-size: 11px; font-weight: 400; }
+#others-note { margin: 4px 8px; font-size: 12px; color: var(--fg-muted); }
+.tree-file .st-other { color: var(--fg-muted); }
 #main { position: relative; flex: 1; min-width: 0; padding-bottom: 120px; }
 
 /* file cards */
