@@ -4,7 +4,7 @@
 import { createGithub, HttpError } from './github.js';
 import { seal, open, readCookie, setCookie } from './session.js';
 import { secure } from './security.js';
-import { parsePrPath } from '../public/lib.js';
+import { parsePrPath, parseCommitPath, parseBranchPath } from '../public/lib.js';
 import { savedRead } from './explore.js';
 
 const SESSION = 'rico_session';
@@ -263,9 +263,10 @@ const worker = {
       if (p.startsWith('/api/')) return api(request, env, url);
       return json(404, { error: 'not found' });
     }
-    // A PR page (/github.com/o/r/pull/7, or the older /github.com/o/r/7@abc1234) is the app. Serve index.html for it here: left to Workers Assets, the
-    // single-page fallback first 307-redirects the path to its canonical encoding (/github.com/o/r/7%40abc1234).
-    if (parsePrPath(p) && (request.method === 'GET' || request.method === 'HEAD')) {
+    // A page (/github.com/o/r/pull/7, the older /github.com/o/r/7@abc1234, /o/r/pull/7 without the host, a commit or a branch) is the
+    // app. Serve index.html for it here: left to Workers Assets, the single-page fallback first 307-redirects the path to its
+    // canonical encoding (/github.com/o/r/7%40abc1234), and a branch that looks like a file (/o/r/tree/v1.2) is not sent to it.
+    if ((parsePrPath(p) || parseCommitPath(p) || parseBranchPath(p)) && (request.method === 'GET' || request.method === 'HEAD')) {
       return env.ASSETS.fetch(new Request(new URL('/', url), { method: request.method, headers: request.headers }));
     }
     return env.ASSETS.fetch(request); // the app; unknown paths fall back to index.html (see wrangler.toml)

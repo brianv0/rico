@@ -41,13 +41,27 @@ export function parseBranchRef(input) {
   return isBranch(branch) ? { owner: m[1], repo: m[2], branch } : null;
 }
 
-/** A branch page path, /github.com/owner/repo/tree/<branch>: it opens the branch's tip commit. -> {instance, owner, repo, branch} | null */
+/**
+ * A page path starts with the GitHub it is about, /github.com/owner/repo/…, or leaves github.com out: /owner/repo/… is a GitHub
+ * link with Rico's host put in place of GitHub's. The first segment is a host when it has a dot (an account name on GitHub
+ * cannot), so /ghe.corp.com/owner/repo/… is a GitHub Enterprise Server and /owner/repo/… an account on github.com.
+ *   -> [instance (lower case), owner, repo, rest of the path (from its '/'), bare (no host in the path)] | null
+ */
+function pagePath(pathname) {
+  const m = /^\/(?:([\w-]+(?:\.[\w-]+)+(?::\d+)?)\/)?([\w.-]+)\/([\w.-]+)(\/.*)$/i.exec(String(pathname || ''));
+  if (!m || /^\.+$/.test(m[2]) || /^\.+$/.test(m[3])) return null; // dot segments, as in parsePrRef
+  if (!m[1] && m[2].includes('.')) return null; // a host with something missing after it, not an account
+  return [(m[1] || 'github.com').toLowerCase(), m[2], m[3], m[4], !m[1]];
+}
+
+/** A branch page path, /github.com/owner/repo/tree/<branch> (or /owner/repo/tree/<branch>): it opens the branch's tip commit. -> {instance, owner, repo, branch} | null */
 export function parseBranchPath(pathname) {
-  const m = /^\/([\w.-]+\.[\w.-]+(?::\d+)?)\/([\w.-]+)\/([\w.-]+)\/tree\/(.+?)\/?$/i.exec(String(pathname || ''));
-  if (!m || /^\.+$/.test(m[2]) || /^\.+$/.test(m[3])) return null;
+  const at = pagePath(pathname);
+  const m = at && /^\/tree\/(.+?)\/?$/i.exec(at[3]);
+  if (!m) return null;
   let branch;
-  try { branch = decodeURIComponent(m[4]); } catch { return null; }
-  return isBranch(branch) ? { instance: m[1].toLowerCase(), owner: m[2], repo: m[3], branch } : null;
+  try { branch = decodeURIComponent(m[1]); } catch { return null; }
+  return isBranch(branch) ? { instance: at[0], owner: at[1], repo: at[2], branch } : null;
 }
 
 /** The shareable page path for a commit: /github.com/owner/repo/commit/<sha>. */
@@ -55,11 +69,11 @@ export function commitPath({ owner, repo, sha }, instance = 'github.com') {
   return `/${instance}/${owner}/${repo}/commit/${sha}`;
 }
 
-/** Inverse of commitPath. -> {instance, owner, repo, sha} | null */
+/** Inverse of commitPath; github.com may be left out, as in parseBranchPath. -> {instance, owner, repo, sha} | null */
 export function parseCommitPath(pathname) {
-  const m = /^\/([\w.-]+\.[\w.-]+(?::\d+)?)\/([\w.-]+)\/([\w.-]+)\/commit\/([0-9a-f]{7,40})\/?$/i.exec(String(pathname || ''));
-  if (!m || /^\.+$/.test(m[2]) || /^\.+$/.test(m[3])) return null;
-  return { instance: m[1].toLowerCase(), owner: m[2], repo: m[3], sha: m[4].toLowerCase() };
+  const at = pagePath(pathname);
+  const m = at && /^\/commit\/([0-9a-f]{7,40})\/?$/i.exec(at[3]);
+  return m ? { instance: at[0], owner: at[1], repo: at[2], sha: m[1].toLowerCase() } : null;
 }
 
 /**
@@ -114,10 +128,10 @@ export function previewLines(text, head = 5, tail = 5) {
 /**
  * The shareable page path for a PR: GitHub's own path for the pull request's changes behind the host
  * (/github.com/owner/repo/pull/7/changes), so a link turns into the other by adding or removing Rico's host. What is Rico's
- * own goes in the query string: `sha` gives ?at=abc1234, the head commit the page was loaded at.
+ * own (the open file, lines) goes in the query string.
  */
-export function prPath({ owner, repo, number }, sha = '', instance = 'github.com') {
-  return `/${instance}/${owner}/${repo}/pull/${number}/changes${sha ? '?at=' + String(sha).slice(0, 7) : ''}`;
+export function prPath({ owner, repo, number }, instance = 'github.com') {
+  return `/${instance}/${owner}/${repo}/pull/${number}/changes`;
 }
 
 /** A link to lines of a file: ?lines=83 or ?lines=83-85 (beside ?file=). -> {from, to} | null */
@@ -129,28 +143,30 @@ export function parseLinesParam(value) {
   return from >= 1 && to >= from ? { from, to } : null;
 }
 
-/** The head commit a PR link was made at: ?at=abc1234, or a commit in the path of an older link. -> short sha | '' */
-export function pinnedSha(pathname, search) {
-  const q = new URLSearchParams(search || '').get('at') || '';
-  return /^[0-9a-f]{4,40}$/i.test(q) ? q : parsePrPath(pathname)?.sha || '';
+/** The commit a PR link names in its path (GitHub's /files/abc1234, "up to this commit", or an older link of Rico's). -> short sha | '' */
+export function pinnedSha(pathname) {
+  return parsePrPath(pathname)?.sha || '';
 }
 
 /**
  * Inverse of prPath. -> {instance, owner, repo, number, sha} | null
- * Also read: GitHub's other tabs on a pull request (/pull/7, /files, /commits, /checks: all the same page here), and Rico's
- * older paths, with the commit in the path (/pull/7/files/abc1234, which is also GitHub's "up to this commit") or without "pull" (/…/7, /…/7/abc1234, /…/7@abc1234 and
- * the '%40' some static hosts redirect that to), so shared links keep working.
+ * Also read: GitHub's other tabs on a pull request (/pull/7, /files, /commits, /checks: all the same page here), GitHub's paths
+ * with github.com left out (/owner/repo/pull/7/files, see pagePath), and Rico's older paths, with the commit in the path
+ * (/pull/7/files/abc1234, which is also GitHub's "up to this commit") or without "pull" (/…/7, /…/7/abc1234, /…/7@abc1234 and
+ * the '%40' some static hosts redirect that to), so shared links keep working. Those older ones always had the host.
  */
 export function parsePrPath(pathname) {
-  const m = /^\/([\w.-]+\.[\w.-]+(?::\d+)?)\/([\w.-]+)\/([\w.-]+)\/(pull\/)?(\d+)(?:\/(files|changes|commits|checks))?(?:[@/]([0-9a-f]{4,40}))?\/?$/i.exec(String(pathname || '').replace(/%40/gi, '@'));
-  if (!m || /^\.+$/.test(m[2]) || /^\.+$/.test(m[3])) return null; // dot segments, as in parsePrRef
-  if (m[6] && !m[4]) return null; // the tab names belong to GitHub's form
-  const tab = (m[6] || '').toLowerCase();
-  if (m[7] && tab === 'checks') return null;
+  const at = pagePath(String(pathname || '').replace(/%40/gi, '@'));
+  const m = at && /^\/(pull\/)?(\d+)(?:\/(files|changes|commits|checks))?(?:([@/])([0-9a-f]{4,40}))?\/?$/i.exec(at[3]);
+  if (!m) return null;
+  if (m[3] && !m[1]) return null; // the tab names belong to GitHub's form
+  if (at[4] && (!m[1] || (m[5] && (!m[3] || m[4] !== '/')))) return null; // without the host, only GitHub's own paths
+  const tab = (m[3] || '').toLowerCase();
+  if (m[5] && tab === 'checks') return null;
   // /changes/<sha> and /commits/<sha> are GitHub's page for one commit of the pull request: there is no such view here, so the
   // whole pull request opens, and the commit is not read as the one the link was made at (/files/<sha> does mean "up to here")
   const one = tab === 'changes' || tab === 'commits';
-  return { instance: m[1].toLowerCase(), owner: m[2], repo: m[3], number: Number(m[5]), sha: one ? '' : m[7] || '' };
+  return { instance: at[0], owner: at[1], repo: at[2], number: Number(m[2]), sha: one ? '' : m[5] || '' };
 }
 
 /**
