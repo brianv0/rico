@@ -106,5 +106,5 @@ The server binds to `127.0.0.1` only. A request must carry a loopback `Host` hea
 DNS rebinding, and every `POST` must send `X-Rico: 1`, which a cross-site page cannot do without
 a preflight that the server never answers.
 
-See the [glossary](glossary.md) for terms used here, and [getting started](guide/getting-started.md)
+See [limits](limits.md) for how much Rico opens at once and why, the [glossary](glossary.md) for terms used here, and [getting started](guide/getting-started.md)
 for a walkthrough.
