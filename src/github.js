@@ -600,7 +600,8 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
 
   /**
    * The documents of a repository at a commit (the files public/formats.js draws), for reading the ones a change leaves alone:
-   * {paths, truncated}. One request: GitHub's recursive tree, which it cuts short past 100,000 entries or 7 MB (`truncated`).
+   * {paths, sizes (bytes, in the same order), truncated}. One request: GitHub's recursive tree, which it cuts short past 100,000
+   * entries or 7 MB (`truncated`).
    */
   async function apiTree(q) {
     const { owner, repo } = repoParams(q);
@@ -609,8 +610,9 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     const t = await ghJson(`/repos/${owner}/${repo}/git/trees/${ref}?recursive=1`);
     // shallowest first (stable: GitHub's own order within a depth), so a cut list still has the root's readme and the like
     const depth = (p) => p.split('/').length;
-    const paths = (t.tree || []).filter((e) => e.type === 'blob' && isDocument(e.path)).map((e) => e.path).sort((a, b) => depth(a) - depth(b));
-    return { paths: paths.slice(0, TREE_MAX), truncated: !!t.truncated || paths.length > TREE_MAX };
+    const docs = (t.tree || []).filter((e) => e.type === 'blob' && isDocument(e.path)).sort((a, b) => depth(a.path) - depth(b.path));
+    const kept = docs.slice(0, TREE_MAX);
+    return { paths: kept.map((e) => e.path), sizes: kept.map((e) => (Number.isFinite(e.size) ? e.size : 0)), truncated: !!t.truncated || docs.length > TREE_MAX };
   }
 
   /** Tick or untick a file as "viewed" on GitHub itself, so the mark follows the reviewer to github.com and across pushes. */

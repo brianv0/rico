@@ -48,7 +48,13 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   tree) only when first opened; the filter covers it too. Where a reader starts is on top, by its whole path: the readme, a book's
   table of contents (`SUMMARY.md`: mdBook, GitBook) and a site's home page (`index.md`, `index.html`…), at the root, then in
   `docs/` (GitHub Pages' other source folder), then mdBook's `src/SUMMARY.md`; a `.github/README.md` before them all, as GitHub
-  shows it on the repository's home page in place of the root's. Choosing one opens it as a card after the change's own, marked
+  shows it on the repository's home page in place of the root's. Further down, a folder's readme stays in its folder, in GitHub's order.
+  **Chapters.** Choosing a readme, `SUMMARY.md` or `index.*` (on top or in its folder) opens its folder as a chapter: that document,
+  then the folder's other documents, then those one folder down, and so on (breadth first, each folder in GitHub's order), as cards in
+  that order. A chapter stops at GitHub's own limits for what it renders: 25 documents, 10 MB in all, and none over 2 MB (that one is
+  passed over; open it from the list). The status line says how many did not fit. The cards load as they come near, as any card does.
+  When a chapter would leave more than 10 MB of unchanged documents open, the largest other ones are folded first, until it fits:
+  never the change's own cards, nor one with a comment being written or not yet sent. Folded, not closed: one click opens it again. Choosing one opens it as a card after the change's own, marked
   *Unchanged · for reference* (*Unchanged in this commit*), to read beside the change. None of the counts include these.
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
   **Viewed** checkbox (collapses the file, remembered in this browser), and three icon buttons for the

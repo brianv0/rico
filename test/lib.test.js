@@ -1134,3 +1134,16 @@ test('entryDocs: the readme first, then a book\'s contents and a site\'s home pa
   // GitHub's home page shows .github/README.md in place of the root's: it comes first; nothing else in .github/ is a start
   assert.deepEqual(entryDocs(['README.md', '.github/README.md', '.github/index.md', '.github/ISSUE_TEMPLATE/README.md']), ['.github/README.md', 'README.md']);
 });
+
+import { chapterPlan, isEntryName } from '../public/lib.js';
+test('chapterPlan: the readme chosen, then its folder, then one folder down (breadth first, GitHub\'s order), within the limits', () => {
+  const d = (path, size = 10) => ({ path, size });
+  const docs = [d('docs/guide/README.md'), d('docs/guide/b.md'), d('docs/guide/A.md'), d('docs/guide/x/deep.md'), d('docs/guide/a/one.md'), d('docs/guide/a/z/far.md'), d('docs/other.md'), d('docs/guidebook.md')];
+  assert.deepEqual(chapterPlan(docs, 'docs/guide/README.md'), { paths: ['docs/guide/README.md', 'docs/guide/A.md', 'docs/guide/b.md', 'docs/guide/a/one.md', 'docs/guide/x/deep.md', 'docs/guide/a/z/far.md'], more: 0 });
+  // the limits: files, bytes in all (it stops there: what follows is "more"), and a file too big by itself is passed over
+  assert.deepEqual(chapterPlan(docs, 'docs/guide/README.md', { files: 3, bytes: 1e6, fileBytes: 1e6 }), { paths: ['docs/guide/README.md', 'docs/guide/A.md', 'docs/guide/b.md'], more: 3 });
+  assert.deepEqual(chapterPlan(docs, 'docs/guide/README.md', { files: 25, bytes: 35, fileBytes: 1e6 }), { paths: ['docs/guide/README.md', 'docs/guide/A.md', 'docs/guide/b.md'], more: 3 });
+  const big = [d('README.md'), d('huge.md', 5e6), d('small.md'), d('docs/a.md')];
+  assert.deepEqual(chapterPlan(big, 'README.md'), { paths: ['README.md', 'small.md', 'docs/a.md'], more: 1 }); // (the root: the whole repository, level by level)
+  assert.ok(isEntryName('docs/guide/README.md') && isEntryName('a/index.html') && isEntryName('SUMMARY.md') && !isEntryName('docs/guide/setup.md') && !isEntryName('docs/readme/notes.md'));
+});

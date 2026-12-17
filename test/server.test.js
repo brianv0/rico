@@ -399,8 +399,10 @@ test('GET /api/tree lists the documents of a repository at a commit (not code, n
   assert.equal(ok.status, 200);
   const t = JSON.parse(ok.body);
   assert.equal(t.truncated, false);
-  assert.deepEqual([...t.paths].sort(), ['README.md', 'docs/anchors.md', 'docs/guide/faq.adoc', 'docs/guide/setup.md', 'docs/index.md', 'docs/notes.md', 'docs/slugs.md']);
-  assert.deepEqual(t.paths.map((x) => x.split('/').length), [1, 2, 2, 2, 2, 3, 3], 'shallowest first, so a list cut short keeps the root');
+  assert.deepEqual([...t.paths].sort(), ['CONTRIBUTING.md', 'README.md', 'docs/anchors.md', 'docs/guide/faq.adoc', 'docs/guide/setup.md', 'docs/index.md', 'docs/notes.md', 'docs/slugs.md']);
+  assert.deepEqual(t.paths.map((x) => x.split('/').length), [1, 1, 2, 2, 2, 2, 3, 3], 'shallowest first, so a list cut short keeps the root');
+  assert.equal(t.sizes.length, t.paths.length);
+  assert.equal(t.sizes[t.paths.indexOf('docs/index.md')], '# Documentation\n\nWhere the site starts.\n'.length); // bytes, for a chapter's budget
   assert.equal((await get(port, q({ ref: 'main' }))).status, 400);
   assert.equal((await get(port, q({ ref: 'abcdef0123456' }))).status, 404); // (a commit GitHub does not have)
   assert.equal((await get(port, q({ owner: '../x' }))).status, 400);

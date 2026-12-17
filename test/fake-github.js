@@ -187,6 +187,7 @@ const FIXPRS = {
     'docs/guide/setup.md': '# Setup\n\nBefore anything else.\n\n## First run\n\nStart it once by hand.\n',
     'docs/guide/faq.adoc': '= FAQ\n\nAsked often.\n',
     'docs/index.md': '# Documentation\n\nWhere the site starts.\n',
+    'CONTRIBUTING.md': '# Contributing\n\nSend a pull request.\n',
     'src/main.js': 'export const main = () => 1;\n',
   } },
 };
@@ -518,7 +519,8 @@ export async function startFake() {
             ops.push({ op: 'tree', sha: fpr.sha });
             const blobs = [...fpr.files.filter((f) => f.status !== 'removed').map((f) => f.filename), ...Object.keys(fpr.unchanged)];
             const dirs = [...new Set(blobs.flatMap((b) => b.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))];
-            return json({ sha: fpr.sha, truncated: false, tree: [...dirs.map((d) => ({ path: d, type: 'tree' })), ...blobs.map((b) => ({ path: b, type: 'blob' }))] });
+            const size = (b) => (fpr.unchanged[b] ?? fpr.files.find((f) => f.filename === b)?.new ?? '').length;
+            return json({ sha: fpr.sha, truncated: false, tree: [...dirs.map((d) => ({ path: d, type: 'tree' })), ...blobs.map((b) => ({ path: b, type: 'blob', size: size(b) }))] });
           }
           if (u.pathname.startsWith('/repos/acme/docs/contents/') && u.searchParams.get('ref') === fpr.sha && fpr.unchanged) {
             const t = fpr.unchanged[decodeURIComponent(u.pathname.slice('/repos/acme/docs/contents/'.length))];

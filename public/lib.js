@@ -935,6 +935,39 @@ export function findDotLines(source, hint) {
 // .github/ comes before all of them: GitHub shows it on the repository's home page in place of the root's.
 const ENTRY_NAMES = [/^readme\.(md|markdown|mdown|adoc|asciidoc|asc)$/i, /^summary\.md$/i, /^index\.(md|markdown|mdown|adoc|asciidoc|html?)$/i];
 const ENTRY_DIRS = ['', 'docs/'];
+/** Is this the page a folder starts from (its readme, contents or home page)? Choosing one opens the folder as a chapter. */
+export const isEntryName = (path) => ENTRY_NAMES.some((re) => re.test(String(path).split('/').pop()));
+
+// A chapter: what opens when a reader chooses a folder's readme (or contents, or home page) in the list of documents. GitHub
+// renders a file "if the files are small (generally less than 2 MB)" and at most 25 renderable files in one diff
+// (docs.github.com, Repository limits): a chapter is as many, and 10 MB in all.
+export const CHAPTER = { files: 25, bytes: 10e6, fileBytes: 2e6 };
+/**
+ * The documents a chapter opens, in order: the one chosen, then its folder's other documents, then those one folder down, and so on
+ * (breadth first), each folder's in GitHub's order, until the next one would pass the limits. A file over `fileBytes` is passed over
+ * (it is still in the list, to open by itself). `docs`: [{path, size}], the documents to choose from (the change's own left out).
+ * -> {paths, more}: `more` counts the documents under the folder that did not fit.
+ */
+export function chapterPlan(docs, chosen, limits = CHAPTER) {
+  const dir = chosen.includes('/') ? chosen.slice(0, chosen.lastIndexOf('/') + 1) : '';
+  const depth = (p) => p.split('/').length;
+  const under = docs.filter((d) => d.path !== chosen && d.path.startsWith(dir));
+  // level by level; within a level by folder, then by name, as the tree lists them
+  const cmp = (a, b) => depth(a.path) - depth(b.path) || a.path.slice(0, a.path.lastIndexOf('/')).localeCompare(b.path.slice(0, b.path.lastIndexOf('/'))) || a.path.localeCompare(b.path);
+  const me = docs.find((d) => d.path === chosen) || { path: chosen, size: 0 };
+  const paths = [chosen];
+  let bytes = me.size || 0;
+  let more = 0;
+  let full = false;
+  for (const d of under.sort(cmp)) {
+    if (!full && (d.size || 0) > limits.fileBytes) { more++; continue; }
+    if (full || paths.length >= limits.files || bytes + (d.size || 0) > limits.bytes) { full = true; more++; continue; }
+    paths.push(d.path);
+    bytes += d.size || 0;
+  }
+  return { paths, more };
+}
+
 /** Of these paths, the documents to start reading from (above), in that order. */
 export function entryDocs(paths) {
   const out = [];

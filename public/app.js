@@ -1,6 +1,6 @@
 import {
   parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, pickQuote, lineWordSpan, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
-  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, entryDocs, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
+  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, entryDocs, isEntryName, chapterPlan, CHAPTER, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
   githubSlug, uniqueSlug, decodeFragment, fragmentNames, pickTarget,
 } from './lib.js';
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
@@ -3226,6 +3226,56 @@ async function openOther(path) {
   }
   await openFile(path);
 }
+/** How much there is to read in a document: its size in the repository (from the list), or, for one not in it, its text. */
+const docSize = (v) => state.others?.sizeOf?.get(v.file.filename) ?? v.text?.length ?? 0;
+/**
+ * Choosing a folder's readme (or contents, or home page) opens the folder as a chapter (chapterPlan): the readme, then the folder's
+ * other documents, then those one folder down, up to GitHub's own limits, as cards in that order after the change's own. The
+ * change's documents keep their cards and their place. Then foldForRoom.
+ */
+async function openChapter(path) {
+  const o = state.others;
+  const p = state.pr;
+  if (!o?.paths) return openOther(path);
+  const changed = new Set((p.allFiles || p.files).map((f) => f.filename));
+  const { paths, more } = chapterPlan(o.paths.filter((x) => !changed.has(x)).map((x) => ({ path: x, size: o.sizeOf.get(x) || 0 })), path);
+  const mine = new Set(paths);
+  for (const x of paths) {
+    const v = extraView(x);
+    v.card.classList.remove('collapsed');
+    v.chev.setAttribute('aria-expanded', 'true');
+  }
+  const rank = new Map(paths.map((x, i) => [x, i]));
+  state.extra = [...state.extra.filter((f) => !mine.has(f.filename)), ...state.extra.filter((f) => mine.has(f.filename)).sort((a, b) => rank.get(a.filename) - rank.get(b.filename))];
+  reorderCards();
+  const folded = foldForRoom(mine);
+  await openOther(path); // (loads the readme and goes to it; the rest load as they come near, as any card does)
+  if (state.pr !== p) return;
+  const where = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : 'the repository';
+  const said = [`Opened ${paths.length} document${paths.length === 1 ? '' : 's'} of ${where}`];
+  if (more) said.push(`${more} more did not fit (a chapter is at most ${CHAPTER.files} documents and ${CHAPTER.bytes / 1e6} MB, none over ${CHAPTER.fileBytes / 1e6} MB, as GitHub renders): open them from the list`);
+  if (folded) said.push(`${folded} other open document${folded === 1 ? ' was' : 's were'} folded to make room, the largest first`);
+  status(said.join('; ') + '.');
+}
+/**
+ * More open to read than a chapter's budget: fold the largest documents the change leaves alone first, outside `keep` (the chapter),
+ * until what is open fits again. Never the change's own cards, nor one with a comment being written or not yet sent. Folded, not
+ * closed: each is still a click away, where it was. -> how many were folded
+ */
+function foldForRoom(keep) {
+  const open = state.extra.map((f) => views.get(f.filename)).filter((v) => v && !v.card.classList.contains('collapsed'));
+  let bytes = open.reduce((n, v) => n + docSize(v), 0);
+  const busy = (v) => state.pending?.view === v || (v.marginItems || []).some((it) => it.th?.local);
+  let n = 0;
+  for (const v of open.filter((x) => !keep.has(x.file.filename) && !busy(x)).sort((a, b) => docSize(b) - docSize(a))) {
+    if (bytes <= CHAPTER.bytes) break;
+    v.card.classList.add('collapsed');
+    v.chev.setAttribute('aria-expanded', 'false');
+    bytes -= docSize(v);
+    n++;
+  }
+  return n;
+}
 /** The list of the repository's other documents: asked for once per page, when the reader first opens it. */
 async function loadOthers() {
   const p = state.pr;
@@ -3235,6 +3285,7 @@ async function loadOthers() {
   renderOthers();
   try {
     Object.assign(o, JSON.parse(await api('/api/tree?' + new URLSearchParams({ owner: p.owner, repo: p.repo, ref: p.headSha }))));
+    o.sizeOf = new Map(o.paths.map((x, i) => [x, o.sizes?.[i] || 0]));
   } catch (e) {
     o.error = e.message;
   }
@@ -3305,7 +3356,8 @@ function renderOthers() {
     row.style.setProperty('--depth', depth);
     row.innerHTML = `${icon(start ? 'book' : 'file', { cls: 'st-other' })}<span class="nm" title="${esc(start ? `${path}: where a reader starts` : path)}">${esc(name)}</span>`;
     if (cur && cur.file.filename === path) row.setAttribute('aria-current', 'true');
-    row.addEventListener('click', () => openOther(path));
+    row.addEventListener('click', () => (isEntryName(path) ? openChapter(path) : openOther(path))); // a folder's readme: the folder
+    if (isEntryName(path)) row.title = `Opens ${path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : 'the repository'} as a chapter`;
     return row;
   };
   for (const x of o.start) if (!filter || x.toLowerCase().includes(filter)) list.append(fileRow(x, x, 0, true)); // the readme, the contents, the home page
@@ -5708,4 +5760,4 @@ labelMerge();
   document.addEventListener('scroll', hide, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
 }
-window.__rico = { setSince, goStep, gotoId, focusThread, updateQueue, queueItems, setViewed, nextQuestion, setMergeWords, setCodeWords, setMarginMode: (m) => { marginMode = m; try { localStorage.setItem('rico:margin', m); } catch { /* ignore */ } layoutAll(); labelMargin(); }, setPollMs: (n) => { pollMs = n; schedulePoll(); }, state, views, use, openFile, describeSelection, groupThreads, applyComments, refreshComments, postThread };
+window.__rico = { setSince, goStep, gotoId, focusThread, updateQueue, queueItems, setViewed, nextQuestion, setMergeWords, setCodeWords, setMarginMode: (m) => { marginMode = m; try { localStorage.setItem('rico:margin', m); } catch { /* ignore */ } layoutAll(); labelMargin(); }, setPollMs: (n) => { pollMs = n; schedulePoll(); }, chapter: CHAPTER, state, views, use, openFile, describeSelection, groupThreads, applyComments, refreshComments, postThread };
