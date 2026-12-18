@@ -98,6 +98,18 @@ const atRest = (p, sel, nth = 0) => p.evaluate(async ([sel, nth]) => {
   }
   throw new Error('never came to rest on screen: ' + sel);
 }, [sel, nth]);
+// The same for a piece of text (textBox's): scrolled to, and still for half a second (a thread just posted above it, or the files
+// still loading, move it after it shows).
+const textAtRest = async (t) => {
+  let was = '';
+  for (let i = 0, since = Date.now(); i < 300; i++) {
+    const b = await textBox(t, i === 0);
+    const now = `${Math.round(b.l)},${Math.round(b.y)}`;
+    if (now !== was) { was = now; since = Date.now(); } else if (Date.now() - since >= 500) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('never came to rest: ' + t);
+};
 const waitOp = async (n) => { const done = () => fake.ops.slice(n).some((o) => o.op !== 'pending.create'); for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(done(), 'no write reached GitHub'); return fake.ops.at(-1); };
 const sendAndWait = async (key = 'Control+Enter') => { const n = fake.ops.length; await page.keyboard.press(key); return waitOp(n); };
 const deleteMine = async (loc) => { const n = fake.ops.length; const b = loc.locator('.macts .danger').last(); await b.click(); await b.click(); const o = await waitOp(n); assert.match(o.op, /delete/); await page.waitForFunction(() => !document.querySelector('.thread.local'), null, { timeout: 5000 }); };
@@ -851,10 +863,12 @@ await step('mixed selection: the switch puts the same selection on the new lines
   await deleteMine(page.locator('#margin .thread', { hasText: 'Why the rewording' }));
 });
 await step('mixed selection: no switch when the selection is on one side only, and it is gone with the comment box', async () => {
+  await textAtRest('New wording'); // (the thread the last step posted may still be finding its place)
   await drag('New wording', 'New wording');
   assert.deepEqual(await pend(), { side: 'RIGHT', start: 14, end: 14, mixed: false });
   assert.equal(await page.locator('#c-flip').isHidden(), true);
   await page.keyboard.press('Escape');
+  await textAtRest('Old wording');
   await drag('Old wording', 'New wording');
   assert.equal(await page.locator('#c-flip').isVisible(), true);
   await page.keyboard.press('Escape');
