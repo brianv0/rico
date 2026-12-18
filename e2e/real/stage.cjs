@@ -114,7 +114,7 @@ async function selectText(snippet, occurrence, chars = 26) {
 // Select text in the ADDED paragraph, open the composer with the first (Comment) pill button, type, and click `button`.
 async function composeOnAddedParagraph(body, button) {
   await selectText('Rico lets a reviewer read the rendered markdown', 1);
-  await page.locator('#selbar button').first().click();
+  await page.locator('#sb-comment').click();
   await page.waitForSelector('#composer:not([hidden])');
   await page.locator('#c-body').evaluate(setValue, body); // (Playwright sends the function itself: no eval in the page, which its CSP refuses)
   await clickText(button);
