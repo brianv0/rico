@@ -1131,7 +1131,7 @@ body.is-book #others { margin-top: 4px; padding-top: 0; border-top: 0; }
 .book-list { margin: 0 0 16px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .bl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg-inset); border-bottom: 1px solid var(--border); font-size: 14px; color: var(--fg-muted); }
 .bl-head .bl-n { flex: 1; min-width: 10em; }
-.bl-head .bl-more { font-size: 12px; }
+.bl-head .bl-more, .bl-head .bl-left { font-size: 12px; }
 .bl-read { text-decoration: none; }
 .bl-read[aria-pressed="true"] { color: var(--fg); background: var(--accent-subtle); border-color: var(--accent); }
 .bl-row { display: flex; align-items: center; gap: 8px; padding: 6px 16px; font-size: 14px; color: var(--fg); text-decoration: none; border-top: 1px solid var(--border); }

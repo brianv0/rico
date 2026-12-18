@@ -37,6 +37,11 @@ host in front of a GitHub link, or paste it into the box at the top:
   [docs/limits.md](docs/limits.md));
 - a file (`…/blob/<branch>/docs/guide.md`, with `#L3-L5` or `#heading`): that document.
 
+A site's templates are not documents: HTML in `templates/`, `layouts/`, `_layouts/`, `_includes/`, `partials/`, `themes/`,
+`overrides/` and the like is not listed, here or in a review. One elsewhere that turns out, once read, to be a template or an app's
+page drawn by its script is left out of a folder's page (its header counts them); opened by itself, it shows its source and says
+why. HTML that is only short is kept.
+
 A branch can hold a slash (`feature/x`): the server finds where the branch ends and the path begins (`/api/ref`). Each page has its
 own address, the toolbar shows its path (each folder a link), a link in a document goes to that document's page, and Back returns
 to the page before. The sidebar is the branch's tree of documents. The address follows the branch (as GitHub's does); a banner says

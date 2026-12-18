@@ -7,7 +7,7 @@ test('formatOf: markdown, AsciiDoc (GitHub\'s extensions), diagram files and HTM
   for (const p of ['docs/guide.adoc', 'b.asciidoc', 'KEYS.asc', 'C.ADOC']) assert.equal(formatOf(p), 'asciidoc', p);
   for (const p of ['flow.mmd', 'flow.mermaid', 'arch.d2', 'deps.dot', 'deps.gv']) assert.equal(formatOf(p), 'diagram', p);
   for (const p of ['index.html', 'docs/report.htm', 'r.XHTML']) assert.equal(formatOf(p), 'html', p);
-  for (const p of ['src/x.ts', 'templates/index.html', 'notes.txt', 'Makefile', 'md', 'a.md.bak', 'adoc', '']) assert.equal(formatOf(p), null, p);
+  for (const p of ['src/x.ts', 'templates/index.html', 'mkdocs/themes/mkdocs/base.html', 'theme/page.html', 'doc/_templates/layout.html', 'overrides/main.html', 'src/app/nav.component.html', 'notes.txt', 'Makefile', 'md', 'a.md.bak', 'adoc', '']) assert.equal(formatOf(p), null, p);
   assert.equal(isDocument('a.adoc'), true);
   assert.equal(isDocument('a.yaml'), false);
 });

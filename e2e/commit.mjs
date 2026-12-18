@@ -266,7 +266,7 @@ const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-m
     await page.locator('#others-list .tree-dir').waitFor();
     assert.equal(await page.getAttribute('#others > summary', 'title'), `The repository's documents this commit does not change, as they are at ${SHA.slice(0, 7)}`);
     await page.click('#others-list .tree-dir'); // docs
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#others-list .tree-file')].map((r) => r.dataset.path)), ['docs/README.md', 'docs/folded.md', 'docs/github.md']); // not its own files, not code
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#others-list .tree-file')].map((r) => r.dataset.path)), ['docs/README.md', 'docs/folded.md', 'docs/github.md', 'docs/shell.html', 'docs/tiny.html']); // not its own files, not code
     await page.click('#others-list .tree-file[data-path="docs/github.md"]');
     await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/github.md' && window.__rico.views.get('docs/github.md').loaded, null, { timeout: 8000 });
     assert.equal(await page.locator('.file-card[data-path="docs/github.md"] .diffstat').innerText(), 'Unchanged');
@@ -295,13 +295,19 @@ const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-m
     const onPage = (path, n) => page.waitForFunction(([p, n]) => location.pathname + location.search === p && document.querySelectorAll('.file-card').length === n && window.__rico.state.file && window.__rico.views.get(window.__rico.state.file.filename)?.loaded, [path, n], { timeout: 10000 });
     await page.goto(`${base}/github.com/acme/docs/tree/plan/docs`);
     await onPage('/github.com/acme/docs/tree/plan/docs', 1);
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.book-list .bl-row')].map((r) => r.textContent)), ['folded.md', 'github.md', 'plan.md', 'README.md']);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.book-list .bl-row')].map((r) => r.textContent)), ['folded.md', 'github.md', 'plan.md', 'README.md', 'shell.html', 'tiny.html']);
     assert.deepEqual(await cards(), ['docs/README.md']);
-    assert.match(await page.textContent('.bl-head'), /4 documents in docs\//);
+    assert.match(await page.textContent('.bl-head'), /6 documents in docs\//);
     await page.screenshot({ path: '/tmp/claude-0/s/904637084597/scratchpad/book-folder.png' });
     await page.click('.bl-read');
-    await onPage('/github.com/acme/docs/tree/plan/docs?read=all', 4);
-    assert.deepEqual(await cards(), ['docs/README.md', 'docs/folded.md', 'docs/github.md', 'docs/plan.md']);
+    await page.waitForFunction(() => location.search === '?read=all' && document.querySelectorAll('.file-card').length === 6, null, { timeout: 10000 });
+    // read whole, each card loads as it comes near: an app's empty page is left out (and counted), a short page is kept
+    for (let i = 0; i < 20 && !(await page.isVisible('.bl-left')); i++) { await page.mouse.wheel(0, 3000); await page.waitForTimeout(150); }
+    await page.waitForFunction(() => [...window.__rico.views.values()].every((v) => v.loaded) && document.querySelector('.bl-left'), null, { timeout: 10000 });
+    assert.deepEqual(await cards(), ['docs/README.md', 'docs/folded.md', 'docs/github.md', 'docs/plan.md', 'docs/tiny.html']);
+    assert.equal(await page.textContent('.bl-left'), '1 template left out');
+    assert.match(await page.textContent('.file-card[data-path="docs/tiny.html"]'), /not drawn: it has almost no text/);
+    await page.evaluate(() => scrollTo(0, 0));
     assert.equal(await page.getAttribute('.bl-read', 'aria-pressed'), 'true');
     await page.goBack();
     await onPage('/github.com/acme/docs/tree/plan/docs', 1);
@@ -317,6 +323,10 @@ const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-m
     await page.click('#others-list .tree-file[data-path="docs/folded.md"]'); // the list beside it: a file's page too
     await onPage('/github.com/acme/docs/blob/plan/docs/folded.md', 1);
     assert.equal(await page.getAttribute('#others-list .tree-file[data-path="docs/folded.md"]', 'aria-current'), 'true');
+    // opened by itself, a page that is not drawn is shown, saying why
+    await page.click('#others-list .tree-file[data-path="docs/shell.html"]');
+    await onPage('/github.com/acme/docs/blob/plan/docs/shell.html', 1);
+    assert.match(await page.textContent('.file-card[data-path="docs/shell.html"]'), /not drawn: it is the page of an app/);
   });
 
   await step('a repository link is its default branch\'s book; a plain branch link asks nothing more; a link to no branch says so', async () => {

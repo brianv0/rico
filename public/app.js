@@ -6,7 +6,7 @@ import {
 } from './lib.js';
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
 import { renderAsciidoc, adocWords, adocCode } from './asciidoc.js';
-import { renderHtml, htmlWords, htmlCode, notADocument } from './html.js';
+import { renderHtml, htmlWords, htmlCode, notADocument, htmlKind } from './html.js';
 import { renderNotebook, nbWords, nbCode, nbShown, notebookOf, nbAttachment } from './ipynb.js';
 import { diagramLang, renderDiagram, frameDoc } from './diagrams.js';
 import { icon } from './icons.js';
@@ -3392,6 +3392,7 @@ async function showBook(pg, push = false) {
     return;
   }
   if (state.book !== page) return;
+  if (!views.has(first)) { loadNear(); status(''); return; } // (a template, left out: leftOutOfBook)
   use(views.get(first));
   renderOthers();
   if (first !== paths[0] || page.slug || state.linked) scrollToCard(first);
@@ -3399,6 +3400,27 @@ async function showBook(pg, push = false) {
   if (page.slug && !(await goToSlug(page.slug, first))) { state.slug = ''; syncUrl(cur?.file.filename || ''); }
   loadNear();
   status('');
+}
+/**
+ * A folder's page (or a folder read whole) leaves out an HTML file that turns out, once read, to be a site's template or an app's
+ * page drawn by its script (htmlKind): a piece of a page, not one to read. The folder's header counts them. One opened by itself
+ * (its own page) is shown, saying why it is not drawn; so is HTML that is only short. -> whether `v` was left out
+ */
+function leftOutOfBook(v) {
+  const pg = state.book;
+  if (!state.pr?.book || !pg || pg.file || formatOf(v.file.filename) !== 'html' || !['template', 'app'].includes(htmlKind(v.text))) return false;
+  views.delete(v.file.filename);
+  v.card.remove();
+  state.extra = state.extra.filter((f) => f !== v.file);
+  if (cur === v) { cur = null; use(views.get(state.extra[0]?.filename)); }
+  pg.leftOut = (pg.leftOut || 0) + 1;
+  const head = $('#cards .book-list .bl-head');
+  let note = head?.querySelector('.bl-left');
+  if (head && !note) { note = el('span', 'bl-left'); note.title = 'HTML that is a site\'s template, or an app\'s page drawn by its script: open one from the list to see its source'; head.querySelector('.bl-n').after(note); }
+  if (note) note.textContent = `${pg.leftOut} template${pg.leftOut === 1 ? '' : 's'} left out`;
+  renderOthers();
+  setTimeout(loadNear); // (the cards below moved up)
+  return true;
 }
 /** A folder's page, above its readme: what is in it, as GitHub's file list, and how much of it a "Read all" shows (`plan`). */
 function bookList(page, list, plan) {
@@ -5384,6 +5406,7 @@ function decorateSpec(v) {
 
 /** The id table follows reading order and grows as files load; documents already drawn are decorated again when it does. */
 function afterViewLoad(v) {
+  if (leftOutOfBook(v)) return;
   if (state.linked?.path === v.file.filename) showLinked();
   const s = state.spec;
   if (s?.on) {

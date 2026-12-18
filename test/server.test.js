@@ -393,7 +393,7 @@ test('GET /api/dir lists a directory at a commit, and validates its input', asyn
   assert.equal((await get(port, q({ path: 'specs/none' }))).status, 404);
 });
 
-test('GET /api/tree lists the documents of a repository at a commit (not code, not folders), and validates its input', async () => {
+test('GET /api/tree lists the documents of a repository at a commit (not code, not folders, not a site\'s templates), and validates its input', async () => {
   const q = (o) => '/api/tree?' + new URLSearchParams({ owner: 'acme', repo: 'docs', ref: SHA19, ...o });
   const ok = await get(port, q({}));
   assert.equal(ok.status, 200);

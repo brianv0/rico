@@ -67,19 +67,24 @@ function lineIndex(text) {
 // ---------- is this file a document? ----------
 
 /**
- * Why an .html file is not a document to read (a template, an app shell), or '' when it is one. Checked on its text: the
- * source diff is the better view of a template, and an app's page is empty until its script runs.
+ * What kind of .html file this is, when it is not a document to read: 'big' (over 2 MB), 'template' (a site's template: its text is
+ * placeholders), 'app' (an app's page, empty until its script runs) or 'empty' (almost no text); '' when it is a document. Checked on
+ * its text: the source diff is the better view of a template, and an app's page is empty until its script runs.
  */
-export function notADocument(text) {
+export function htmlKind(text) {
   const t = String(text);
-  if (t.length > 2_000_000) return 'it is over 2 MB';
+  if (t.length > 2_000_000) return 'big';
   const body = t.replace(/<(pre|code|script|style)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
   const tpl = (body.match(/\{%[\s\S]*?%\}|<%[\s\S]*?%>|<\?php|\{\{[\s\S]*?\}\}|\s(?:v-[\w:-]+|\*ng\w+|\[\(?\w+\)?\]|hx-[\w-]+|th:[\w-]+|x-data|:[\w-]+)=/g) || []).length;
-  if (tpl >= 2) return 'it looks like a template';
+  if (tpl >= 2) return 'template';
   const text2 = body.replace(/<[^>]*>/g, ' ').replace(/&[#\w]+;/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/<(div|main)\b[^>]*\bid=["']?(root|app|__next|__nuxt|svelte)["']?[^>]*>\s*<\/\1>/i.test(t) && text2.length < 200) return 'it is the page of an app, drawn by its script';
-  if (text2.length < 80) return 'it has almost no text';
+  if (/<(div|main)\b[^>]*\bid=["']?(root|app|__next|__nuxt|svelte)["']?[^>]*>\s*<\/\1>/i.test(t) && text2.length < 200) return 'app';
+  if (text2.length < 80) return 'empty';
   return '';
+}
+/** Why an .html file is not a document to read (htmlKind), in words, or '' when it is one. */
+export function notADocument(text) {
+  return { big: 'it is over 2 MB', template: 'it looks like a template', app: 'it is the page of an app, drawn by its script', empty: 'it has almost no text' }[htmlKind(text)] || '';
 }
 
 // ---------- the page ----------

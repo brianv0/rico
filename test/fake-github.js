@@ -189,6 +189,7 @@ const FIXPRS = {
     'docs/index.md': '# Documentation\n\nWhere the site starts.\n',
     'CONTRIBUTING.md': '# Contributing\n\nSend a pull request.\n',
     'src/main.js': 'export const main = () => 1;\n',
+    'docs/overrides/main.html': '<html><body>{{ content }}</body></html>\n', // a site's template (Material's overrides): not one of the documents
   } },
 };
 // the background of reports/q3.html, a picture of its own at each commit
@@ -453,7 +454,7 @@ export async function startFake() {
       }
       if (u.pathname === `/repos/acme/docs/git/trees/${SHA}`) { // the repository at the commit: two documents it leaves alone (served at SHA below)
         ops.push({ op: 'tree', sha: SHA });
-        return json({ sha: SHA, truncated: false, tree: [{ path: 'docs', type: 'tree' }, ...['docs/plan.md', 'docs/README.md', 'docs/folded.md', 'docs/github.md', 'src/x.js'].map((path) => ({ path, type: 'blob', size: 100 }))] });
+        return json({ sha: SHA, truncated: false, tree: [{ path: 'docs', type: 'tree' }, ...['docs/plan.md', 'docs/README.md', 'docs/folded.md', 'docs/github.md', 'docs/shell.html', 'docs/tiny.html', 'src/x.js'].map((path) => ({ path, type: 'blob', size: 100 }))] });
       }
       let cm = /^\/repos\/acme\/docs\/commits\/([0-9a-f]+)$/.exec(u.pathname);
       if (cm && req.method === 'GET') {
@@ -733,7 +734,7 @@ export async function startFake() {
       }
       if (u.searchParams.get('ref') === MERGE_BASE && u.pathname === '/repos/acme/docs/contents/docs/plan.md') return text(PLAN_OLD);
       if (u.searchParams.get('ref') === MERGE_BASE && u.pathname === '/repos/acme/docs/contents/docs/folded.md') return text(FOLDED_OLD);
-      const files = { 'README.md': '# The docs\n\nStart with [the plan](plan.md).\n\nA second paragraph.\n\nA third paragraph.\n', 'removed.md': REMOVED_NEW, 'folded.md': FOLDED, 'github.md': GITHUBMD, 'diagrams.md': DIAGRAMS, 'complex.md': COMPLEX, 'plan.md': FILE };
+      const files = { 'README.md': '# The docs\n\nStart with [the plan](plan.md).\n\nA second paragraph.\n\nA third paragraph.\n', 'shell.html': '<!doctype html><html><body><div id="root"></div><script src="/main.js"></script></body></html>\n', 'tiny.html': '<!doctype html><html><body><p>Short.</p></body></html>\n', 'removed.md': REMOVED_NEW, 'folded.md': FOLDED, 'github.md': GITHUBMD, 'diagrams.md': DIAGRAMS, 'complex.md': COMPLEX, 'plan.md': FILE };
       const fm = /^\/repos\/acme\/docs\/contents\/docs\/([\w.]+)$/.exec(u.pathname);
       if (fm && files[fm[1]] !== undefined && u.searchParams.get('ref') === SHA) return text(files[fm[1]]);
       if (u.pathname === '/repos/acme/docs/pulls/7/reviews' && req.method === 'POST') {

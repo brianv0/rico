@@ -13,7 +13,9 @@ export const FORMATS = [
   { id: 'asciidoc', name: 'AsciiDoc', re: /\.(adoc|asciidoc|asc)$/i },
   { id: 'diagram', name: 'Diagram', re: /\.(mmd|mermaid|d2|dot|gv)$/i },
   { id: 'notebook', name: 'Notebook', re: /\.ipynb$/i, not: /(^|\/)\.ipynb_checkpoints\//i },
-  { id: 'html', name: 'HTML', re: /\.(html?|xhtml)$/i, not: /(^|\/)(node_modules|dist|build|out|vendor|coverage|_site|public\/build|templates?|_includes|_layouts|includes|partials|layouts|views)\//i },
+  // (not a site's templates, which are pieces of a page: Jekyll's _layouts and _includes, Hugo's layouts and partials, Sphinx's
+  // _templates, MkDocs' and Hugo's themes, Material's overrides, an Angular component's; nor built or vendored copies)
+  { id: 'html', name: 'HTML', re: /\.(html?|xhtml)$/i, not: /(^|\/)(node_modules|dist|build|out|vendor|coverage|_site|public\/build|_?templates?|_includes|_layouts|includes|partials|layouts|views|themes?|overrides)\/|\.component\.html$/i },
 ];
 
 /** The kind of document a path is ('markdown' | 'asciidoc' | 'diagram' | 'notebook' | 'html'), or null for a file Rico does not draw. */

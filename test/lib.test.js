@@ -1183,3 +1183,4 @@ test('folderEntry: the readme, then the contents, then the home page, of that fo
   assert.equal(folderEntry(['README.md', 'x.md'], ''), 'README.md');
   assert.equal(folderEntry(['docs/a.md', 'docs/x/README.md'], 'docs'), '');
 });
+
