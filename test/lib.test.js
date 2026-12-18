@@ -1147,3 +1147,26 @@ test('chapterPlan: the readme chosen, then its folder, then one folder down (bre
   assert.deepEqual(chapterPlan(big, 'README.md'), { paths: ['README.md', 'small.md', 'docs/a.md'], more: 1 }); // (the root: the whole repository, level by level)
   assert.ok(isEntryName('docs/guide/README.md') && isEntryName('a/index.html') && isEntryName('SUMMARY.md') && !isEntryName('docs/guide/setup.md') && !isEntryName('docs/readme/notes.md'));
 });
+
+import { parseRepoLink, parseRepoPath, repoLinkPath, folderEntry } from '../public/lib.js';
+test('parseRepoLink: a repository, folder, file or branch history, as github.com links them; the branch and path stay together', () => {
+  assert.deepEqual(parseRepoLink('https://github.com/o/r/tree/main/docs'), { owner: 'o', repo: 'r', kind: 'tree', rest: 'main/docs', hash: '' });
+  assert.deepEqual(parseRepoLink('https://github.com/o/r/blob/feat/x/a%20b.md?plain=1#L3-L5'), { owner: 'o', repo: 'r', kind: 'blob', rest: 'feat/x/a b.md', hash: '#L3-L5' });
+  assert.deepEqual(parseRepoLink('github.com/o/r.git'), { owner: 'o', repo: 'r', kind: 'repo', rest: '', hash: '' });
+  assert.deepEqual(parseRepoLink('o/r'), { owner: 'o', repo: 'r', kind: 'repo', rest: '', hash: '' });
+  assert.deepEqual(parseRepoLink('o/r/blob/main/README.md'), { owner: 'o', repo: 'r', kind: 'blob', rest: 'main/README.md', hash: '' });
+  assert.equal(parseRepoLink('https://github.com/o/r/commits/stage').kind, 'commits');
+  for (const no of ['https://github.com/o/r/pull/7', 'https://github.com/o/r/issues/3', 'https://github.com/o/r/tree/', 'https://github.com/o/r/blob/main/../x', 'stage', 'a/b/c', '../r', 'o/r@main'])
+    assert.equal(parseRepoLink(no), null, no);
+  assert.deepEqual(parseRepoPath('/github.com/o/r/tree/feature/x/docs'), { instance: 'github.com', owner: 'o', repo: 'r', kind: 'tree', rest: 'feature/x/docs' });
+  assert.equal(parseRepoPath('/github.com/o/r').kind, 'repo');
+  for (const no of ['/github.com/o/r/pull/7', '/github.com/o/r/7', '/github.com/o/r/commit/abc1234', '/explore', '/vendor/x/y']) assert.equal(parseRepoPath(no), null, no);
+  assert.equal(repoLinkPath(parseRepoLink('https://github.com/o/r/blob/main/a%20b.md#x')), '/github.com/o/r/blob/main/a%20b.md#x');
+  assert.equal(repoLinkPath(parseRepoLink('o/r')), '/github.com/o/r');
+});
+test('folderEntry: the readme, then the contents, then the home page, of that folder only', () => {
+  assert.equal(folderEntry(['docs/a.md', 'docs/index.md', 'docs/README.md', 'docs/x/README.md'], 'docs'), 'docs/README.md');
+  assert.equal(folderEntry(['docs/index.md', 'docs/SUMMARY.md'], 'docs'), 'docs/SUMMARY.md');
+  assert.equal(folderEntry(['README.md', 'x.md'], ''), 'README.md');
+  assert.equal(folderEntry(['docs/a.md', 'docs/x/README.md'], 'docs'), '');
+});

@@ -443,10 +443,17 @@ export async function startFake() {
         if (name === state.gone) return json({ message: 'Branch not found' }, 404);
         return cached('br-' + name, () => ({ name, commit: { sha: state.branchTip || SHA } }));
       }
-      if (u.pathname === '/repos/acme/docs' && req.method === 'GET') return json({ full_name: 'acme/docs', private: false });
+      if (u.pathname === '/repos/acme/docs' && req.method === 'GET') return json({ full_name: 'acme/docs', private: false, default_branch: 'plan' });
+      { // the branches whose names start with something (/api/ref finds where a link's branch ends)
+        const mr = /^\/repos\/acme\/docs\/git\/matching-refs\/heads\/(.+)$/.exec(u.pathname);
+        if (mr && req.method === 'GET') {
+          ops.push({ op: 'matching-refs', prefix: decodeURIComponent(mr[1]) });
+          return json(['plan', 'feature/plan-v2'].filter((b) => b.startsWith(decodeURIComponent(mr[1]))).map((b) => ({ ref: 'refs/heads/' + b, object: { sha: state.branchTip || SHA, type: 'commit' } })));
+        }
+      }
       if (u.pathname === `/repos/acme/docs/git/trees/${SHA}`) { // the repository at the commit: two documents it leaves alone (served at SHA below)
         ops.push({ op: 'tree', sha: SHA });
-        return json({ sha: SHA, truncated: false, tree: [{ path: 'docs', type: 'tree' }, ...['docs/plan.md', 'docs/removed.md', 'docs/folded.md', 'docs/github.md', 'src/x.js'].map((path) => ({ path, type: 'blob' }))] });
+        return json({ sha: SHA, truncated: false, tree: [{ path: 'docs', type: 'tree' }, ...['docs/plan.md', 'docs/removed.md', 'docs/README.md', 'docs/folded.md', 'docs/github.md', 'src/x.js'].map((path) => ({ path, type: 'blob', size: 100 }))] });
       }
       let cm = /^\/repos\/acme\/docs\/commits\/([0-9a-f]+)$/.exec(u.pathname);
       if (cm && req.method === 'GET') {
@@ -726,7 +733,7 @@ export async function startFake() {
       }
       if (u.searchParams.get('ref') === MERGE_BASE && u.pathname === '/repos/acme/docs/contents/docs/plan.md') return text(PLAN_OLD);
       if (u.searchParams.get('ref') === MERGE_BASE && u.pathname === '/repos/acme/docs/contents/docs/folded.md') return text(FOLDED_OLD);
-      const files = { 'removed.md': REMOVED_NEW, 'folded.md': FOLDED, 'github.md': GITHUBMD, 'diagrams.md': DIAGRAMS, 'complex.md': COMPLEX, 'plan.md': FILE };
+      const files = { 'README.md': '# The docs\n\nStart with [the plan](plan.md).\n\nA second paragraph.\n\nA third paragraph.\n', 'removed.md': REMOVED_NEW, 'folded.md': FOLDED, 'github.md': GITHUBMD, 'diagrams.md': DIAGRAMS, 'complex.md': COMPLEX, 'plan.md': FILE };
       const fm = /^\/repos\/acme\/docs\/contents\/docs\/([\w.]+)$/.exec(u.pathname);
       if (fm && files[fm[1]] !== undefined && u.searchParams.get('ref') === SHA) return text(files[fm[1]]);
       if (u.pathname === '/repos/acme/docs/pulls/7/reviews' && req.method === 'POST') {

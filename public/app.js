@@ -1,6 +1,7 @@
 import {
   parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, pickQuote, lineWordSpan, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
   formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, entryDocs, isEntryName, chapterPlan, CHAPTER, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
+  parseRepoLink, parseRepoPath, repoLinkPath, folderEntry,
   githubSlug, uniqueSlug, decodeFragment, fragmentNames, pickTarget,
 } from './lib.js';
 import { formatOf, isDocument, diagramFileLang } from './formats.js';
@@ -448,7 +449,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
   const commit = parseCommitRef(ref);
   const branch = !commit && parseBranchRef(ref);
   const parsed = commit || branch || parsePrRef(ref);
-  if (!parsed) return status('That does not look like a GitHub PR, commit or branch link (try https://github.com/owner/repo/pull/123, owner/repo#123, https://github.com/owner/repo/commit/abc1234 or https://github.com/owner/repo/tree/my-branch).', true);
+  if (!parsed) return status('That does not look like a GitHub PR, commit, branch, repository or file (try owner/repo#123, owner/repo@abc1234, owner/repo@my-branch, owner/repo, or a github.com link to any of them, a folder or a file).', true);
   status(commit ? 'Loading commit…' : branch ? `Loading the latest commit on ${branch.branch}…` : 'Loading PR…');
   let note = ''; // (said once the page has loaded: the status line says what it is doing until then)
   try {
@@ -5645,7 +5646,7 @@ $('#mmode').addEventListener('click', () => { const order = ['auto', 'aligned', 
 labelMargin();
 
 // ---------- boot ----------
-$('#load').addEventListener('submit', (e) => { e.preventDefault(); $('#pr').blur(); loadPr($('#pr').value, null, '', true); });
+$('#load').addEventListener('submit', (e) => { e.preventDefault(); $('#pr').blur(); openInput($('#pr').value); });
 watchMath(document.body); // formulas are drawn wherever they appear: the file, removed blocks, threads, the phone's screens
 initSuggest({ input: $('#pr'), list: $('#pr-list'), onPick: (ref) => { $('#pr').blur(); loadPr(ref, null, '', true); } });
 // Back / Forward to another PR (or to the start page): load what the address bar now names. A fragment change within
@@ -5661,15 +5662,89 @@ window.addEventListener('popstate', () => {
   }
   location.reload();
 });
+// ----- links to a repository, a folder or a file, as github.com writes them -----
+/** Open a repository, folder or file link (parseRepoPath): the server says which part is the branch (/api/ref). */
+async function openRepoLink(link) {
+  const { owner, repo } = link;
+  $('#pr').value = `${owner}/${repo}`;
+  if (link.instance !== 'github.com') return status(`Only github.com is supported (this link is for ${link.instance}).`, true);
+  const q = new URLSearchParams(location.search);
+  const treeRef = (branch) => `https://github.com/${owner}/${repo}/tree/${branch}`;
+  // a plain branch link: what early.js already asked for, as before
+  const early = window.__ricoEarly;
+  if (link.kind === 'tree' && early && (await early.res.catch(() => null))?.ok) { bootSlug = slugInHash(); return loadPr(treeRef(link.rest), q.get('file'), '', false, ''); }
+  window.__ricoEarly = null;
+  status('Finding the branch…');
+  let r;
+  try { r = JSON.parse(await api('/api/ref?' + new URLSearchParams({ owner, repo, path: link.rest }))); } catch (e) { return status(e.message, true); }
+  const ref = r.sha ? `${owner}/${repo}@${r.sha}` : treeRef(r.branch);
+  $('#pr').value = r.sha ? ref : `${owner}/${repo}@${r.branch}`;
+  // a file opens at its place (#heading), or at its lines (#L3-L5, as GitHub marks them); a folder, as its readme's chapter
+  const file = link.kind === 'blob' && r.path ? r.path : q.get('file');
+  const L = /^#L(\d+)(?:-L(\d+))?$/i.exec(location.hash);
+  if (L && file) history.replaceState(null, '', location.pathname + '?' + new URLSearchParams({ file, lines: L[2] && L[2] !== L[1] ? `${L[1]}-${L[2]}` : L[1] }));
+  else bootSlug = slugInHash();
+  await loadPr(ref, file || null, '', false, '');
+  if (state.pr?.owner !== owner || state.pr?.repo !== repo || file) return;
+  if (link.kind === 'repo') openFolder('', false); // the repository's readme, as its page on GitHub shows it
+  else if (r.path) openFolder(r.path, true);
+}
+/**
+ * A folder named by a link: its readme (or contents, or home page), as a chapter (`chapter`) or alone; without one, the folder
+ * open in the list.
+ */
+async function openFolder(dir, chapter) {
+  const box = $('#others');
+  box.open = true; // (its toggle asks for the list)
+  await loadOthers();
+  const o = state.others;
+  if (!o?.paths) return;
+  const entry = folderEntry(o.paths, dir);
+  if (entry) return chapter ? openChapter(entry) : openOther(entry);
+  if (!dir) return;
+  for (let d = dir; d; d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') state.othersOpen.add(d);
+  renderOthers();
+  box.querySelector(`.tree-file[data-path^="${CSS.escape(dir + '/')}"]`)?.scrollIntoView({ block: 'nearest' });
+  status(o.paths.some((x) => x.startsWith(dir + '/')) ? `${dir}/ has no readme or index: its documents are under Unchanged documents.` : `No document Rico can show is in ${dir}/.`);
+}
+/**
+ * What was typed or pasted into the box at the top. A pull request, a commit, or a branch (o/r@branch, o/r/tree/branch, the
+ * GitHub link) as before; a link to a repository, folder or file goes to Rico's address for it (openRepoLink). With a repository
+ * open, also a branch of it by name ("stage", "feature/x"), GitHub's "owner:branch" label for a pull request's branch, or
+ * o/r:branch.
+ */
+async function openInput(text) {
+  const s = String(text || '').trim();
+  const p = state.pr;
+  if (parsePrRef(s) || parseCommitRef(s)) return loadPr(s, null, '', true);
+  const lab = /^([\w.-]+)(?:\/([\w.-]+))?:(\S+)$/.exec(s);
+  if (lab && !/^https?$/i.test(lab[1]) && isBranchName(lab[3]) && (lab[2] || p)) return loadPr(`https://github.com/${lab[1]}/${lab[2] || p.repo}/tree/${lab[3]}`, null, '', true);
+  const link = parseRepoLink(s);
+  // "feature/x" with a repository open: a branch of it, if it has one by that name (else o/r, a repository)
+  if (link?.kind === 'repo' && p && !/github\.com/i.test(s) && isBranchName(s)) {
+    const r = await api('/api/ref?' + new URLSearchParams({ owner: p.owner, repo: p.repo, path: s })).then(JSON.parse).catch(() => null);
+    if (r?.branch && !r.path) return loadPr(`https://github.com/${p.owner}/${p.repo}/tree/${r.branch}`, null, '', true);
+  }
+  if (link) return location.assign(repoLinkPath(link)); // (a tree link may be a folder: the page finds out, see openRepoLink)
+  if (p && !parseBranchRef(s)) { // more of the repository open now: #12, a commit, a branch by name
+    if (/^#?\d+$/.test(s)) return loadPr(`${p.owner}/${p.repo}#${s.replace('#', '')}`, null, '', true);
+    if (/^[0-9a-f]{7,40}$/i.test(s)) return loadPr(`${p.owner}/${p.repo}@${s}`, null, '', true);
+    if (isBranchName(s)) return loadPr(`https://github.com/${p.owner}/${p.repo}/tree/${s}`, null, '', true);
+  }
+  return loadPr(s, null, '', true);
+}
+
 const h = new URLSearchParams(location.hash.slice(1));
-const here = hereAt();
+const repoLink = parseRepoPath(location.pathname); // a repository, folder or file (a branch link too: it may be a folder)
+const here = repoLink ? null : hereAt();
 if (here && !h.has('pr') && !h.has('f')) bootSlug = slugInHash(); // /…/6/abc1234?file=docs/plan.md#out-of-scope
 if (here) {
   const ref = here.number ? `${here.owner}/${here.repo}#${here.number}` : here.branch ? `https://github.com/${here.owner}/${here.repo}/tree/${here.branch}` : `${here.owner}/${here.repo}@${here.sha}`;
   $('#pr').value = here.instance === 'github.com' ? ref : '';
   if (here.instance !== 'github.com') status(`Only github.com is supported (this link is for ${here.instance}).`, true);
   else loadPr(ref, new URLSearchParams(location.search).get('file'), here.number ? pinnedSha(location.pathname, location.search) : '', false, here.number ? '' : new URLSearchParams(location.search).get('branch') || '');
-} else if (h.get('pr')) { $('#pr').value = h.get('pr'); loadPr(h.get('pr'), h.get('f')); } // older #pr=… links
+} else if (repoLink) openRepoLink(repoLink);
+else if (h.get('pr')) { $('#pr').value = h.get('pr'); loadPr(h.get('pr'), h.get('f')); } // older #pr=… links
 renderPanel();
 const onExplore = location.pathname === '/explore';
 if (onExplore) $('#cards .landing:not(#explore-page)').hidden = true; // no flash of the start page while we find out who is looking

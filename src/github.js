@@ -615,6 +615,26 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
     return { paths: kept.map((e) => e.path), sizes: kept.map((e) => (Number.isFinite(e.size) ? e.size : 0)), truncated: !!t.truncated || docs.length > TREE_MAX };
   }
 
+  /**
+   * Where a github.com link's branch ends and its path begins (…/tree/main/docs: the branch main, the folder docs; or the branch
+   * main/docs): {branch, path}, the longest branch the link starts with, as GitHub reads its own links. One request: the branches
+   * whose names start with the link's first part. A link that starts with a commit instead: {sha, path}. No path: the
+   * repository's default branch. 404 when nothing matches.
+   */
+  async function apiRef(q) {
+    const { owner, repo } = repoParams(q);
+    const path = (q.get('path') || '').replace(/^\/+|\/+$/g, '');
+    if (path.length > 1024 || (path && path.split('/').some((s) => !s || s === '.' || s === '..'))) throw new HttpError(400, 'bad path');
+    if (!path) return { branch: (await ghJson(`/repos/${owner}/${repo}`)).default_branch, path: '' };
+    const first = path.split('/')[0];
+    const refs = await ghJson(`/repos/${owner}/${repo}/git/matching-refs/heads/${encodeURIComponent(first)}`);
+    const names = (Array.isArray(refs) ? refs : []).map((r) => String(r.ref || '').replace(/^refs\/heads\//, '')).filter((b) => path === b || path.startsWith(b + '/'));
+    const branch = names.sort((a, b) => b.length - a.length)[0];
+    if (branch) return { branch, path: path.slice(branch.length + 1) };
+    if (/^[0-9a-f]{7,40}$/i.test(first)) return { sha: first.toLowerCase(), path: path.slice(first.length + 1) };
+    throw new HttpError(404, `GitHub: ${owner}/${repo} has no branch that ${path.includes('/') ? 'this link starts with' : `is named ${path}`}.`);
+  }
+
   /** Tick or untick a file as "viewed" on GitHub itself, so the mark follows the reviewer to github.com and across pushes. */
   async function apiViewed(b) {
     if (b?.sha != null) throw noReviews();
@@ -915,6 +935,7 @@ export function createGithub({ getToken, apiUrl = 'https://api.github.com', read
         return new Response(data, { status: 200, headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff' } });
       }
       if (method === 'GET' && p === '/api/dir') return j(200, await apiDir(url.searchParams));
+      if (method === 'GET' && p === '/api/ref') return j(200, await apiRef(url.searchParams));
       if (method === 'GET' && p === '/api/tree') return new Response(JSON.stringify(await apiTree(url.searchParams)), { status: 200, headers: { 'Content-Type': 'application/json', ...(pinned ? { 'Cache-Control': FOREVER, Vary: 'Cookie' } : { 'Cache-Control': 'no-store' }) } });
       if (method === 'GET' && p === '/api/file') return new Response(await apiFile(url.searchParams), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...(pinned ? { 'Cache-Control': FOREVER, Vary: 'Cookie' } : { 'Cache-Control': 'no-store' }) } });
       if (method === 'POST' && p === '/api/review') return j(200, await apiReview(await readBody()));

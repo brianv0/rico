@@ -41,6 +41,41 @@ export function parseBranchRef(input) {
   return isBranch(branch) ? { owner: m[1], repo: m[2], branch } : null;
 }
 
+// A link to a repository, or to a folder or file in it, as github.com writes them: github.com/o/r, …/tree/<ref>[/<folder>],
+// …/blob/<ref>/<file>, …/commits/<ref>[/<path>]. Where the ref ends and the path begins cannot be told by looking (a branch can
+// hold slashes: main/docs is a branch, or the docs folder of main), so `rest` is both, and the server splits it (/api/ref).
+const LINK_KIND = '(tree|blob|commits)';
+const linkOf = (m, extra = {}) => {
+  if (!m || /^\.+$/.test(m[1]) || /^\.+$/.test(m[2])) return null;
+  let rest = '';
+  try { rest = (m[4] || '').split('/').filter(Boolean).map(decodeURIComponent).join('/'); } catch { return null; }
+  if (m[3] && !rest) return null;
+  if (rest.split('/').some((x) => x === '.' || x === '..')) return null;
+  return { owner: m[1], repo: m[2].replace(/\.git$/i, ''), kind: m[3] || 'repo', rest, ...extra };
+};
+/**
+ * A link to a repository, folder or file (above), pasted: a github.com URL, or o/r, o/r/tree/…, o/r/blob/…
+ * -> {owner, repo, kind: 'repo' | 'tree' | 'blob' | 'commits', rest, hash} | null. Try parsePrRef and parseCommitRef first.
+ */
+export function parseRepoLink(input) {
+  const s = String(input || '').trim();
+  let m = new RegExp(`^(?:https?://)?(?:www\\.)?github\\.com/([\\w.-]+)/([\\w.-]+)(?:/${LINK_KIND}/([^?#]*))?/?(?:\\?[^#]*)?(#.*)?$`, 'i').exec(s);
+  if (m) return linkOf(m, { hash: m[5] || '' });
+  m = new RegExp(`^([\\w.-]+)/([\\w.-]+)(?:/${LINK_KIND}/([^\\s?#]+))?$`).exec(s);
+  return linkOf(m, { hash: '' });
+}
+/** The same, as Rico's own address for it (/github.com/o/r/blob/…): GitHub's path with Rico's host in front. */
+export function parseRepoPath(pathname) {
+  const m = new RegExp(`^/([\\w.-]+\\.[\\w.-]+(?::\\d+)?)/([\\w.-]+)/([\\w.-]+)(?:/${LINK_KIND}/(.*))?/?$`, 'i').exec(String(pathname || ''));
+  if (!m) return null;
+  const l = linkOf([m[0], m[2], m[3], m[4], m[5]]);
+  return l && { instance: m[1].toLowerCase(), ...l };
+}
+/** Rico's address for a link: GitHub's path, with each part of the path encoded. */
+export function repoLinkPath(l) {
+  return `/github.com/${l.owner}/${l.repo}` + (l.kind === 'repo' ? '' : `/${l.kind}/${l.rest.split('/').map(encodeURIComponent).join('/')}`) + (l.hash || '');
+}
+
 /** A branch page path, /github.com/owner/repo/tree/<branch>: it opens the branch's tip commit. -> {instance, owner, repo, branch} | null */
 export function parseBranchPath(pathname) {
   const m = /^\/([\w.-]+\.[\w.-]+(?::\d+)?)\/([\w.-]+)\/([\w.-]+)\/tree\/(.+?)\/?$/i.exec(String(pathname || ''));
@@ -966,6 +1001,13 @@ export function chapterPlan(docs, chosen, limits = CHAPTER) {
     bytes += d.size || 0;
   }
   return { paths, more };
+}
+
+/** The page a folder starts from (its readme, contents or home page, in that order), of these paths, or '' when it has none. */
+export function folderEntry(paths, dir) {
+  const here = paths.filter((p) => p.slice(0, Math.max(0, p.lastIndexOf('/'))) === dir);
+  for (const re of ENTRY_NAMES) { const p = here.find((x) => re.test(x.split('/').pop())); if (p) return p; }
+  return '';
 }
 
 /** Of these paths, the documents to start reading from (above), in that order. */

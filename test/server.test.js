@@ -408,6 +408,19 @@ test('GET /api/tree lists the documents of a repository at a commit (not code, n
   assert.equal((await get(port, q({ owner: '../x' }))).status, 400);
 });
 
+test('GET /api/ref splits a link into its branch (the longest that fits) and its path; or a commit; or the default branch', async () => {
+  const ref = async (path) => { const r = await get(port, '/api/ref?' + new URLSearchParams({ owner: 'acme', repo: 'docs', path })); return [r.status, JSON.parse(r.body)]; };
+  assert.deepEqual(await ref('feature/plan-v2/docs/github.md'), [200, { branch: 'feature/plan-v2', path: 'docs/github.md' }]);
+  assert.deepEqual(await ref('plan/docs'), [200, { branch: 'plan', path: 'docs' }]);
+  assert.deepEqual(await ref('plan'), [200, { branch: 'plan', path: '' }]);
+  assert.deepEqual(await ref(''), [200, { branch: 'plan', path: '' }]); // the repository's default branch
+  assert.deepEqual(await ref(`${SHA}/docs`), [200, { sha: SHA, path: 'docs' }]);
+  const [st, b] = await ref('nope/docs');
+  assert.equal(st, 404);
+  assert.match(b.error, /no branch that this link starts with/);
+  assert.equal((await ref('plan/../x'))[0], 400);
+});
+
 test('GET /api/pr: the commit each comment was made on, and whether a bot wrote it', async () => {
   fake.state.comments.find((c) => c.id === 101).original_commit_id = SHA;
   fake.state.comments.find((c) => c.id === 101).commit_id = SHA;
