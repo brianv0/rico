@@ -991,14 +991,27 @@ await step('linkable URL: /github.com/org/repo/PR[@commit]?file= loads the PR, f
   assert.equal(await p4.inputValue('#pr'), 'acme/docs#7');
   assert.match(await p4.locator('#status').innerText(), /made at commit deadbee; the PR is now at/);
   assert.equal(new URL(p4.url()).pathname, '/github.com/acme/docs/pull/7/changes', 'GitHub\'s own path for the changes');
-  assert.match(new URL(p4.url()).searchParams.get('at'), /^[0-9a-f]{7}$/, 'and the real head commit, which is Rico\'s own, in the query');
-  assert.notEqual(new URL(p4.url()).searchParams.get('at'), 'deadbee');
+  assert.equal(new URL(p4.url()).search, '?file=docs%2Fcomplex.md', 'the commit the link was made at is not carried on');
   await p4.locator('#files button[data-path="docs/plan.md"]').click();
   await p4.waitForFunction(() => location.search.includes('plan.md'));
-  assert.match(decodeURIComponent(new URL(p4.url()).search), /^\?file=docs\/plan\.md&at=[0-9a-f]{7}$/);
+  assert.equal(decodeURIComponent(new URL(p4.url()).search), '?file=docs/plan.md');
   await p4.reload(); // the URL alone restores the view
   await p4.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/plan.md', null, { timeout: 15000 });
   await p4.waitForSelector('#doc h1', { timeout: 10000 }); // the page and its assets loaded from the absolute paths
+  await p4.close();
+});
+await step('GitHub\'s path with only the host swapped (/owner/repo/pull/7/files) opens the PR; an older ?at= link opens the newest', async () => {
+  const p4 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await p4.goto(`http://localhost:${PORT}/acme/docs/pull/7/files?file=docs%2Fplan.md&at=deadbee`);
+  await p4.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/plan.md', null, { timeout: 15000 });
+  assert.equal(await p4.inputValue('#pr'), 'acme/docs#7');
+  assert.doesNotMatch(await p4.locator('#status').innerText(), /made at commit/, 'the query\'s commit is not read');
+  assert.equal(new URL(p4.url()).pathname, '/github.com/acme/docs/pull/7/changes', 'the address bar names the host');
+  assert.equal(new URL(p4.url()).search, '?file=docs%2Fplan.md');
+  const res = await p4.request.get(`http://localhost:${PORT}/acme/docs/tree/v1.2`); // a branch that looks like a file is still the app
+  assert.equal(res.status(), 200);
+  assert.match(await res.text(), /<html/i);
+  assert.equal((await p4.request.get(`http://localhost:${PORT}/acme/docs/v1.2`)).status(), 404, 'a missing asset is not');
   await p4.close();
 });
 await step('change bars: one gutter column for every block (nested lists, quotes, tables), spanning the text only, one bar per section', async () => {
@@ -1243,7 +1256,7 @@ await step('GitHub markdown: task lists, alerts, tables, anchors, details, relat
   // a relative link to a document opens it here (as it is at the PR's head: this PR leaves it alone; see e2e/anchors.mjs);
   // relative images load via the server
   const link = q('a:has-text("relative link")');
-  assert.equal(await link.getAttribute('href'), `/github.com/acme/docs/pull/7/changes?file=docs%2Fglossary.md&at=${SHA.slice(0, 7)}#term`);
+  assert.equal(await link.getAttribute('href'), `/github.com/acme/docs/pull/7/changes?file=docs%2Fglossary.md#term`);
   assert.equal(await link.getAttribute('target'), null);
   assert.match(await q('img[alt="relative image"]').getAttribute('src'), /^\/api\/raw\?/);
   await page.waitForFunction(() => { const i = document.querySelector('#doc img[alt="relative image"]'); return i && i.complete && i.naturalWidth > 0; });

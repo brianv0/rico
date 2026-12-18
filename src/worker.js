@@ -4,7 +4,7 @@
 import { createGithub, HttpError } from './github.js';
 import { seal, open, readCookie, setCookie } from './session.js';
 import { secure } from './security.js';
-import { parsePrPath, parseRepoPath } from '../public/lib.js';
+import { parsePrPath, parseCommitPath, parseRepoPath } from '../public/lib.js';
 import { savedRead } from './explore.js';
 
 const SESSION = 'rico_session';
@@ -263,11 +263,11 @@ const worker = {
       if (p.startsWith('/api/')) return api(request, env, url);
       return json(404, { error: 'not found' });
     }
-    // A PR page (/github.com/o/r/pull/7, or the older /github.com/o/r/7@abc1234) is the app. Serve index.html for it here: left to Workers Assets, the
-    // single-page fallback first 307-redirects the path to its canonical encoding (/github.com/o/r/7%40abc1234).
-    // So is a repository, folder or file link (/github.com/o/r/blob/main/docs/a.md): a path that ends like a file must not be
-    // looked up as one of the app's own.
-    if ((parsePrPath(p) || parseRepoPath(p)) && (request.method === 'GET' || request.method === 'HEAD')) {
+    // A page (/github.com/o/r/pull/7, the older /github.com/o/r/7@abc1234, /o/r/pull/7 without the host, a commit) is the app.
+    // Serve index.html for it here: left to Workers Assets, the single-page fallback first 307-redirects the path to its canonical
+    // encoding (/github.com/o/r/7%40abc1234). So is a repository, branch, folder or file link (/github.com/o/r/blob/main/docs/a.md,
+    // /o/r/tree/v1.2): a path that ends like a file must not be looked up as one of the app's own.
+    if ((parsePrPath(p) || parseCommitPath(p) || parseRepoPath(p)) && (request.method === 'GET' || request.method === 'HEAD')) {
       return env.ASSETS.fetch(new Request(new URL('/', url), { method: request.method, headers: request.headers }));
     }
     return env.ASSETS.fetch(request); // the app; unknown paths fall back to index.html (see wrangler.toml)

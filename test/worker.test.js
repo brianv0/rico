@@ -1,6 +1,7 @@
 // The Cloudflare Worker, run in-process with a stubbed `fetch` standing in for GitHub.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import worker from '../src/worker.js';
 import { seal, open } from '../src/session.js';
 
@@ -190,6 +191,17 @@ test('a PR page is the app (index.html), served without the asset handler\'s %40
     assert.equal(await out.text(), 'asset:/', p);
   }
   assert.equal(await (await worker.fetch(req('/github.com/o/r/1@abc1234/x.js'), env)).text(), 'asset:/github.com/o/r/1@abc1234/x.js'); // not a PR path
+});
+
+test('GitHub\'s paths without the host are pages too, and wrangler.toml sends them to the Worker first', async () => {
+  const pages = ['/o/r/pull/1', '/o/r/pull/1/files/abc1234', '/o/r/commit/abc1234', '/o/r/tree/v1.2', '/o/r/blob/main/README.md', '/github.com/o/r/tree/v1.2', '/github.com/o/r/1@abc1234'];
+  for (const p of pages) assert.equal(await (await worker.fetch(req(p), env)).text(), 'asset:/', p);
+  assert.equal(await (await worker.fetch(req('/o/r/1@abc1234'), env)).text(), 'asset:/o/r/1@abc1234'); // Rico's older forms always had the host
+  // Workers Assets reads each run_worker_first entry as a glob in which * is any run of characters
+  const toml = fs.readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
+  const globs = JSON.parse(/^run_worker_first = (\[.*?\])/m.exec(toml)[1]).map((g) => new RegExp('^' + g.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$'));
+  for (const p of pages) assert.ok(globs.some((g) => g.test(p)), p);
+  for (const p of ['/', '/app.js', '/vendor/mermaid.min.js', '/explore', '/explore/blob/0818b39a321705d78515.bin']) assert.ok(!globs.some((g) => g.test(p)), p);
 });
 
 // ---- split mode: the token is encrypted in KV with a key made of a server secret and a half held only by the cookie

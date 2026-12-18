@@ -147,7 +147,7 @@ try {
     await page.waitForTimeout(300);
     assert.equal(await R(() => Math.round(scrollY)), at);
     assert.equal(await R(() => window.__rico.state.slug), 'setup-1');
-    assert.match(page.url(), /\/pull\/19\/changes\?file=docs%2Fanchors\.md&at=a19a19a#setup-1$/);
+    assert.match(page.url(), /\/pull\/19\/changes\?file=docs%2Fanchors\.md#setup-1$/);
   });
 
   await step('a link to a place that is not there leaves the page where it is, and says so', async () => {
@@ -241,12 +241,12 @@ try {
     await waitLoaded('docs/anchors.md');
     const links = await R((c) => Object.fromEntries([...document.querySelectorAll(`${c} h2[data-slug="elsewhere"] + ul a`)].map((a) => [a.textContent, [a.getAttribute('href'), a.getAttribute('target')]])), ANCHORS);
     const here = '/github.com/acme/docs/pull/19/changes?file=';
-    assert.deepEqual(links['The notes'], [`${here}docs%2Fnotes.md&at=a19a19a`, null]);
-    assert.deepEqual(links['Findings, in the notes'], [`${here}docs%2Fnotes.md&at=a19a19a#findings`, null]);
-    assert.deepEqual(links['The lab note, as GitHub writes it'], [`${here}docs%2Fnotes.md&at=a19a19a#user-content-fn-lab`, null]);
-    assert.deepEqual(links['Ärger und Öl'], [`${here}docs%2Fslugs.md&at=a19a19a#%C3%A4rger-und-%C3%B6l`, null]);
-    assert.deepEqual(links['This file, by its name'], [`${here}docs%2Fanchors.md&at=a19a19a#setup-1`, null]);
-    assert.deepEqual(links['The readme, not in this change'], [`${here}README.md&at=a19a19a#install`, null]); // read here as it is at the PR's head
+    assert.deepEqual(links['The notes'], [`${here}docs%2Fnotes.md`, null]);
+    assert.deepEqual(links['Findings, in the notes'], [`${here}docs%2Fnotes.md#findings`, null]);
+    assert.deepEqual(links['The lab note, as GitHub writes it'], [`${here}docs%2Fnotes.md#user-content-fn-lab`, null]);
+    assert.deepEqual(links['Ärger und Öl'], [`${here}docs%2Fslugs.md#%C3%A4rger-und-%C3%B6l`, null]);
+    assert.deepEqual(links['This file, by its name'], [`${here}docs%2Fanchors.md#setup-1`, null]);
+    assert.deepEqual(links['The readme, not in this change'], [`${here}README.md#install`, null]); // read here as it is at the PR's head
     assert.deepEqual(links['The notes, as text'], ['https://github.com/acme/docs/blob/a19a19a19a19a1/docs/notes.md?plain=1#L3', '_blank']); // GitHub's own views stay GitHub's
   });
 
@@ -332,7 +332,7 @@ try {
     const PLAN = 'specs/001-login/plan.md';
     await page.waitForFunction((p) => window.__rico.state.spec?.refs.length === 3 && window.__rico.views.get(p)?.loaded, PLAN, { timeout: 10000 });
     const hrefs = () => R((p) => Object.fromEntries([...window.__rico.views.get(p).doc.querySelectorAll('a')].filter((a) => /^the (spec|tasks)$/.test(a.textContent)).map((a) => [a.textContent, a.getAttribute('href')])), PLAN);
-    const want = { 'the spec': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Fspec.md&at=a8a8a8a#overview', 'the tasks': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Ftasks.md&at=a8a8a8a' };
+    const want = { 'the spec': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Fspec.md#overview', 'the tasks': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Ftasks.md' };
     assert.deepEqual(await hrefs(), want, 'first drawn');
     await R(() => window.__rico.setMergeWords(false));
     await page.waitForFunction((p) => window.__rico.views.get(p).doc.querySelector('a'), PLAN);
@@ -380,7 +380,7 @@ try {
   });
 
   await step('a link to a document that is not in the repository says so, and leaves no card', async () => {
-    await R(() => { const a = document.createElement('a'); a.id = 'nowhere-link'; a.href = location.pathname + '?file=docs%2Fmissing.md&at=a19a19a'; a.textContent = 'missing'; document.querySelector('.file-card[data-path="docs/anchors.md"] .rico-doc, .file-card[data-path="docs/anchors.md"] .markdown-body').prepend(a); });
+    await R(() => { const a = document.createElement('a'); a.id = 'nowhere-link'; a.href = location.pathname + '?file=docs%2Fmissing.md'; a.textContent = 'missing'; document.querySelector('.file-card[data-path="docs/anchors.md"] .rico-doc, .file-card[data-path="docs/anchors.md"] .markdown-body').prepend(a); });
     const url0 = page.url();
     await page.click('#nowhere-link');
     await page.waitForFunction(() => /Nothing is at docs\/missing\.md in a19a19a/.test(document.querySelector('#status').textContent), null, { timeout: 5000 });

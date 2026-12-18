@@ -416,7 +416,7 @@ const EAGER = 8; // load this many files up front; the rest load on demand
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-// The address bar always names the PR (and the commit it was loaded at) and the open file, so it can be shared.
+// The address bar always names the PR (or commit) and the open file, so it can be shared.
 // Opening a file replaces the history entry; loading a different PR (push) adds one, so Back returns to the previous PR.
 const samePr = (at, p) => !!(at && p && at.instance === 'github.com' && (p.kind === 'commit' ? !!at.sha && !at.number && p.sha.startsWith(at.sha) : at.number === p.number)
   && at.owner.toLowerCase() === p.owner.toLowerCase() && at.repo.toLowerCase() === p.repo.toLowerCase());
@@ -437,7 +437,7 @@ function urlFor(filename, place) {
   const link = place !== undefined;
   if (p.book && state.book) return bookUrl(filename, link, place);
   // a commit opened from a branch keeps the branch in its link, so it can follow the branch later (see refreshComments)
-  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(!link && filename && state.linked?.path === filename ? { lines: state.linked.from === state.linked.to ? String(state.linked.from) : `${state.linked.from}-${state.linked.to}` } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
+  const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(!link && filename && state.linked?.path === filename ? { lines: state.linked.from === state.linked.to ? String(state.linked.from) : `${state.linked.from}-${state.linked.to}` } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}) });
   const q = params.size ? '?' + params : '';
   const hash = link ? (place ? '#' + encodeURIComponent(place) : '') : state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : ''; // a link to a heading belongs to its file
   return (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number })) + q + hash;
@@ -4745,7 +4745,7 @@ $('#discard').addEventListener('click', async () => {
   } catch (e) { const d = el('div', 'err'); showErr(d, e); $('#result').replaceChildren(d); }
 });
 
-$('#stale-reload').addEventListener('click', () => { const p = state.pr; if (p.book) return location.reload(); if (p.kind === 'commit') { if (p.branch) goLatest(); return; } const q = new URLSearchParams(location.search); q.delete('at'); location.assign(prPath({ owner: p.owner, repo: p.repo, number: p.number }) + (q.size ? '?' + q : '')); }); // the newest, so not the commit this page was pinned to
+$('#stale-reload').addEventListener('click', () => { const p = state.pr; if (p.book) return location.reload(); if (p.kind === 'commit') { if (p.branch) goLatest(); return; } location.assign(prPath({ owner: p.owner, repo: p.repo, number: p.number }) + location.search); }); // the newest, so not a commit the path was pinned to
 
 // ---------- unsent comment, after a reload or sign-in ----------
 async function restoreComposer() {
@@ -5937,7 +5937,7 @@ if (here) {
   const ref = here.number ? `${here.owner}/${here.repo}#${here.number}` : here.branch ? `https://github.com/${here.owner}/${here.repo}/tree/${here.branch}` : `${here.owner}/${here.repo}@${here.sha}`;
   $('#pr').value = here.instance === 'github.com' ? ref : '';
   if (here.instance !== 'github.com') status(`Only github.com is supported (this link is for ${here.instance}).`, true);
-  else loadPr(ref, new URLSearchParams(location.search).get('file'), here.number ? pinnedSha(location.pathname, location.search) : '', false, here.number ? '' : new URLSearchParams(location.search).get('branch') || '');
+  else loadPr(ref, new URLSearchParams(location.search).get('file'), here.number ? pinnedSha(location.pathname) : '', false, here.number ? '' : new URLSearchParams(location.search).get('branch') || '');
 } else if (repoLink) openRepoLink(repoLink);
 else if (h.get('pr')) { $('#pr').value = h.get('pr'); loadPr(h.get('pr'), h.get('f')); } // older #pr=… links
 renderPanel();

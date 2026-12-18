@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { createGithub, HttpError } from './src/github.js';
 import { vendorFiles, VENDOR_REWRITES, rewriteVendor } from './src/vendor-map.js';
 import { SEC, secure } from './src/security.js';
+import { parsePrPath, parseCommitPath, parseRepoPath } from './public/lib.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const API = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '');
@@ -45,8 +46,9 @@ function serveStatic(req, res) {
   const file = vendor || path.normalize(path.join(ROOT, rel));
   const stream = (f) => fs.createReadStream(f).on('error', () => res.destroy()).pipe(res); // a vanished file must not crash the server
   if ((!vendor && !file.startsWith(ROOT + path.sep)) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-    // a linkable PR path like /github.com/o/r/7@abc1234 is the single-page app; a missing asset stays a 404
-    if ((!path.extname(rel) || rel.startsWith('/github.com/')) && !rel.startsWith('/api/') && !rel.startsWith('/vendor/')) { // a branch may look like a file (v1.2)
+    // a linkable page path like /github.com/o/r/7@abc1234 or /o/r/tree/v1.2 is the single-page app; a missing asset stays a 404
+    const page = parsePrPath(url.pathname) || parseCommitPath(url.pathname) || parseRepoPath(url.pathname);
+    if ((!path.extname(rel) || rel.startsWith('/github.com/') || page) && !rel.startsWith('/api/') && !rel.startsWith('/vendor/')) { // a branch may look like a file (v1.2)
       res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache', ...SEC });
       stream(path.join(ROOT, 'index.html'));
       return;

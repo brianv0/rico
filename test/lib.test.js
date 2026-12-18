@@ -370,18 +370,18 @@ test('oldToNewMap maps only unchanged lines', () => {
   assert.deepEqual([...oldToNewMap(rows)], [[1, 1], [3, 3], [4, 4]]);
 });
 
-test('prPath / parsePrPath round-trip a linkable PR location, with an optional commit', async () => {
+test('prPath / parsePrPath round-trip a linkable PR location; a commit is only ever in the path', async () => {
   const { prPath, parsePrPath, pinnedSha } = await import('../public/lib.js');
   const pr = { owner: 'acme', repo: 'docs', number: 7 };
   // GitHub's own path behind the host, so the two links differ only by Rico's host
   assert.equal(prPath(pr), '/github.com/acme/docs/pull/7/changes');
-  assert.equal(prPath(pr, 'abcdef1234567890'), '/github.com/acme/docs/pull/7/changes?at=abcdef1'); // the commit is Rico's own, so it is in the query
+  assert.equal(prPath(pr, 'ghe.corp.com'), '/ghe.corp.com/acme/docs/pull/7/changes');
   const at = (sha = '') => ({ instance: 'github.com', owner: 'acme', repo: 'docs', number: 7, sha });
   assert.deepEqual(parsePrPath(prPath(pr)), at());
   assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7'), at());
-  assert.equal(pinnedSha('/github.com/acme/docs/pull/7/changes', '?file=a.md&at=abcdef1'), 'abcdef1');
-  assert.equal(pinnedSha('/github.com/acme/docs/pull/7/changes', '?at=nothex'), '');
-  assert.equal(pinnedSha('/github.com/acme/docs/7/abcdef1', ''), 'abcdef1'); // an older link
+  assert.equal(pinnedSha('/github.com/acme/docs/pull/7/changes'), ''); // (an older link's ?at= is not read: it opens the newest)
+  assert.equal(pinnedSha('/github.com/acme/docs/7/abcdef1'), 'abcdef1'); // an older link
+  assert.equal(pinnedSha('/github.com/acme/docs/pull/7/files/abcdef1'), 'abcdef1'); // GitHub's "up to this commit"
   assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/files/abcdef1'), at('abcdef1'));
   for (const tab of ['files', 'changes', 'commits', 'checks']) assert.deepEqual(parsePrPath(`/github.com/acme/docs/pull/7/${tab}`), at(), tab); // GitHub's tabs are this page
   assert.deepEqual(parsePrPath('/github.com/acme/docs/pull/7/changes/abcdef1'), at()); // GitHub: one commit of the pull request. The whole one opens, not pinned
@@ -398,6 +398,34 @@ test('prPath / parsePrPath round-trip a linkable PR location, with an optional c
   assert.equal(parsePrPath('/'), null);
   assert.equal(parsePrPath('/vendor/x.js'), null);
   assert.equal(parsePrPath('/github.com/../docs/7'), null); // dot segments, as in parsePrRef
+});
+
+test('a page path may leave github.com out (GitHub\'s link with Rico\'s host); a first segment with a dot is a host', () => {
+  const at = (sha = '', instance = 'github.com', owner = 'acme', repo = 'docs') => ({ instance, owner, repo, number: 7, sha });
+  assert.deepEqual(parsePrPath('/acme/docs/pull/7'), at());
+  assert.deepEqual(parsePrPath('/acme/docs.site/pull/7/'), at('', 'github.com', 'acme', 'docs.site')); // a repo can have a dot
+  for (const tab of ['files', 'changes', 'commits', 'checks']) assert.deepEqual(parsePrPath(`/acme/docs/pull/7/${tab}`), at(), tab);
+  assert.deepEqual(parsePrPath('/acme/docs/pull/7/files/abcdef1'), at('abcdef1'));
+  assert.deepEqual(parsePrPath('/acme/docs/pull/7/changes/abcdef1'), at());
+  // Rico's older forms always had the host: without it they are not pages (they could be anything)
+  for (const old of ['/acme/docs/7', '/acme/docs/7/abcdef1', '/acme/docs/7@abcdef1', '/acme/docs/pull/7/abcdef1', '/acme/docs/pull/7@abcdef1', '/acme/docs/pull/7%40abcdef1']) assert.equal(parsePrPath(old), null, old);
+  // a dot: an Enterprise Server's host, never an account
+  assert.deepEqual(parsePrPath('/ghe.corp.com/acme/docs/pull/7'), at('', 'ghe.corp.com'));
+  assert.deepEqual(parsePrPath('/GHE.Corp.com:8443/acme/docs/pull/7/files'), at('', 'ghe.corp.com:8443'));
+  assert.equal(parsePrPath('/ghe.corp.com/docs/pull/7/files'), null); // the account is missing
+  assert.equal(parsePrPath('/acme/../pull/7'), null);
+  assert.equal(parsePrPath('/explore/blob/0818b39a321705d78515.bin'), null);
+  assert.deepEqual(parseCommitPath('/acme/docs/commit/ABC1234'), { instance: 'github.com', owner: 'acme', repo: 'docs', sha: 'abc1234' });
+  assert.deepEqual(parseCommitPath('/ghe.corp.com/acme/docs/commit/abc1234'), { instance: 'ghe.corp.com', owner: 'acme', repo: 'docs', sha: 'abc1234' });
+  assert.equal(parseCommitPath('/acme/docs/commit/main'), null);
+  assert.deepEqual(parseBranchPath('/acme/docs/tree/release/v1.2'), { instance: 'github.com', owner: 'acme', repo: 'docs', branch: 'release/v1.2' });
+  assert.deepEqual(parseBranchPath('/ghe.corp.com/acme/docs/tree/main'), { instance: 'ghe.corp.com', owner: 'acme', repo: 'docs', branch: 'main' });
+  assert.equal(parseBranchPath('/acme/docs/tree/a/../b'), null);
+  // a repository, folder or file link, likewise; without the host only one that goes into the repository (/acme/docs could be an asset)
+  assert.deepEqual(parseRepoPath('/acme/docs/blob/main/README.md'), { instance: 'github.com', owner: 'acme', repo: 'docs', kind: 'blob', rest: 'main/README.md' });
+  assert.deepEqual(parseRepoPath('/ghe.corp.com/acme/docs/tree/main/docs'), { instance: 'ghe.corp.com', owner: 'acme', repo: 'docs', kind: 'tree', rest: 'main/docs' });
+  assert.deepEqual(parseRepoPath('/github.com/acme/docs'), { instance: 'github.com', owner: 'acme', repo: 'docs', kind: 'repo', rest: '' });
+  for (const no of ['/acme/docs', '/acme/docs/', '/vendor/x.js', '/explore/blob/0818b39a321705d78515.bin']) assert.equal(parseRepoPath(no), null, no);
 });
 
 test('previewLines keeps short quotes whole and elides the middle of long ones', async () => {
