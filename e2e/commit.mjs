@@ -27,11 +27,23 @@ const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name)
 const S = () => page.evaluate(() => { const s = window.__rico.state; return { threads: s.threads.map((t) => ({ id: t.id, end: t.end, n: t.msgs.length, local: !!t.local })), left: s.leftThreads.length, general: s.prThreads.length }; });
 
 try {
+// Where a person's name in the header sits against the words after it: an empty inline-block's top is its line's baseline, so one
+// dropped at the end of the name and one after the next words must land level. -> [px apart, for each person]
+const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-meta .person')].map((p) => {
+  const probe = () => Object.assign(document.createElement('span'), { style: 'display:inline-block;width:0;height:0' });
+  const a = probe(); p.querySelector('b').append(a);
+  const b = probe(); p.after(document.createTextNode(' x'), b);
+  const d = Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+  a.remove(); b.previousSibling.remove(); b.remove();
+  return Math.round(d * 10) / 10;
+}));
+
   await step('a commit link loads: header, threads, and the address bar names the commit', async () => {
     await page.goto(`http://127.0.0.1:${PORT}/`);
     await page.fill('#pr', `https://github.com/acme/docs/commit/${SHA}`);
     await page.press('#pr', 'Enter');
     await page.waitForFunction(() => window.__rico?.state.pr?.kind === 'commit' && document.querySelector('#margin .thread'), null, { timeout: 8000 });
+    assert.deepEqual(await nameDrift(), [0, 0], 'each name (beside its picture) on the line of the words after it');
     assert.equal(await page.textContent('#pr-title'), 'Tighten the plan');
     assert.match(await page.textContent('#pr-state'), /Commit/);
     assert.equal(await page.isHidden('#review-btn'), true);
@@ -123,6 +135,7 @@ try {
     await page.waitForFunction(() => window.__rico?.state.pr?.book && window.__rico.state.pr.branch === 'feature/plan-v2' && document.querySelector('.book-list'), null, { timeout: 8000 });
     assert.equal(new URL(page.url()).pathname, '/github.com/acme/docs/tree/feature/plan-v2', 'the address stays the branch: it follows it');
     assert.match(await page.textContent('#pr-state'), /feature\/plan-v2/);
+    assert.deepEqual(await nameDrift(), [0], 'the latest commit\'s author on the line of its title');
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.book-list .bl-row')].map((r) => r.textContent)), ['docs']);
     assert.equal(await page.locator('.file-card').count(), 0, 'no readme at the root, and none of the commit\'s changes');
     for (const x of ['#files', '#review-btn', '#commit-note', '#viewed-count']) assert.equal(await page.isVisible(x), false, x);
