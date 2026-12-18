@@ -27,9 +27,24 @@ anchors them by diff *position*), so:
 
 The address bar reads `/github.com/owner/repo/commit/<sha>`.
 
-**Branches** open as their latest commit: paste `https://github.com/owner/repo/tree/<branch>` (or `owner/repo@<branch>`).
-GitHub has no comments on a branch itself, so this is commit mode on the branch's tip: the header says *tip of <branch>*, the
-banner says it is the latest commit and not the whole branch, and the address bar pins that commit so a shared link does not move.
+**Branches** open as a book: the branch's documents, read as GitHub's own code pages show them, at the same addresses. Put Rico's
+host in front of a GitHub link, or paste it into the box at the top:
+
+- a repository (`github.com/owner/repo`) or a branch (`…/tree/<branch>`, `owner/repo@<branch>`): the root folder's page;
+- a folder (`…/tree/<branch>/docs`): what is in it (its folders, then its documents, as GitHub lists them), and its readme drawn
+  below; **Read all** draws the folder's documents one after another instead: the readme, then the folder's other documents, then
+  those one folder down, and so on, as much as GitHub would render on one page (25 documents, 10 MB, none over 2 MB: see
+  [docs/limits.md](docs/limits.md));
+- a file (`…/blob/<branch>/docs/guide.md`, with `#L3-L5` or `#heading`): that document.
+
+A branch can hold a slash (`feature/x`): the server finds where the branch ends and the path begins (`/api/ref`). Each page has its
+own address, the toolbar shows its path (each folder a link), a link in a document goes to that document's page, and Back returns
+to the page before. The sidebar is the branch's tree of documents. The address follows the branch (as GitHub's does); a banner says
+when the branch has moved on. A book has no comments and no review: the header names the branch's latest commit, and a click on it
+opens that commit, the diff, with its comments. A branch's history (`…/commits/<branch>`) opens that commit too.
+
+With a repository open, the box also takes a branch by name (`stage`, `feature/x`), GitHub's `owner:branch` (as a pull request
+shows its head) and `owner/repo:branch`, a pull request number (`#12`) and a commit hash.
 
 The address bar always names what you are looking at, so it can be shared: `localhost:4317/github.com/owner/repo/pull/123/changes?file=docs/plan.md&at=abc1234` (instance, repo, PR, the open file, and the head commit it was loaded at). The path is GitHub's own, so a GitHub pull request link opens in Rico by putting Rico's host in front of it (`…/pull/123` and its `/changes`, `/files`, `/commits` and `/checks` tabs all open the same page), and removing the host gives the GitHub link back. Everything after the `?` is Rico's own and means nothing to GitHub. If the PR has moved on since the link was made, Rico says so. Older links still work: `…/pull/123/files/abc1234`, `…/repo/123`, `…/123/abc1234`, the earlier `…/123@abc1234` form (and its `%40` encoding) and `#pr=…`.
 Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start with `NODE_USE_ENV_PROXY=1` (Node ≥ 22.21).
@@ -49,13 +64,8 @@ Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start w
   table of contents (`SUMMARY.md`: mdBook, GitBook) and a site's home page (`index.md`, `index.html`…), at the root, then in
   `docs/` (GitHub Pages' other source folder), then mdBook's `src/SUMMARY.md`; a `.github/README.md` before them all, as GitHub
   shows it on the repository's home page in place of the root's. Further down, a folder's readme stays in its folder, in GitHub's order.
-  **Chapters.** Choosing a readme, `SUMMARY.md` or `index.*` (on top or in its folder) opens its folder as a chapter: that document,
-  then the folder's other documents, then those one folder down, and so on (breadth first, each folder in GitHub's order), as cards in
-  that order. A chapter stops at GitHub's own limits for what it renders: 25 documents, 10 MB in all, and none over 2 MB (that one is
-  passed over; open it from the list). The status line says how many did not fit. The cards load as they come near, as any card does.
-  When a chapter would leave more than 10 MB of unchanged documents open, the largest other ones are folded first, until it fits:
-  never the change's own cards, nor one with a comment being written or not yet sent. Folded, not closed: one click opens it again. Choosing one opens it as a card after the change's own, marked
-  *Unchanged · for reference* (*Unchanged in this commit*), to read beside the change. None of the counts include these.
+  Choosing one opens it as a card after the change's own, marked *Unchanged*, to read beside the change: no diff, so no display
+  switch, change bars or file comment. None of the counts include these. (Reading a whole folder is the branch's book: above.)
 - **Stacked file cards** with a sticky header: collapse, copy path, `+N −N` and the five-square diffstat, a
   **Viewed** checkbox (collapses the file, remembered in this browser), and three icon buttons for the
   view, GitHub's two and one more: **source diff** (`<>`), **reading view** (the open book) and **rich diff** (the document, the
@@ -233,8 +243,8 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   - The sidebar becomes **Review steps** (grouped by feature or change; *All files* gets the plain tree back). **Next** marks the
     file viewed and opens the next step; the last step opens *Finish review*. Under each card: what to look for in that kind of file.
   - **Unchanged neighbours join as steps**: `spec.md` beside a changed `plan.md`, the constitution, the current spec next to each
-    OpenSpec change, the design a Superpowers plan names. They are read from the PR's head commit, start collapsed, say *Unchanged ·
-    for reference*, and a comment on one goes on the pull request (like any text outside the diff).
+    OpenSpec change, the design a Superpowers plan names. They are read from the PR's head commit, start collapsed, say *Unchanged*,
+    and a comment on one goes on the pull request (like any text outside the diff).
   - **Open questions** (`[NEEDS CLARIFICATION: …]`, TBD, TODO) are marked in the text, counted in the sidebar and the toolbar
     (*N open questions* jumps to the next) and ticked on the scrollbar. **Ids** (`FR-001`, `SC-001`, `T010`, `US1`, `Task 3`) link to
     the line that defines them, in whichever file it is. Both only wrap text, so selecting and commenting work as before.
@@ -253,7 +263,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
   This is only how Rico shows it: on github.com the thread stays outdated.
   Next to the amber *Outdated* badge, *commit abc1234* names the commit the comment was written on and opens it in Rico at
   that file with those lines marked (`…/commit/<sha>?file=docs/plan.md&lines=12-14`), also when that commit did not change the
-  file, which is then shown as *Unchanged in this commit*. `&lines=` works on any Rico link that names a file.
+  file, which is then shown as *Unchanged*. `&lines=` works on any Rico link that names a file.
 - **Needs you.** *Needs you · N* in the toolbar lists the threads you are part of (or, on your own PR, all of them) where someone
   answered last (agents are badged) or the text you commented on changed. Press `]` and `[` to step through them.
 - **Viewed marks** are GitHub's own when GitHub answers (they follow you to github.com, and a file that changed since you ticked it is
@@ -318,7 +328,7 @@ Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [
     folded into a closed `<details>` opens it. Checked against GitHub's own rendering of `test/fixtures/slugs.md`.
   - A link to another document (`guide.md#setup`, `../README.md`) gets Rico's address for it and opens it here, at the place it names:
     where its changes are when the change touches it, and otherwise as it is at the PR's head (or the commit), as a reference card
-    after the change's own (see *Unchanged documents*). Which way a link goes is told by its path alone (a file Rico draws), so it does
+    after the change's own (see *Unchanged documents*); in a branch's book, that document's page. Which way a link goes is told by its path alone (a file Rico draws), so it does
     not depend on what the page has loaded yet; a link to a document that is not there says so and leaves no card, as it would go
     nowhere on GitHub. Any other file of the repository (code, a folder) opens on GitHub, at the PR's head commit, in a new tab, as do
     GitHub's own views, like `?plain=1`. An AsciiDoc `xref:` to another file points at its `.html`, as it does on GitHub, unless the

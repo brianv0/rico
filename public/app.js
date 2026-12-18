@@ -1,6 +1,6 @@
 import {
   parsePrRef, parseCommitRef, parseBranchRef, parseBranchPath, isBranchName, commitMessageParts, commitPath, parseCommitPath, patchPosition, previewLines, prPath, parsePrPath, pinnedSha, parseLinesParam, resolveRepoPath, parsePatch, clampRange, wordCount, proposalBody, trimBlock, locateLine, buildLineComment, buildPrComment, parseQuote, findQuote, pickQuote, lineWordSpan, quoteParts, canSuggest, suggestionBody, lineDiff, parseSuggestion, mapPosition, spreadPositions, positionSlope,
-  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, entryDocs, isEntryName, chapterPlan, CHAPTER, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
+  formatQuote, diffLines, plainQuote, coversWholeLines, buildFileTree, entryDocs, folderPlan, folderListing, bookPath, CHAPTER, statBlocks, diffAnchor, parsePatchRows, buildReceipt, agentSignals, srcWords,
   parseRepoLink, parseRepoPath, repoLinkPath, folderEntry,
   githubSlug, uniqueSlug, decodeFragment, fragmentNames, pickTarget,
 } from './lib.js';
@@ -435,6 +435,7 @@ function syncUrl(filename, push = false) {
 function urlFor(filename, place) {
   const p = state.pr;
   const link = place !== undefined;
+  if (p.book && state.book) return bookUrl(filename, link, place);
   // a commit opened from a branch keeps the branch in its link, so it can follow the branch later (see refreshComments)
   const params = new URLSearchParams({ ...(p.kind === 'commit' && p.branch ? { branch: p.branch } : {}), ...(filename ? { file: filename } : {}), ...(!link && filename && state.linked?.path === filename ? { lines: state.linked.from === state.linked.to ? String(state.linked.from) : `${state.linked.from}-${state.linked.to}` } : {}), ...(state.since && p.kind !== 'commit' ? { since: state.since.sha.slice(0, 7) } : {}), ...(p.kind !== 'commit' && p.headSha ? { at: p.headSha.slice(0, 7) } : {}) }); // `at`: the head commit this was loaded at
   const q = params.size ? '?' + params : '';
@@ -442,15 +443,28 @@ function urlFor(filename, place) {
   return (p.kind === 'commit' ? commitPath(p) : prPath({ owner: p.owner, repo: p.repo, number: p.number })) + q + hash;
 }
 
+/**
+ * The address in book mode: the page's own (a folder, a folder read whole, a file), with the open document and the place in it;
+ * a link to a document (`link`), that document's page at `place`.
+ */
+function bookUrl(filename, link, place) {
+  const p = state.pr;
+  const pg = state.book;
+  if (link) return bookPath(p, { file: filename }) + (place ? '#' + encodeURIComponent(place) : '');
+  const params = new URLSearchParams({ ...(pg.all ? { read: 'all' } : {}), ...(pg.all && filename ? { file: filename } : {}), ...(filename && state.linked?.path === filename ? { lines: state.linked.from === state.linked.to ? String(state.linked.from) : `${state.linked.from}-${state.linked.to}` } : {}) });
+  const hash = state.slug && (state.slugFile === null || state.slugFile === filename) ? '#' + encodeURIComponent(state.slug) : '';
+  return bookPath(p, pg) + (params.size ? '?' + params : '') + hash;
+}
+
 let bootSlug = ''; // a #heading in the link the page was opened with: loadPr scrolls to it once the files are in
-async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = '') {
+async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = '', book = null) {
   const wantSlug = bootSlug;
   bootSlug = '';
   const commit = parseCommitRef(ref);
   const branch = !commit && parseBranchRef(ref);
   const parsed = commit || branch || parsePrRef(ref);
   if (!parsed) return status('That does not look like a GitHub PR, commit, branch, repository or file (try owner/repo#123, owner/repo@abc1234, owner/repo@my-branch, owner/repo, or a github.com link to any of them, a folder or a file).', true);
-  status(commit ? 'Loading commit…' : branch ? `Loading the latest commit on ${branch.branch}…` : 'Loading PR…');
+  status(commit ? 'Loading commit…' : book && branch ? `Loading ${branch.branch}…` : branch ? `Loading the latest commit on ${branch.branch}…` : 'Loading PR…');
   let note = ''; // (said once the page has loaded: the status line says what it is doing until then)
   try {
     const url = '/api/pr?ref=' + encodeURIComponent(ref);
@@ -459,6 +473,10 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     window.__ricoBooted = true;
     const pr = await api(url, undefined, early?.url === url ? early.res : null).then(JSON.parse);
     if (pr.kind === 'commit' && !pr.branch && isBranchName(wantBranch)) pr.branch = wantBranch; // a pinned commit, still following its branch
+    if (book && pr.kind === 'commit' && pr.branch) { // a branch read as a book (showBook): its tip is the version read; the tip's own change is not on the page
+      Object.assign(pr, { book: true, files: [], allFiles: [], comments: [], prComments: [], pendingReview: null });
+      wantFile = null;
+    } else book = null;
     const wantLines = push || !wantFile ? null : parseLinesParam(new URLSearchParams(location.search).get('lines'));
     state.linked = wantLines ? { path: wantFile, ...wantLines } : null;
     // a file renamed into another format (notes.md -> notes.adoc): its old text would be read as the new format, so it is shown as
@@ -469,6 +487,7 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     // comment is made on the head of the day): read as it is at this commit, after the change's own files (see readerView)
     const other = wantFile && isDocument(wantFile) && !pr.files.some((f) => f.filename === wantFile) ? wantFile : '';
     state.extra = other ? [otherFile(other)] : [];
+    state.book = null;
     state.others = null;
     state.othersOpen = new Set();
     if (pr.kind !== 'commit') rememberPr(pr);
@@ -494,6 +513,11 @@ async function loadPr(ref, wantFile, wantSha = '', push = false, wantBranch = ''
     renderFiles();
     renderSpecBar();
     renderSinceBar();
+    if (book) {
+      await showBook(book, push);
+      schedulePoll(); // (to say when the branch moves on)
+      return;
+    }
     const empty = () => {
       syncUrl('', push);
       $('#cards').innerHTML = `<p class="empty">This ${pr.kind === 'commit' ? 'commit' : 'PR'} changes no files Rico can show (markdown, AsciiDoc, diagrams). <em>Unchanged documents</em>, in the sidebar, lists the ones it can.</p>`;
@@ -544,7 +568,9 @@ function renderHeader() {
   $('#c-add').textContent = p.kind === 'commit' ? 'Comment on commit' : 'Comment';
   $('#review-btn').hidden = p.kind === 'commit'; // commit comments are posted one at a time: there is no review to finish
   $('#agent-signals').hidden = true;
+  document.body.classList.toggle('is-book', !!p.book);
   renderSaved(p);
+  if (p.book) return renderBookHeader(p);
   if (p.kind === 'commit') return renderCommitHeader(p);
   document.title = `${p.title} · Pull Request #${p.number} · ${p.owner}/${p.repo} · Rico`;
   $('#pr-title').textContent = p.title;
@@ -690,6 +716,58 @@ function renderCommitHeader(p) {
   $('#totals').innerHTML = `<b>${p.changedFiles}</b> changed file${p.changedFiles === 1 ? '' : 's'} &nbsp;<span class="add">+${p.additions}</span> <span class="del">−${p.deletions}</span>`;
 }
 
+// A branch read as a book: the repository and branch, as GitHub's code page heads them, and the commit it is read at (its change is
+// a click away: the commit's own page in Rico). The toolbar has the page's path (renderBookPath).
+function renderBookHeader(p) {
+  $('#commit-note').hidden = true;
+  $('#commit-info').hidden = true;
+  $('#pr-title').textContent = `${p.owner}/${p.repo}`;
+  $('#pr-num').textContent = '';
+  const badge = $('#pr-state');
+  badge.className = 'State State--branch';
+  badge.innerHTML = `${icon('git-branch')} ${esc(p.branch)}`;
+  badge.title = `The branch ${p.branch}, as it is at its latest commit`;
+  const meta = $('#pr-meta');
+  meta.textContent = '';
+  const who = el('span', 'person');
+  who.append(avatarEl(p.author || p.authorName || 'someone', p.authorAvatar), el('b', null, p.author || p.authorName || 'someone'));
+  const c = el('a', 'book-commit', p.title);
+  c.href = commitPath(p) + '?' + new URLSearchParams({ branch: p.branch });
+  c.title = `The latest commit on ${p.branch}: open what it changed`;
+  const sha = el('a', 'commit-ref', p.sha.slice(0, 7));
+  sha.href = c.href;
+  meta.append(who, ' ', c, ' · ', sha, ...(p.createdAt ? [' · ', ago(p.createdAt)] : []));
+  const nav = $('#tabs');
+  nav.textContent = '';
+  const docs = el('a');
+  docs.innerHTML = `${icon('book')}<span>Documents</span>`;
+  docs.setAttribute('aria-current', 'page');
+  const gh = el('a');
+  gh.innerHTML = `${icon('mark-github')}<span>On GitHub</span>`;
+  gh.id = 'book-github';
+  gh.target = '_blank'; gh.rel = 'noopener noreferrer';
+  nav.append(docs, gh);
+  renderBookPath();
+}
+/** The toolbar's path to the page, as GitHub's: repo / folder / file, each part a link to that folder. */
+function renderBookPath() {
+  const p = state.pr;
+  const pg = state.book;
+  const box = $('#totals');
+  box.textContent = '';
+  if (!p?.book || !pg) return;
+  const nav = el('nav', 'book-path');
+  nav.setAttribute('aria-label', 'Folder');
+  const parts = (pg.file || pg.dir).split('/').filter(Boolean);
+  const link = (text, dir) => { const a = el('a', null, text); a.href = bookPath(p, { dir }); return a; };
+  nav.append(parts.length ? link(p.repo, '') : el('b', null, p.repo));
+  parts.forEach((x, i) => nav.append(el('span', 'sep', '/'), i < parts.length - 1 ? link(x, parts.slice(0, i + 1).join('/')) : el('b', null, x)));
+  box.append(nav);
+  const gh = $('#book-github');
+  if (gh) gh.href = `${new URL(p.url).origin}/${p.owner}/${p.repo}/${pg.file ? 'blob' : 'tree'}/${[p.branch, ...parts].map(encodeURIComponent).join('/')}`;
+  document.title = `${pg.file || (pg.dir ? pg.dir + '/' : p.repo)} · ${p.owner}/${p.repo} at ${p.branch} · Rico`;
+}
+
 // ----- file tree (all changed files; markdown ones open here, the rest link to GitHub) -----
 /** What the file tree counts for a file: every card beside it, so its threads and the pull request comments placed there. -> [n, title] */
 function fileCount(path) {
@@ -799,7 +877,7 @@ function makeView(f) {
   copy.innerHTML = icon('copy');
   copy.addEventListener('click', () => { navigator.clipboard?.writeText(f.filename).catch(() => {}); });
   const stat = el('span', 'diffstat');
-  if (f.ref) stat.innerHTML = `<span class="badge ref" title="${isCommit() ? 'This commit does not change this file. It is here as it was at this commit, to read beside the change.' : 'This file is not part of the PR. It is here to read beside the changes; comments on it go on the pull request.'}">${isCommit() ? 'Unchanged in this commit' : 'Unchanged · for reference'}</span>`;
+  if (f.ref) stat.innerHTML = state.pr.book ? '' : `<span class="badge ref" title="${isCommit() ? 'This commit does not change this file: it is as it was at this commit, to read beside the change.' : 'This pull request does not change this file: it is as it is at the head, to read beside the changes.'}">Unchanged</span>`; // (a book's documents are all unchanged: no badge says so)
   else stat.innerHTML = `<span class="add">+${f.additions}</span><span class="del">−${f.deletions}</span><span class="sqs">${[...statBlocks(f.additions, f.deletions)].map((c) => `<i class="sq ${c === 'n' ? '' : c}"></i>`).join('')}</span>`;
   const seg = el('div', 'seg');
   seg.setAttribute('role', 'group');
@@ -814,6 +892,7 @@ function makeView(f) {
   const clean = mk('book', 'Reading view', 'Display the file without the change marks', 'clean', false);
   const rich = mk('file', 'Rich diff', 'Display the rich diff', 'rendered', true);
   seg.append(...(f.ref ? [] : [source]), ...(f.ref || f.status === 'added' || f.status === 'removed' ? [] : [clean]), rich);
+  seg.hidden = !!f.ref; // (a file with no diff has one way to be drawn: no switch)
   const viewed = el('label', 'viewed');
   const vcb = el('input');
   vcb.type = 'checkbox';
@@ -824,7 +903,8 @@ function makeView(f) {
   const fc = el('button', 'fcomment');
   fc.type = 'button';
   fc.innerHTML = icon('comment');
-  const noFile = f.ref ? 'This file is not part of the pull request, so it cannot have a file comment.' : isCommit() ? 'A commit has no file comments: comment on a line, or on the commit.' : '';
+  const noFile = isCommit() ? 'A commit has no file comments: comment on a line, or on the commit.' : '';
+  fc.hidden = !!f.ref; // (not part of the change: no file comment, and nothing to say why on every card)
   fc.disabled = !!noFile;
   fc.title = noFile || 'Comment on this file';
   fc.setAttribute('aria-label', noFile ? 'Comment on this file (not available)' : 'Comment on this file');
@@ -2788,7 +2868,7 @@ function layoutBars(root) {
   const sinceKind = (e) => (e.tagName === 'SUMMARY' ? undefined : e.classList.contains('since-gone') ? 'sgone' : e.classList.contains('since') ? 'since' : null);
   const what = state.since ? ({ review: 'your review', visit: 'your last visit' }[state.since.kind] || state.since.sha.slice(0, 7)) : '';
   const bars = [
-    ...barRuns(root, kindOf),
+    ...(state.file?.ref ? [] : barRuns(root, kindOf)), // (a file the change leaves alone is all "outside the diff": a bar by every block says nothing)
     ...(state.since ? barRuns(root, sinceKind) : []),
   ].map((x) => {
     const bar = document.createElement('i');
@@ -3180,6 +3260,8 @@ function docLink(href) {
   if (!state.pr || !href || href.startsWith('#')) return null;
   let u;
   try { u = new URL(href, location.href); } catch { return null; }
+  const bk = u.origin === location.origin && bookAt(u.pathname);
+  if (bk) { const path = bk.file || u.searchParams.get('file'); return path && isDocument(path) ? { path, fragment: decodeFragment(u.hash) } : null; }
   if (u.origin !== location.origin || !samePr(parsePrPath(u.pathname) || parseCommitPath(u.pathname) || parseBranchPath(u.pathname), state.pr)) return null;
   const path = u.searchParams.get('file');
   return path && (views.has(path) || isDocument(path)) ? { path, fragment: decodeFragment(u.hash) } : null;
@@ -3227,55 +3309,127 @@ async function openOther(path) {
   }
   await openFile(path);
 }
-/** How much there is to read in a document: its size in the repository (from the list), or, for one not in it, its text. */
-const docSize = (v) => state.others?.sizeOf?.get(v.file.filename) ?? v.text?.length ?? 0;
-/**
- * Choosing a folder's readme (or contents, or home page) opens the folder as a chapter (chapterPlan): the readme, then the folder's
- * other documents, then those one folder down, up to GitHub's own limits, as cards in that order after the change's own. The
- * change's documents keep their cards and their place. Then foldForRoom.
- */
-async function openChapter(path) {
-  const o = state.others;
+// ----- book mode: a branch read as GitHub shows it -----
+// A branch (or a folder or file of it) opens as GitHub's code pages do, at the same addresses: a folder page (/tree/) lists the folder
+// and draws its readme below; a file page (/blob/) draws the file. What GitHub has no page for is one button away: "Read all", the
+// folder's documents one after another on one page (folderPlan). Each page replaces the last and has its own address, so Back
+// returns to the one before. A commit is still its diff: the header's latest commit opens it.
+/** The page of the book the address names: {dir, file} | null (another repository or branch, or not a book's address). */
+function bookAt(pathname) {
   const p = state.pr;
-  if (!o?.paths) return openOther(path);
-  const changed = new Set((p.allFiles || p.files).map((f) => f.filename));
-  const { paths, more } = chapterPlan(o.paths.filter((x) => !changed.has(x)).map((x) => ({ path: x, size: o.sizeOf.get(x) || 0 })), path);
-  const mine = new Set(paths);
+  const l = p?.book && parseRepoPath(pathname);
+  if (!l || l.instance !== 'github.com' || l.owner.toLowerCase() !== p.owner.toLowerCase() || l.repo.toLowerCase() !== p.repo.toLowerCase()) return null;
+  if (l.kind !== 'tree' && l.kind !== 'blob') return null;
+  if (l.rest !== p.branch && !l.rest.startsWith(p.branch + '/')) return null;
+  const rest = l.rest.slice(p.branch.length + 1);
+  return l.kind === 'blob' ? (rest ? { dir: '', file: rest } : null) : { dir: rest, file: '' };
+}
+/** A link in the page to a page of the book: {dir, file, all} | null. */
+function bookHref(href) {
+  let u;
+  try { u = new URL(href, location.href); } catch { return null; }
+  const b = u.origin === location.origin && bookAt(u.pathname);
+  return b ? { ...b, all: !b.file && u.searchParams.get('read') === 'all' } : null;
+}
+/**
+ * Show a page of the book: `pg` {dir, file, all, at (the document to go to, in a folder read whole), lines, slug}. `push`: a new
+ * history entry (the reader went there), else this one is the page's.
+ */
+async function showBook(pg, push = false) {
+  const p = state.pr;
+  const page = { dir: '', file: '', all: false, at: '', lines: null, slug: '', ...pg };
+  if (page.file) page.dir = '';
+  state.book = page;
+  hideComposer();
+  hideSelbar();
+  for (const f of state.extra) { const v = views.get(f.filename); if (v) { views.delete(f.filename); v.card.remove(); } }
+  state.extra = [];
+  cur = null; doc = null; margin = null;
+  $('#cards').querySelectorAll('.book-list, .book-empty').forEach((e) => e.remove());
+  state.linked = page.lines && page.file ? { path: page.file, ...page.lines } : null;
+  state.slug = page.slug;
+  state.slugFile = null;
+  const url = urlFor(page.at || page.file || ''); // (a file's page: its lines and place in the address)
+  if (push) history.pushState(null, '', url); else history.replaceState(history.state, '', url);
+  if (push) scrollTo(0, 0);
+  renderBookPath();
+  const where = page.file || page.dir; // (its folders open in the list, to show where the page is)
+  for (let d = page.file ? where.slice(0, Math.max(0, where.lastIndexOf('/'))) : where; d; d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') state.othersOpen.add(d);
+  $('#others').open = true;
+  const listed = loadOthers();
+  const empty = (msg, link) => {
+    const e = el('p', 'book-empty', msg);
+    if (link) { const a = el('a', null, link.text); a.href = link.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; e.append(' ', a); }
+    $('#cards').append(e);
+    renderOthers();
+  };
+  let paths;
+  if (page.file) {
+    if (!isDocument(page.file)) return empty(`Rico draws documents (Markdown, AsciiDoc, HTML pages, notebooks, diagrams); ${page.file.split('/').pop()} is not one.`, { text: 'Open it on GitHub', href: $('#book-github')?.href || p.url });
+    paths = [page.file];
+  } else {
+    await listed;
+    if (state.book !== page) return;
+    const o = state.others;
+    if (!o?.paths) return empty(o?.error ? `Could not list the branch: ${o.error}` : 'Could not list the branch.');
+    const docs = o.paths.map((x) => ({ path: x, size: o.sizeOf.get(x) || 0 }));
+    const list = folderListing(o.paths, page.dir);
+    if (!list.all) return empty(page.dir ? `No document Rico can show is in ${page.dir}/ on ${p.branch}.` : `No document Rico can show is on ${p.branch}.`);
+    const plan = folderPlan(docs, page.dir);
+    paths = page.all ? plan.paths : [folderEntry(o.paths, page.dir)].filter(Boolean);
+    $('#cards').prepend(bookList(page, list, page.all ? plan : null));
+  }
   for (const x of paths) {
     const v = extraView(x);
     v.card.classList.remove('collapsed');
     v.chev.setAttribute('aria-expanded', 'true');
   }
-  const rank = new Map(paths.map((x, i) => [x, i]));
-  state.extra = [...state.extra.filter((f) => !mine.has(f.filename)), ...state.extra.filter((f) => mine.has(f.filename)).sort((a, b) => rank.get(a.filename) - rank.get(b.filename))];
-  reorderCards();
-  const folded = foldForRoom(mine);
-  await openOther(path); // (loads the readme and goes to it; the rest load as they come near, as any card does)
-  if (state.pr !== p) return;
-  const where = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : 'the repository';
-  const said = [`Opened ${paths.length} document${paths.length === 1 ? '' : 's'} of ${where}`];
-  if (more) said.push(`${more} more did not fit (a chapter is at most ${CHAPTER.files} documents and ${CHAPTER.bytes / 1e6} MB, none over ${CHAPTER.fileBytes / 1e6} MB, as GitHub renders): open them from the list`);
-  if (folded) said.push(`${folded} other open document${folded === 1 ? ' was' : 's were'} folded to make room, the largest first`);
-  status(said.join('; ') + '.');
-}
-/**
- * More open to read than a chapter's budget: fold the largest documents the change leaves alone first, outside `keep` (the chapter),
- * until what is open fits again. Never the change's own cards, nor one with a comment being written or not yet sent. Folded, not
- * closed: each is still a click away, where it was. -> how many were folded
- */
-function foldForRoom(keep) {
-  const open = state.extra.map((f) => views.get(f.filename)).filter((v) => v && !v.card.classList.contains('collapsed'));
-  let bytes = open.reduce((n, v) => n + docSize(v), 0);
-  const busy = (v) => state.pending?.view === v || (v.marginItems || []).some((it) => it.th?.local);
-  let n = 0;
-  for (const v of open.filter((x) => !keep.has(x.file.filename) && !busy(x)).sort((a, b) => docSize(b) - docSize(a))) {
-    if (bytes <= CHAPTER.bytes) break;
-    v.card.classList.add('collapsed');
-    v.chev.setAttribute('aria-expanded', 'false');
-    bytes -= docSize(v);
-    n++;
+  renderOthers();
+  if (!paths.length) return;
+  const first = paths.includes(page.at) ? page.at : paths[0];
+  try { await readerView(first); } catch (e) {
+    if (state.book === page) { if (page.file) empty(e.message); else status(e.message, true); }
+    return;
   }
-  return n;
+  if (state.book !== page) return;
+  use(views.get(first));
+  renderOthers();
+  if (first !== paths[0] || page.slug || state.linked) scrollToCard(first);
+  showLinked();
+  if (page.slug && !(await goToSlug(page.slug, first))) { state.slug = ''; syncUrl(cur?.file.filename || ''); }
+  loadNear();
+  status('');
+}
+/** A folder's page, above its readme: what is in it, as GitHub's file list, and how much of it a "Read all" shows (`plan`). */
+function bookList(page, list, plan) {
+  const p = state.pr;
+  const box = el('section', 'book-list');
+  box.setAttribute('aria-label', page.dir ? `${page.dir}/` : p.repo);
+  const head = el('header', 'bl-head');
+  head.append(el('span', 'bl-n', `${list.all} document${list.all === 1 ? '' : 's'}${page.dir ? ` in ${page.dir.split('/').pop()}/` : ''}`));
+  if (list.all > 1) { // reading the folder whole is what GitHub has no page for: one button, and it says how much it would show
+    const read = el('a', 'btn btn-sm bl-read', 'Read all');
+    read.href = bookPath(p, page) + (page.all ? '' : '?read=all');
+    read.setAttribute('aria-pressed', String(page.all));
+    read.title = page.all ? 'Show the folder and its readme again' : 'Read the documents of this folder and the folders in it one after another, the readme first';
+    if (plan?.more) { const m = el('span', 'bl-more', `${plan.paths.length} shown`); m.title = `A page holds at most ${CHAPTER.files} documents and ${CHAPTER.bytes / 1e6} MB, none over ${CHAPTER.fileBytes / 1e6} MB, as GitHub renders: the other ${plan.more} open from the list`; head.append(m); }
+    head.append(read);
+  }
+  box.append(head);
+  const name = (x) => x.slice(x.lastIndexOf('/') + 1);
+  for (const d of list.dirs) {
+    const a = el('a', 'bl-row');
+    a.href = bookPath(p, { dir: d });
+    a.innerHTML = `${icon('file-directory-fill', { cls: 'fold' })}<span>${esc(name(d))}</span>`;
+    box.append(a);
+  }
+  for (const f of list.files) {
+    const a = el('a', 'bl-row');
+    a.href = bookPath(p, { file: f });
+    a.innerHTML = `${icon('file')}<span>${esc(name(f))}</span>`;
+    box.append(a);
+  }
+  return box;
 }
 /** The list of the repository's other documents: asked for once per page, when the reader first opens it. */
 async function loadOthers() {
@@ -3302,7 +3456,9 @@ function renderOthers() {
   const sum = box.querySelector('summary');
   sum.querySelector('.octicon')?.remove();
   sum.insertAdjacentHTML('afterbegin', icon(box.open ? 'chevron-down' : 'chevron-right'));
-  sum.title = p.kind === 'commit' ? `The repository's documents this commit does not change, as they are at ${at}` : `The repository's documents this pull request does not change, as they are at its head (${at})`;
+  sum.title = p.book ? `The documents on ${p.branch}, as they are at ${at}` : p.kind === 'commit' ? `The repository's documents this commit does not change, as they are at ${at}` : `The repository's documents this pull request does not change, as they are at its head (${at})`;
+  $('#others-label').textContent = p.book ? 'Documents' : 'Unchanged documents';
+  $('#others-list').setAttribute('aria-label', p.book ? `Documents on ${p.branch}` : 'Unchanged documents');
   const o = state.others?.pr === p ? state.others : null;
   const list = $('#others-list');
   const note = $('#others-note');
@@ -3319,7 +3475,7 @@ function renderOthers() {
   if (o.changed !== changed.size || !o.tree) { // (made once: the repository's documents do not change while the page is open)
     o.changed = changed.size;
     o.files = o.paths.filter((x) => !changed.has(x)).map((x) => ({ filename: x }));
-    o.start = entryDocs(o.files.map((f) => f.filename)); // (on top, by their whole path, and not again in their folder)
+    o.start = p.book ? [] : entryDocs(o.files.map((f) => f.filename)); // (on top, by their whole path, and not again in their folder; a book's pages show them)
     o.tree = buildFileTree(o.files.filter((f) => !o.start.includes(f.filename)));
   }
   $('#others-n').textContent = String(o.files.length);
@@ -3341,8 +3497,13 @@ function renderOthers() {
         row.setAttribute('aria-expanded', String(open));
         row.innerHTML = `${icon(open ? 'chevron-down' : 'chevron-right')}${icon(open ? 'file-directory-open-fill' : 'file-directory-fill', { cls: 'fold' })}<span class="nm">${esc(n.name)}</span>`;
         const toggle = () => { if (state.othersOpen.has(n.path)) state.othersOpen.delete(n.path); else state.othersOpen.add(n.path); renderOthers(); };
-        row.addEventListener('click', toggle);
-        row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+        if (p.book && state.book && !state.book.file && state.book.dir === n.path) row.setAttribute('aria-current', 'true');
+        // in a book, as in GitHub's tree: the folder's name opens its page (and the folder), the chevron only folds it
+        const here = p.book && state.book && !state.book.file && !state.book.all && state.book.dir === n.path;
+        const go = () => { state.othersOpen.add(n.path); showBook({ dir: n.path }, true); };
+        row.addEventListener('click', (e) => (!p.book || here || e.target.closest('.octicon:not(.fold)') ? toggle() : go()));
+        // the keyboard as the pointer: Enter as a click on the name (in a book, the folder's page), Space as the chevron
+        row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.key === 'Enter' && p.book && !here) go(); else toggle(); } });
         list.append(row);
         if (open) walk(n.children, depth + 1);
         continue;
@@ -3356,9 +3517,9 @@ function renderOthers() {
     row.dataset.path = path;
     row.style.setProperty('--depth', depth);
     row.innerHTML = `${icon(start ? 'book' : 'file', { cls: 'st-other' })}<span class="nm" title="${esc(start ? `${path}: where a reader starts` : path)}">${esc(name)}</span>`;
-    if (cur && cur.file.filename === path) row.setAttribute('aria-current', 'true');
-    row.addEventListener('click', () => (isEntryName(path) ? openChapter(path) : openOther(path))); // a folder's readme: the folder
-    if (isEntryName(path)) row.title = `Opens ${path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : 'the repository'} as a chapter`;
+    const folderPage = p.book && state.book && !state.book.file && !state.book.all; // (there, the folder is the page: it alone is marked)
+    if (cur && cur.file.filename === path && !folderPage) row.setAttribute('aria-current', 'true');
+    row.addEventListener('click', () => (p.book ? goToDoc(path) : openOther(path))); // (in a book: its page, unless the page has it)
     return row;
   };
   for (const x of o.start) if (!filter || x.toLowerCase().includes(filter)) list.append(fileRow(x, x, 0, true)); // the readme, the contents, the home page
@@ -3373,6 +3534,7 @@ $('#others').addEventListener('toggle', () => { if ($('#others').open) loadOther
  */
 async function goToDoc(path, fragment) {
   await leavePhoneScreen();
+  if (state.pr?.book && !views.has(path)) return showBook({ file: path, slug: fragment || '' }, true); // a book: its page
   let v = views.get(path);
   if (!v?.loaded) {
     status('Loading file…');
@@ -3389,6 +3551,8 @@ async function goToDoc(path, fragment) {
 document.addEventListener('click', (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const a = e.target.closest?.('a[href]');
+  const bk = a && !a.target && state.pr?.book && bookHref(a.getAttribute('href'));
+  if (bk && !bk.file) { e.preventDefault(); return showBook(bk, true); } // a folder of the book (its page, or read whole)
   const l = a && !a.target && docLink(a.getAttribute('href'));
   if (!l) return;
   e.preventDefault();
@@ -4015,7 +4179,7 @@ function placePlus() {
 $('#cards').addEventListener('mouseover', (e) => {
   const t = e.target;
   if (t === plusImg) { keepPlus(); return; }
-  if (!hoverMq.matches || e.buttons || t.tagName !== 'IMG' || !t.closest('.rico-doc') || t.closest('.away')) return;
+  if (!hoverMq.matches || e.buttons || t.tagName !== 'IMG' || !t.closest('.rico-doc') || t.closest('.away') || state.pr?.book) return;
   if (state.pending && t === marked) return; // the comment box is open on it already
   hidePlus();
   plusImg = t;
@@ -4270,7 +4434,7 @@ function hideComposer() {
 }
 
 function onSelect(pt) {
-  if (!state.file) return;
+  if (!state.file || state.pr?.book) return; // (a book is for reading: there is nothing to comment on)
   const s = window.getSelection();
   if (!s || s.isCollapsed || !s.rangeCount) return;
   const range = s.getRangeAt(0);
@@ -4559,7 +4723,7 @@ $('#discard').addEventListener('click', async () => {
   } catch (e) { const d = el('div', 'err'); showErr(d, e); $('#result').replaceChildren(d); }
 });
 
-$('#stale-reload').addEventListener('click', () => { const p = state.pr; if (p.kind === 'commit') { if (p.branch) goLatest(); return; } const q = new URLSearchParams(location.search); q.delete('at'); location.assign(prPath({ owner: p.owner, repo: p.repo, number: p.number }) + (q.size ? '?' + q : '')); }); // the newest, so not the commit this page was pinned to
+$('#stale-reload').addEventListener('click', () => { const p = state.pr; if (p.book) return location.reload(); if (p.kind === 'commit') { if (p.branch) goLatest(); return; } const q = new URLSearchParams(location.search); q.delete('at'); location.assign(prPath({ owner: p.owner, repo: p.repo, number: p.number }) + (q.size ? '?' + q : '')); }); // the newest, so not the commit this page was pinned to
 
 // ---------- unsent comment, after a reload or sign-in ----------
 async function restoreComposer() {
@@ -4600,7 +4764,7 @@ async function refreshComments(force = false) {
   if (data.branchGone) showStale(null, true);
   else if (data.headSha && data.headSha !== p.headSha) showStale(data.headSha);
   else if (data.headSha && state.stale) { state.stale = null; $('#stale').hidden = true; } // it moved back (a force-push undone)
-  if (data.unchanged) return;
+  if (data.unchanged || p.book) return; // (a book has no comments: the tip's are on its commit page)
   const sig = JSON.stringify([data.comments, data.prComments, data.pendingReview]);
   if (sig === state.lastSig) return;
   state.lastSig = sig;
@@ -4634,7 +4798,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 function goLatest() {
   const p = state.pr;
   const file = new URLSearchParams(location.search).get('file');
-  location.assign(`/github.com/${p.owner}/${p.repo}/tree/${p.branch}` + (file ? '?' + new URLSearchParams({ file }) : ''));
+  location.assign(`/github.com/${p.owner}/${p.repo}/commits/${p.branch.split('/').map(encodeURIComponent).join('/')}` + (file ? '?' + new URLSearchParams({ file }) : '')); // (its history: the latest commit, the diff; a /tree/ link is its book)
 }
 function showStale(sha, gone = false) {
   const bar = $('#stale');
@@ -4644,6 +4808,11 @@ function showStale(sha, gone = false) {
   const p = state.pr;
   const btn1 = $('#stale-reload');
   btn1.hidden = !!gone;
+  if (p.book) {
+    bar.querySelector('.msg-text').textContent = gone ? `The branch ${p.branch} no longer exists on GitHub; this is how it was at ${p.sha.slice(0, 7)}.` : `${p.branch} has a newer commit (${sha.slice(0, 7)}) than the one on this page (${p.sha.slice(0, 7)}).`;
+    btn1.textContent = 'Reload';
+    return;
+  }
   if (p.kind === 'commit') {
     bar.querySelector('.msg-text').textContent = gone
       ? `The branch ${p.branch} no longer exists on GitHub. This commit (${p.sha.slice(0, 7)}) and its comments are still here.`
@@ -5652,6 +5821,19 @@ initSuggest({ input: $('#pr'), list: $('#pr-list'), onPick: (ref) => { $('#pr').
 // Back / Forward to another PR (or to the start page): load what the address bar now names. A fragment change within
 // the same PR is not a new page.
 window.addEventListener('popstate', () => {
+  const bk = state.pr?.book && bookAt(location.pathname);
+  if (bk) { // Back or Forward in a book: another page of it, or another place in this one
+    const q = new URLSearchParams(location.search);
+    const pg = { ...bk, all: !bk.file && q.get('read') === 'all' };
+    const now = state.book;
+    if (!now || now.dir !== pg.dir || now.file !== pg.file || now.all !== pg.all) return showBook({ ...pg, at: q.get('file') || '', lines: parseLinesParam(q.get('lines')), slug: slugInHash() }, false);
+    const file = pg.file || q.get('file');
+    state.slug = slugInHash().includes('=') ? '' : slugInHash();
+    state.slugFile = state.slug ? file : null;
+    const v = file && views.get(file);
+    if (v?.loaded && v !== cur) { use(v); renderOthers(); }
+    return;
+  }
   if (state.pr && samePr(hereAt(), state.pr)) { // Back or Forward in this PR: the file and the place the address bar now points at
     const file = new URLSearchParams(location.search).get('file');
     state.slug = slugInHash().includes('=') ? '' : slugInHash();
@@ -5663,49 +5845,37 @@ window.addEventListener('popstate', () => {
   location.reload();
 });
 // ----- links to a repository, a folder or a file, as github.com writes them -----
-/** Open a repository, folder or file link (parseRepoPath): the server says which part is the branch (/api/ref). */
+/** Read a branch as a book (showBook), at page `pg` ({dir, file, …}; the root by default). */
+function openBook(owner, repo, branch, pg = {}, push = true) {
+  $('#pr').value = `${owner}/${repo}@${branch}`;
+  return loadPr(`https://github.com/${owner}/${repo}/tree/${branch}`, null, '', push, '', pg);
+}
+/**
+ * Open a repository, folder or file link (parseRepoPath), as GitHub would: a repository, folder or file as a page of the branch's
+ * book; a branch's history (/commits/) as its latest commit, the diff. The server says which part of the path is the branch
+ * (/api/ref).
+ */
 async function openRepoLink(link) {
   const { owner, repo } = link;
   $('#pr').value = `${owner}/${repo}`;
   if (link.instance !== 'github.com') return status(`Only github.com is supported (this link is for ${link.instance}).`, true);
   const q = new URLSearchParams(location.search);
-  const treeRef = (branch) => `https://github.com/${owner}/${repo}/tree/${branch}`;
-  // a plain branch link: what early.js already asked for, as before
+  const L = /^#L(\d+)(?:-L(\d+))?$/i.exec(location.hash); // GitHub marks lines so; Rico's ?lines= too
+  const lines = L ? parseLinesParam(L[2] && L[2] !== L[1] ? `${L[1]}-${L[2]}` : L[1]) : parseLinesParam(q.get('lines'));
+  const page = (path) => ({ dir: link.kind === 'tree' ? path : '', file: link.kind === 'blob' ? path : '', all: link.kind === 'tree' && q.get('read') === 'all', at: q.get('file') || '', lines, slug: L ? '' : slugInHash() });
+  // a plain branch link: what early.js already asked for while the page loaded
   const early = window.__ricoEarly;
-  if (link.kind === 'tree' && early && (await early.res.catch(() => null))?.ok) { bootSlug = slugInHash(); return loadPr(treeRef(link.rest), q.get('file'), '', false, ''); }
+  if (link.kind === 'tree' && early && (await early.res.catch(() => null))?.ok) return openBook(owner, repo, link.rest, page(''), false);
   window.__ricoEarly = null;
   status('Finding the branch…');
   let r;
   try { r = JSON.parse(await api('/api/ref?' + new URLSearchParams({ owner, repo, path: link.rest }))); } catch (e) { return status(e.message, true); }
-  const ref = r.sha ? `${owner}/${repo}@${r.sha}` : treeRef(r.branch);
-  $('#pr').value = r.sha ? ref : `${owner}/${repo}@${r.branch}`;
-  // a file opens at its place (#heading), or at its lines (#L3-L5, as GitHub marks them); a folder, as its readme's chapter
-  const file = link.kind === 'blob' && r.path ? r.path : q.get('file');
-  const L = /^#L(\d+)(?:-L(\d+))?$/i.exec(location.hash);
-  if (L && file) history.replaceState(null, '', location.pathname + '?' + new URLSearchParams({ file, lines: L[2] && L[2] !== L[1] ? `${L[1]}-${L[2]}` : L[1] }));
-  else bootSlug = slugInHash();
-  await loadPr(ref, file || null, '', false, '');
-  if (state.pr?.owner !== owner || state.pr?.repo !== repo || file) return;
-  if (link.kind === 'repo') openFolder('', false); // the repository's readme, as its page on GitHub shows it
-  else if (r.path) openFolder(r.path, true);
-}
-/**
- * A folder named by a link: its readme (or contents, or home page), as a chapter (`chapter`) or alone; without one, the folder
- * open in the list.
- */
-async function openFolder(dir, chapter) {
-  const box = $('#others');
-  box.open = true; // (its toggle asks for the list)
-  await loadOthers();
-  const o = state.others;
-  if (!o?.paths) return;
-  const entry = folderEntry(o.paths, dir);
-  if (entry) return chapter ? openChapter(entry) : openOther(entry);
-  if (!dir) return;
-  for (let d = dir; d; d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') state.othersOpen.add(d);
-  renderOthers();
-  box.querySelector(`.tree-file[data-path^="${CSS.escape(dir + '/')}"]`)?.scrollIntoView({ block: 'nearest' });
-  status(o.paths.some((x) => x.startsWith(dir + '/')) ? `${dir}/ has no readme or index: its documents are under Unchanged documents.` : `No document Rico can show is in ${dir}/.`);
+  if (link.kind === 'commits' || r.sha) { // the history, or a commit named in the link: its diff
+    $('#pr').value = r.sha ? `${owner}/${repo}@${r.sha}` : `${owner}/${repo}@${r.branch}`;
+    bootSlug = L ? '' : slugInHash();
+    return loadPr(r.sha ? `${owner}/${repo}@${r.sha}` : `https://github.com/${owner}/${repo}/tree/${r.branch}`, q.get('file'), '', false, '');
+  }
+  return openBook(owner, repo, r.branch, page(r.path), false);
 }
 /**
  * What was typed or pasted into the box at the top. A pull request, a commit, or a branch (o/r@branch, o/r/tree/branch, the
@@ -5717,19 +5887,21 @@ async function openInput(text) {
   const s = String(text || '').trim();
   const p = state.pr;
   if (parsePrRef(s) || parseCommitRef(s)) return loadPr(s, null, '', true);
+  const br = parseBranchRef(s); // o/r@branch, o/r/tree/branch: the branch, read as a book (a link with a folder: openRepoLink)
+  if (br && s.includes('@')) return openBook(br.owner, br.repo, br.branch);
   const lab = /^([\w.-]+)(?:\/([\w.-]+))?:(\S+)$/.exec(s);
-  if (lab && !/^https?$/i.test(lab[1]) && isBranchName(lab[3]) && (lab[2] || p)) return loadPr(`https://github.com/${lab[1]}/${lab[2] || p.repo}/tree/${lab[3]}`, null, '', true);
+  if (lab && !/^https?$/i.test(lab[1]) && isBranchName(lab[3]) && (lab[2] || p)) return openBook(lab[1], lab[2] || p.repo, lab[3]);
   const link = parseRepoLink(s);
   // "feature/x" with a repository open: a branch of it, if it has one by that name (else o/r, a repository)
   if (link?.kind === 'repo' && p && !/github\.com/i.test(s) && isBranchName(s)) {
     const r = await api('/api/ref?' + new URLSearchParams({ owner: p.owner, repo: p.repo, path: s })).then(JSON.parse).catch(() => null);
-    if (r?.branch && !r.path) return loadPr(`https://github.com/${p.owner}/${p.repo}/tree/${r.branch}`, null, '', true);
+    if (r?.branch && !r.path) return openBook(p.owner, p.repo, r.branch);
   }
   if (link) return location.assign(repoLinkPath(link)); // (a tree link may be a folder: the page finds out, see openRepoLink)
   if (p && !parseBranchRef(s)) { // more of the repository open now: #12, a commit, a branch by name
     if (/^#?\d+$/.test(s)) return loadPr(`${p.owner}/${p.repo}#${s.replace('#', '')}`, null, '', true);
     if (/^[0-9a-f]{7,40}$/i.test(s)) return loadPr(`${p.owner}/${p.repo}@${s}`, null, '', true);
-    if (isBranchName(s)) return loadPr(`https://github.com/${p.owner}/${p.repo}/tree/${s}`, null, '', true);
+    if (isBranchName(s)) return openBook(p.owner, p.repo, s);
   }
   return loadPr(s, null, '', true);
 }

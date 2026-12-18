@@ -453,7 +453,7 @@ export async function startFake() {
       }
       if (u.pathname === `/repos/acme/docs/git/trees/${SHA}`) { // the repository at the commit: two documents it leaves alone (served at SHA below)
         ops.push({ op: 'tree', sha: SHA });
-        return json({ sha: SHA, truncated: false, tree: [{ path: 'docs', type: 'tree' }, ...['docs/plan.md', 'docs/removed.md', 'docs/README.md', 'docs/folded.md', 'docs/github.md', 'src/x.js'].map((path) => ({ path, type: 'blob', size: 100 }))] });
+        return json({ sha: SHA, truncated: false, tree: [{ path: 'docs', type: 'tree' }, ...['docs/plan.md', 'docs/README.md', 'docs/folded.md', 'docs/github.md', 'src/x.js'].map((path) => ({ path, type: 'blob', size: 100 }))] });
       }
       let cm = /^\/repos\/acme\/docs\/commits\/([0-9a-f]+)$/.exec(u.pathname);
       if (cm && req.method === 'GET') {

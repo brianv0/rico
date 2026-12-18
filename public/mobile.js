@@ -421,7 +421,7 @@ export function createBar() {
     document.body.classList.toggle('m-sheet', on);
     steps.setAttribute('aria-expanded', String(on));
     if (on) {
-      $('m-sheet-title').textContent = $('tree-mode') && !$('tree-mode').hidden ? 'Review steps' : 'Changed files';
+      $('m-sheet-title').textContent = document.body.classList.contains('is-book') ? 'Documents' : $('tree-mode') && !$('tree-mode').hidden ? 'Review steps' : 'Changed files';
       document.querySelector('#files [aria-current="true"]')?.scrollIntoView({ block: 'center' });
       x.focus({ preventScroll: true });
     } else if (document.activeElement && side.contains(document.activeElement)) steps.focus({ preventScroll: true });

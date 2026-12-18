@@ -40,7 +40,7 @@ try {
     assert.deepEqual(await cardPaths(), want);
     const collapsed = await R(() => [...document.querySelectorAll('#cards .file-card')].map((c) => c.classList.contains('collapsed')));
     assert.deepEqual(collapsed, [true, true, true, false, false]); // the references wait to be opened
-    assert.match(await page.textContent('#cards .file-card[data-path$="spec.md"] .file-header'), /Unchanged · for reference/);
+    assert.match(await page.textContent('#cards .file-card[data-path$="spec.md"] .file-header'), /Unchanged/);
     assert.equal(await page.locator('#cards .file-card[data-path$="spec.md"] .viewed').isHidden(), true);
     assert.deepEqual(await R(() => [...document.querySelectorAll('#files .tree-file.step')].map((r) => r.querySelector('b').textContent)), ['Open questions', 'Constitution', 'Spec', 'Checklist', 'Plan', 'Tasks']);
     assert.match(await page.textContent('#spec-pos'), /Step 5 of 6 · Plan/); // it opened on the first file that changed

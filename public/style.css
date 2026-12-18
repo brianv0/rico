@@ -358,6 +358,7 @@ textarea { resize: vertical; padding: 8px 12px; }
 }
 @media (max-width: 800px) {
   .layout { flex-direction: column; }
+  #main { align-self: stretch; } /* (a column: the cards are as wide as the page, not as their text: a short document drew narrow) */
   #side { position: static; flex: none; width: 100%; max-height: none; }
   .file-body { padding: 16px; }
 }
@@ -1113,3 +1114,30 @@ body[data-auth="preview"] .brand-hero.for-preview { display: block; }
 :root[data-theme="dark"] .ansi-blue-fg { color: #58a6ff; } :root[data-theme="dark"] .ansi-white-fg { color: #c9d1d9; }
 :root[data-theme="dark"] .ansi-bright-black-fg { color: #8b949e; } :root[data-theme="dark"] .ansi-bright-green-fg { color: #56d364; }
 :root[data-theme="dark"] .ansi-bright-blue-fg { color: #79c0ff; } :root[data-theme="dark"] .ansi-bright-yellow-fg { color: #e3b341; }
+
+/* ----- book mode: a branch read as GitHub shows it (showBook) ----- */
+.file-header .seg[hidden], .fcomment[hidden] { display: none; }
+.State--branch { color: var(--fg); background: var(--bg-inset); border: 1px solid var(--border); }
+.book-commit { color: var(--fg); font-weight: 600; }
+.book-commit:hover { color: var(--accent); }
+/* what a review has and a book does not: the change's files, steps, viewed marks, the review itself */
+body.is-book :is(#files, #tree-mode, #viewed-count, #review-btn, #spec-bar, #since-bar, #queue-bar, #commit-note, #m-threads, #m-finish) { display: none !important; }
+body.is-book #others { margin-top: 4px; padding-top: 0; border-top: 0; }
+.book-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; min-width: 0; font-size: 14px; }
+.book-path a { color: var(--accent); }
+.book-path .sep { color: var(--fg-muted); }
+.book-path b { color: var(--fg); overflow-wrap: anywhere; }
+.book-list { margin: 0 0 16px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.bl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg-inset); border-bottom: 1px solid var(--border); font-size: 14px; color: var(--fg-muted); }
+.bl-head .bl-n { flex: 1; min-width: 10em; }
+.bl-head .bl-more { font-size: 12px; }
+.bl-read { text-decoration: none; }
+.bl-read[aria-pressed="true"] { color: var(--fg); background: var(--accent-subtle); border-color: var(--accent); }
+.bl-row { display: flex; align-items: center; gap: 8px; padding: 6px 16px; font-size: 14px; color: var(--fg); text-decoration: none; border-top: 1px solid var(--border); }
+.bl-head + .bl-row { border-top: 0; }
+.bl-row:hover { background: var(--bg-hover); }
+.bl-row:hover span { color: var(--accent); text-decoration: underline; }
+.bl-row .octicon { flex: none; color: var(--fg-muted); }
+.bl-row .octicon.fold { color: var(--accent); }
+.book-empty { margin: 16px 0; color: var(--fg-muted); }
+.tree-dir[aria-current="true"] { color: var(--fg); background: var(--accent-subtle); }

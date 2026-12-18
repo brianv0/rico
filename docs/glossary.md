@@ -3,6 +3,9 @@
 **Anchor**
 : The line, or range of lines, a review comment is attached to on GitHub.
 
+**Book**
+: A branch read rather than reviewed: its documents, at the same addresses as GitHub's folder and file pages (`/tree/`, `/blob/`), with no diff and no comments.
+
 **Block**
 : A top-level unit of rendered markdown: a paragraph, heading, list item, table row or code block.
 

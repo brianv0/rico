@@ -359,7 +359,7 @@ try {
     assert.ok(l.shown, JSON.stringify(l));
     assert.equal(await R(() => window.__rico.state.file.filename), 'README.md');
     assert.equal(new URL(page.url()).searchParams.get('file'), 'README.md');
-    assert.equal(await page.locator(`${README} .badge.ref`).innerText(), 'Unchanged · for reference');
+    assert.equal(await page.locator(`${README} .badge.ref`).innerText(), 'Unchanged');
     assert.equal(await R((c) => document.querySelector(c).classList.contains('collapsed'), README), false);
     assert.equal(await R(() => document.querySelector('#cards').lastElementChild.dataset.path), 'README.md', 'after the change\'s own cards');
     assert.equal(await page.textContent('#viewed-count'), viewed0, 'not counted with the change\'s documents');
@@ -430,50 +430,21 @@ try {
     await page.screenshot({ path: path.join(root, 'e2e', 'shot-others.png') });
   });
 
-  await step('a folder\'s readme or home page opens the folder as a chapter: it, then the folder, then one folder down', async () => {
+  await step('in a review, a readme in the list opens by itself, as any document does (reading a folder whole is for a branch\'s book)', async () => {
     await open(pr('?file=docs/anchors.md'));
     await waitLoaded('docs/anchors.md');
     await page.click('#others > summary');
     await page.locator('#others-list .tree-file.start[data-path="docs/index.md"]').click();
-    await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/index.md' && /^Opened 3 documents of docs\//.test(document.querySelector('#status').textContent), null, { timeout: 8000 });
-    // after the change's own cards, in the chapter's order (the change's documents in docs/ keep their cards and their place)
+    await waitLoaded('docs/index.md');
+    await page.waitForFunction(() => window.__rico.state.file?.filename === 'docs/index.md');
     const cards = await R(() => [...document.querySelectorAll('#cards > .file-card')].map((c) => `${c.dataset.path}${c.classList.contains('collapsed') ? ' (folded)' : ''}`));
-    assert.deepEqual(cards, ['docs/anchors.md', 'docs/notes.md', 'docs/slugs.md', 'docs/index.md', 'docs/guide/faq.adoc', 'docs/guide/setup.md']);
-    await page.locator(SETUP).scrollIntoViewIfNeeded();
-    await waitLoaded('docs/guide/setup.md'); // (loaded as it comes near, as any card is)
+    assert.deepEqual(cards, ['docs/anchors.md', 'docs/notes.md', 'docs/slugs.md', 'docs/index.md']);
+    // the card: one word for what it is; no display switch, comment button or change bars, as there is no change in it
+    assert.equal(await page.locator(`${card('docs/index.md')} .badge.ref`).innerText(), 'Unchanged');
+    for (const x of ['.seg', '.fcomment']) assert.equal(await page.locator(`${card('docs/index.md')} .file-header ${x}`).isVisible(), false, x);
+    assert.equal(await R((c) => document.querySelectorAll(`${c} .rico-bars i`).length, card('docs/index.md')), 0);
     await page.locator(card('docs/index.md')).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(root, 'e2e', 'shot-chapter.png') });
-    // a plain document opens by itself
-    await page.click('#others-list .tree-file[data-path="CONTRIBUTING.md"]');
-    await page.waitForFunction(() => window.__rico.state.file?.filename === 'CONTRIBUTING.md');
-    assert.equal(await R(() => document.querySelectorAll('#cards > .file-card').length), 7);
-  });
-
-  await step('a chapter with too much open beside it folds the largest other documents first, never the change\'s, until it fits', async () => {
-    await open(pr('?file=docs/anchors.md'));
-    await waitLoaded('docs/anchors.md');
-    await page.click('#others > summary');
-    for (const x of ['README.md', 'CONTRIBUTING.md']) { // opened by themselves first (a readme at the root would open the whole repository)
-      await page.evaluate((x) => { const a = document.createElement('a'); a.href = location.pathname + '?file=' + encodeURIComponent(x); a.id = 'tmp-link'; document.body.append(a); a.click(); a.remove(); }, x);
-      await page.waitForFunction((x) => window.__rico.state.file?.filename === x && window.__rico.views.get(x).loaded, x, { timeout: 8000 });
-    }
-    const size = (x) => R((x) => window.__rico.state.others.sizeOf.get(x), x);
-    const chapter = (await size('docs/index.md')) + (await size('docs/guide/faq.adoc')) + (await size('docs/guide/setup.md'));
-    assert.ok((await size('README.md')) > (await size('CONTRIBUTING.md')));
-    await R((b) => { window.__rico.chapter.bytes = b; }, chapter + (await size('CONTRIBUTING.md')) + 1); // room for the chapter and the smaller one
-    try {
-      await page.locator('#others-list .tree-file.start[data-path="docs/index.md"]').click();
-      await page.waitForFunction(() => /1 other open document was folded to make room, the largest first/.test(document.querySelector('#status').textContent), null, { timeout: 8000 });
-      const folded = await R(() => Object.fromEntries([...document.querySelectorAll('#cards > .file-card')].map((c) => [c.dataset.path, c.classList.contains('collapsed')])));
-      assert.deepEqual(folded, { 'docs/anchors.md': false, 'docs/notes.md': false, 'docs/slugs.md': false, 'README.md': true, 'CONTRIBUTING.md': false, 'docs/index.md': false, 'docs/guide/faq.adoc': false, 'docs/guide/setup.md': false });
-      assert.equal(await page.locator(`${README} .chev`).getAttribute('aria-expanded'), 'false');
-      // folded, not closed: one click opens it where it is
-      await page.click(`${README} .chev`);
-      await page.waitForFunction(() => window.__rico.state.file?.filename === 'README.md');
-      assert.equal(await R((c) => document.querySelector(c).classList.contains('collapsed'), README), false);
-    } finally {
-      await R(() => { window.__rico.chapter.bytes = 10e6; });
-    }
+    await page.screenshot({ path: path.join(root, 'e2e', 'shot-reference.png') });
   });
 
   await step('an address that names a document the change leaves alone opens it, at its place; one not there says so', async () => {
