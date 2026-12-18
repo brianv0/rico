@@ -57,7 +57,7 @@ async function openPr(base, n, { frames = 0 } = {}) {
   if (frames) await page.waitForFunction((k) => document.querySelectorAll('#doc iframe.dia-frame').length >= k, frames, { timeout: 90000 });
   await page.waitForFunction(() => !document.querySelector('#doc .dia-wait'), null, { timeout: 90000 }).catch(() => {});
 }
-const clickText = (re) => page.evaluate((src) => { const b = [...document.querySelectorAll('button')].find((x) => new RegExp(src).test(x.textContent.trim())); if (!b) throw new Error('no button ' + src); b.click(); }, re.source);
+const clickText = (re) => page.locator('#composer button').filter({ hasText: re }).click(); // only the composer's own buttons: the selection toolbar has a hidden "Comment" label too
 const setValue = (el, v) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
 
 // Click an element inside the n-th diagram frame, return what the composer says, then close it.
@@ -114,7 +114,7 @@ async function selectText(snippet, occurrence, chars = 26) {
 // Select text in the ADDED paragraph, open the composer with the first (Comment) pill button, type, and click `button`.
 async function composeOnAddedParagraph(body, button) {
   await selectText('Rico lets a reviewer read the rendered markdown', 1);
-  await page.locator('#selbar button').first().click();
+  await page.locator('#sb-comment').click();
   await page.waitForSelector('#composer:not([hidden])');
   await page.locator('#c-body').evaluate(setValue, body); // (Playwright sends the function itself: no eval in the page, which its CSP refuses)
   await clickText(button);
