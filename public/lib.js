@@ -75,9 +75,9 @@ export function parseRepoPath(pathname) {
   const l = linkOf([m[0], at[1], at[2], m[1], m[2]]);
   return l && { instance: at[0], ...l };
 }
-/** Rico's address for a link: GitHub's path, with each part of the path encoded. */
-export function repoLinkPath(l) {
-  return `/github.com/${l.owner}/${l.repo}` + (l.kind === 'repo' ? '' : `/${l.kind}/${l.rest.split('/').map(encodeURIComponent).join('/')}`) + (l.hash || '');
+/** Rico's address for a link: GitHub's path, with each part of the path encoded. `instance` '': without the host (see pagePath). */
+export function repoLinkPath(l, instance = 'github.com') {
+  return `${instance ? '/' + instance : ''}/${l.owner}/${l.repo}` + (l.kind === 'repo' ? '' : `/${l.kind}/${l.rest.split('/').map(encodeURIComponent).join('/')}`) + (l.hash || '');
 }
 
 
@@ -104,9 +104,9 @@ export function parseBranchPath(pathname) {
   return isBranch(branch) ? { instance: at[0], owner: at[1], repo: at[2], branch } : null;
 }
 
-/** The shareable page path for a commit: /github.com/owner/repo/commit/<sha>. */
+/** The shareable page path for a commit: /github.com/owner/repo/commit/<sha>. `instance` '': without the host (see pagePath). */
 export function commitPath({ owner, repo, sha }, instance = 'github.com') {
-  return `/${instance}/${owner}/${repo}/commit/${sha}`;
+  return `${instance ? '/' + instance : ''}/${owner}/${repo}/commit/${sha}`;
 }
 
 /** Inverse of commitPath; github.com may be left out, as in parseBranchPath. -> {instance, owner, repo, sha} | null */
@@ -168,10 +168,16 @@ export function previewLines(text, head = 5, tail = 5) {
 /**
  * The shareable page path for a PR: GitHub's own path for the pull request's changes behind the host
  * (/github.com/owner/repo/pull/7/changes), so a link turns into the other by adding or removing Rico's host. What is Rico's
- * own (the open file, lines) goes in the query string.
+ * own (the open file, lines) goes in the query string. `instance` '': without the host (see pagePath).
  */
 export function prPath({ owner, repo, number }, instance = 'github.com') {
-  return `/${instance}/${owner}/${repo}/pull/${number}/changes`;
+  return `${instance ? '/' + instance : ''}/${owner}/${repo}/pull/${number}/changes`;
+}
+
+/** Is this a page's path with github.com left out (/owner/repo/pull/7, see pagePath)? Rico then writes its addresses that way too. */
+export function barePath(pathname) {
+  const at = pagePath(pathname);
+  return !!(at && at[4] && (parsePrPath(pathname) || parseCommitPath(pathname) || parseRepoPath(pathname)));
 }
 
 /** A link to lines of a file: ?lines=83 or ?lines=83-85 (beside ?file=). -> {from, to} | null */
@@ -1045,9 +1051,9 @@ export function folderListing(paths, dir) {
 }
 
 /** Rico's address for a page of a branch read as a book: a folder (GitHub's /tree/) or a file (/blob/), as GitHub writes it. */
-export function bookPath({ owner, repo, branch }, { dir = '', file = '' } = {}) {
+export function bookPath({ owner, repo, branch }, { dir = '', file = '' } = {}, instance = 'github.com') {
   const enc = (x) => x.split('/').map(encodeURIComponent).join('/');
-  return `/github.com/${owner}/${repo}/${file ? 'blob' : 'tree'}/${enc(branch)}${file ? '/' + enc(file) : dir ? '/' + enc(dir) : ''}`;
+  return `${instance ? '/' + instance : ''}/${owner}/${repo}/${file ? 'blob' : 'tree'}/${enc(branch)}${file ? '/' + enc(file) : dir ? '/' + enc(dir) : ''}`;
 }
 
 /** The page a folder starts from (its readme, contents or home page, in that order), of these paths, or '' when it has none. */

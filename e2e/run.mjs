@@ -1000,14 +1000,27 @@ await step('linkable URL: /github.com/org/repo/PR[@commit]?file= loads the PR, f
   await p4.waitForSelector('#doc h1', { timeout: 10000 }); // the page and its assets loaded from the absolute paths
   await p4.close();
 });
-await step('GitHub\'s path with only the host swapped (/owner/repo/pull/7/files) opens the PR; an older ?at= link opens the newest', async () => {
+await step('GitHub\'s path with only the host swapped (/owner/repo/pull/7/files) opens the PR and keeps its address; an older ?at= link opens the newest', async () => {
   const p4 = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   await p4.goto(`http://localhost:${PORT}/acme/docs/pull/7/files?file=docs%2Fplan.md&at=deadbee`);
   await p4.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/plan.md', null, { timeout: 15000 });
   assert.equal(await p4.inputValue('#pr'), 'acme/docs#7');
   assert.doesNotMatch(await p4.locator('#status').innerText(), /made at commit/, 'the query\'s commit is not read');
-  assert.equal(new URL(p4.url()).pathname, '/github.com/acme/docs/pull/7/changes', 'the address bar names the host');
+  assert.equal(new URL(p4.url()).pathname, '/acme/docs/pull/7/files', 'the address stays as it was opened');
   assert.equal(new URL(p4.url()).search, '?file=docs%2Fplan.md');
+  await p4.locator('#files button[data-path="docs/complex.md"]').click();
+  await p4.waitForFunction(() => location.search.includes('complex.md'));
+  assert.equal(new URL(p4.url()).pathname, '/acme/docs/pull/7/files', 'opening another file changes only the query');
+  const own = await p4.evaluate(() => [...document.querySelectorAll('#cards a[href^="/"]')].map((a) => a.getAttribute('href')).filter((h) => /\/(pull|commit|blob|tree)\//.test(h)));
+  assert.ok(own.every((h) => !h.startsWith('/github.com/')), 'the page\'s own links leave the host out too: ' + own.join(' '));
+  // GitHub's "up to this commit" is replaced (the page shows the newest), still without the host
+  await p4.goto(`http://localhost:${PORT}/acme/docs/pull/7/files/deadbee?file=docs%2Fplan.md`);
+  await p4.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/plan.md', null, { timeout: 15000 });
+  assert.equal(new URL(p4.url()).pathname, '/acme/docs/pull/7/changes');
+  // and with the host, any of GitHub's tabs stays too
+  await p4.goto(`http://localhost:${PORT}/github.com/acme/docs/pull/7?file=docs%2Fplan.md`);
+  await p4.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/plan.md', null, { timeout: 15000 });
+  assert.equal(new URL(p4.url()).pathname, '/github.com/acme/docs/pull/7');
   const res = await p4.request.get(`http://localhost:${PORT}/acme/docs/tree/v1.2`); // a branch that looks like a file is still the app
   assert.equal(res.status(), 200);
   assert.match(await res.text(), /<html/i);

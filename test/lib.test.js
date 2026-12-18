@@ -426,6 +426,14 @@ test('a page path may leave github.com out (GitHub\'s link with Rico\'s host); a
   assert.deepEqual(parseRepoPath('/ghe.corp.com/acme/docs/tree/main/docs'), { instance: 'ghe.corp.com', owner: 'acme', repo: 'docs', kind: 'tree', rest: 'main/docs' });
   assert.deepEqual(parseRepoPath('/github.com/acme/docs'), { instance: 'github.com', owner: 'acme', repo: 'docs', kind: 'repo', rest: '' });
   for (const no of ['/acme/docs', '/acme/docs/', '/vendor/x.js', '/explore/blob/0818b39a321705d78515.bin']) assert.equal(parseRepoPath(no), null, no);
+  // Rico writes its own addresses in the same form: barePath says which, and '' as the instance leaves the host out
+  assert.equal(barePath('/acme/docs/pull/7/files'), true);
+  assert.equal(barePath('/acme/docs/blob/main/a.md'), true);
+  for (const no of ['/github.com/acme/docs/pull/7', '/ghe.corp.com/acme/docs/pull/7', '/', '/explore', '/vendor/x.js', '/acme/docs']) assert.equal(barePath(no), false, no);
+  assert.equal(prPath({ owner: 'acme', repo: 'docs', number: 7 }, ''), '/acme/docs/pull/7/changes');
+  assert.equal(commitPath({ owner: 'acme', repo: 'docs', sha: 'abc1234' }, ''), '/acme/docs/commit/abc1234');
+  assert.equal(bookPath({ owner: 'acme', repo: 'docs', branch: 'main' }, { file: 'a b.md' }, ''), '/acme/docs/blob/main/a%20b.md');
+  assert.equal(repoLinkPath({ owner: 'acme', repo: 'docs', kind: 'tree', rest: 'main/docs' }, ''), '/acme/docs/tree/main/docs');
 });
 
 test('previewLines keeps short quotes whole and elides the middle of long ones', async () => {
@@ -1189,7 +1197,7 @@ test('folderListing: a folder\'s folders, then its documents, by name as GitHub 
   assert.equal(bookPath(b, { file: 'docs/a#b.md' }), '/github.com/o/r/blob/feat/x/docs/a%23b.md');
 });
 
-import { parseRepoLink, parseRepoPath, repoLinkPath, folderEntry } from '../public/lib.js';
+import { parseRepoLink, parseRepoPath, repoLinkPath, folderEntry, barePath, prPath } from '../public/lib.js';
 test('parseRepoLink: a repository, folder, file or branch history, as github.com links them; the branch and path stay together', () => {
   assert.deepEqual(parseRepoLink('https://github.com/o/r/tree/main/docs'), { owner: 'o', repo: 'r', kind: 'tree', rest: 'main/docs', hash: '' });
   assert.deepEqual(parseRepoLink('https://github.com/o/r/blob/feat/x/a%20b.md?plain=1#L3-L5'), { owner: 'o', repo: 'r', kind: 'blob', rest: 'feat/x/a b.md', hash: '#L3-L5' });
