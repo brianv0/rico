@@ -240,7 +240,7 @@ try {
     await open(pr('?file=docs/anchors.md'));
     await waitLoaded('docs/anchors.md');
     const links = await R((c) => Object.fromEntries([...document.querySelectorAll(`${c} h2[data-slug="elsewhere"] + ul a`)].map((a) => [a.textContent, [a.getAttribute('href'), a.getAttribute('target')]])), ANCHORS);
-    const here = '/github.com/acme/docs/pull/19/changes?file=';
+    const here = '/acme/docs/pull/19/changes?file='; // (a link Rico writes leaves github.com out)
     assert.deepEqual(links['The notes'], [`${here}docs%2Fnotes.md`, null]);
     assert.deepEqual(links['Findings, in the notes'], [`${here}docs%2Fnotes.md#findings`, null]);
     assert.deepEqual(links['The lab note, as GitHub writes it'], [`${here}docs%2Fnotes.md#user-content-fn-lab`, null]);
@@ -332,7 +332,7 @@ try {
     const PLAN = 'specs/001-login/plan.md';
     await page.waitForFunction((p) => window.__rico.state.spec?.refs.length === 3 && window.__rico.views.get(p)?.loaded, PLAN, { timeout: 10000 });
     const hrefs = () => R((p) => Object.fromEntries([...window.__rico.views.get(p).doc.querySelectorAll('a')].filter((a) => /^the (spec|tasks)$/.test(a.textContent)).map((a) => [a.textContent, a.getAttribute('href')])), PLAN);
-    const want = { 'the spec': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Fspec.md#overview', 'the tasks': '/github.com/acme/docs/pull/8/changes?file=specs%2F001-login%2Ftasks.md' };
+    const want = { 'the spec': '/acme/docs/pull/8/changes?file=specs%2F001-login%2Fspec.md#overview', 'the tasks': '/acme/docs/pull/8/changes?file=specs%2F001-login%2Ftasks.md' };
     assert.deepEqual(await hrefs(), want, 'first drawn');
     await R(() => window.__rico.setMergeWords(false));
     await page.waitForFunction((p) => window.__rico.views.get(p).doc.querySelector('a'), PLAN);

@@ -25,7 +25,7 @@ anchors them by diff *position*), so:
 - edit, delete and reactions work; there are no reviews (*Start a review*, *Review changes*), suggestions or resolving;
 - text outside the diff becomes a general comment on the commit, listed under **On the commit** above the files (a commit has no file-level threads).
 
-The address bar reads `/github.com/owner/repo/commit/<sha>`.
+The address bar reads `/owner/repo/commit/<sha>`.
 
 **Branches** open as a book: the branch's documents, read as GitHub's own code pages show them, at the same addresses. Put Rico's
 host in front of a GitHub link, or paste it into the box at the top:
@@ -51,7 +51,7 @@ opens that commit, the diff, with its comments. A branch's history (`…/commits
 With a repository open, the box also takes a branch by name (`stage`, `feature/x`), GitHub's `owner:branch` (as a pull request
 shows its head) and `owner/repo:branch`, a pull request number (`#12`) and a commit hash.
 
-The address bar always names what you are looking at, so it can be shared: `localhost:4317/github.com/owner/repo/pull/123/changes?file=docs/plan.md` (instance, repo, PR and the open file). The path is GitHub's own, so a GitHub pull request link opens in Rico by putting Rico's host in front of it (`…/pull/123` and its `/changes`, `/files`, `/commits` and `/checks` tabs all open the same page), and removing the host gives the GitHub link back. Swapping GitHub's host for Rico's works too: `localhost:4317/owner/repo/pull/123` is on github.com, as are `…/commit/<sha>` and `…/tree/<branch>`. A first segment with a dot in it is read as the host of a GitHub Enterprise Server (not supported yet), never as an account. Everything after the `?` is Rico's own and means nothing to GitHub. A link always opens the pull request as it is now; while it is open, Rico says when new commits arrive. Older links still work: `…/pull/123/files/abc1234`, `…/repo/123`, `…/123/abc1234`, the earlier `…/123@abc1234` form (and its `%40` encoding) and `#pr=…`.
+The address bar always names what you are looking at, so it can be shared: `localhost:4317/owner/repo/pull/123/changes?file=docs/plan.md` (repo, PR and the open file). The path is GitHub's own with Rico's host in place of GitHub's, so a GitHub pull request link opens in Rico by swapping the host (`…/pull/123` and its `/changes`, `/files`, `/commits` and `/checks` tabs all open the same page), as do `…/commit/<sha>`, `…/tree/<branch>` and `…/blob/<branch>/<file>`. github.com is implicit: Rico leaves it out of every address it writes, and a first segment with a dot in it is read as the host of a GitHub Enterprise Server (not supported yet), never as an account. Putting Rico's host in front of the whole GitHub link (`localhost:4317/github.com/owner/repo/pull/123`) works too. Rico never rewrites the address it was opened at: only a commit in the path it does not show (`…/files/<sha>`) or one of its own older forms is replaced. Everything after the `?` is Rico's own and means nothing to GitHub. A link always opens the pull request as it is now; while it is open, Rico says when new commits arrive. Older links still work: `…/pull/123/files/abc1234`, `…/repo/123`, `…/123/abc1234`, the earlier `…/123@abc1234` form (and its `%40` encoding) and `#pr=…`.
 Behind an HTTP(S) proxy? Node's `fetch` ignores `HTTPS_PROXY` unless you start with `NODE_USE_ENV_PROXY=1` (Node ≥ 22.21).
 
 ## Looks like GitHub
@@ -231,8 +231,8 @@ Spec-driven AI workflows write markdown into the repo (a spec, a plan, a task li
 goes on. Rico calls these **review flows**: it recognises three of them from the files a PR changes and reviews them as a sequence. Everything below is a layer on top
 of normal review: comments still go to GitHub as before, and every feature falls back to plain markdown review when nothing matches.
 
-Try them: [Spec Kit](https://ricorico.dev/github.com/brianv0/rico-examples/2), [Superpowers](https://ricorico.dev/github.com/brianv0/rico-examples/3) and
-[OpenSpec](https://ricorico.dev/github.com/brianv0/rico-examples/1) are example pull requests in
+Try them: [Spec Kit](https://ricorico.dev/brianv0/rico-examples/pull/2), [Superpowers](https://ricorico.dev/brianv0/rico-examples/pull/3) and
+[OpenSpec](https://ricorico.dev/brianv0/rico-examples/pull/1) are example pull requests in
 [`brianv0/rico-examples`](https://github.com/brianv0/rico-examples), built from the fixtures in [`examples/`](examples/README.md) by
 `node scripts/seed-examples.mjs owner/repo` (so you can make your own set, or add a second round of commits to one).
 

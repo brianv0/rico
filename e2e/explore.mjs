@@ -25,7 +25,7 @@ let failed = false;
 let nfail = 0;
 const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name); } catch (e) { failed = true; console.log('FAIL ' + name + '\n     ' + e.message.split('\n').slice(0, 8).join(' | ')); await page?.screenshot({ path: path.join(root, 'e2e', `fail-explore-${++nfail}.png`) }).catch(() => {}); } };
 const R = (fn, arg) => page.evaluate(fn, arg);
-const hrefOf = (p) => `/github.com/${p.owner}/${p.repo}/pull/${p.number}/changes`;
+const hrefOf = (p) => `/${p.owner}/${p.repo}/pull/${p.number}/changes`;
 
 async function fresh(viewport = { width: 1400, height: 900 }, phone = false) {
   await page?.context().close();

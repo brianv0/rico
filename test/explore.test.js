@@ -46,7 +46,7 @@ test('the saved copy is whole: every pick of scripts/explore-picks.json, each wi
 
 test('the start page links only to saved pull requests, and every picture it shows is there', () => {
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  const links = [...html.matchAll(/href="\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\/changes"/g)];
+  const links = [...html.matchAll(/href="\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\/changes"/g)];
   assert.ok(links.length >= 1, 'the notebook under the picture');
   for (const [href, owner, repo, number] of links) assert.ok(isSaved(owner, repo, Number(number)), `${href} is on the start page but not saved: it would ask GitHub, and meet its rate limit`);
   const pictures = [...html.matchAll(/src="(\/img\/[\w.-]+)"/g)].map((m) => m[1]);

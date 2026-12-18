@@ -143,7 +143,7 @@ async function main() {
     git('checkout', '-q', 'main');
   }
   console.log('\nOpen in Rico:');
-  for (const [name, number] of results) console.log(`  ${name}: https://ricorico.dev/github.com/${a.owner}/${a.repo}/${number}`);
+  for (const [name, number] of results) console.log(`  ${name}: https://ricorico.dev/${a.owner}/${a.repo}/pull/${number}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

@@ -66,17 +66,18 @@ export function parseRepoLink(input) {
 }
 /**
  * The same, as Rico's own address for it (/github.com/o/r/blob/…): GitHub's path with Rico's host in front, or in place of GitHub's
- * (/o/r/blob/…, see pagePath). Without the host it must go into the repository: /o/r alone could be any file of the app's.
+ * (/o/r/blob/…, see pagePath). Without the host it must go into the repository: /o/r alone could be any file of the app's, so it is
+ * read only with `root`, by the page itself once it has been served (an address the server knew as a file never reaches it).
  */
-export function parseRepoPath(pathname) {
+export function parseRepoPath(pathname, root = false) {
   const at = pagePath(pathname);
   const m = at && new RegExp(`^(?:/${LINK_KIND}/(.*))?/?$`, 'i').exec(at[3]);
-  if (!m || (at[4] && !m[1])) return null;
+  if (!m || (at[4] && !m[1] && !root)) return null;
   const l = linkOf([m[0], at[1], at[2], m[1], m[2]]);
   return l && { instance: at[0], ...l };
 }
-/** Rico's address for a link: GitHub's path, with each part of the path encoded. `instance` '': without the host (see pagePath). */
-export function repoLinkPath(l, instance = 'github.com') {
+/** Rico's address for a link: GitHub's path, with each part of the path encoded. github.com is left out (see pagePath); another `instance` is not. */
+export function repoLinkPath(l, instance = '') {
   return `${instance ? '/' + instance : ''}/${l.owner}/${l.repo}` + (l.kind === 'repo' ? '' : `/${l.kind}/${l.rest.split('/').map(encodeURIComponent).join('/')}`) + (l.hash || '');
 }
 
@@ -104,8 +105,8 @@ export function parseBranchPath(pathname) {
   return isBranch(branch) ? { instance: at[0], owner: at[1], repo: at[2], branch } : null;
 }
 
-/** The shareable page path for a commit: /github.com/owner/repo/commit/<sha>. `instance` '': without the host (see pagePath). */
-export function commitPath({ owner, repo, sha }, instance = 'github.com') {
+/** The shareable page path for a commit: /owner/repo/commit/<sha> (github.com is left out, see pagePath). */
+export function commitPath({ owner, repo, sha }, instance = '') {
   return `${instance ? '/' + instance : ''}/${owner}/${repo}/commit/${sha}`;
 }
 
@@ -166,19 +167,14 @@ export function previewLines(text, head = 5, tail = 5) {
 }
 
 /**
- * The shareable page path for a PR: GitHub's own path for the pull request's changes behind the host
- * (/github.com/owner/repo/pull/7/changes), so a link turns into the other by adding or removing Rico's host. What is Rico's
- * own (the open file, lines) goes in the query string. `instance` '': without the host (see pagePath).
+ * The shareable page path for a PR: GitHub's own path for the pull request's changes with Rico's host in place of GitHub's
+ * (/owner/repo/pull/7/changes: github.com is implicit, see pagePath), so a link turns into the other by swapping the host. What is
+ * Rico's own (the open file, lines) goes in the query string.
  */
-export function prPath({ owner, repo, number }, instance = 'github.com') {
+export function prPath({ owner, repo, number }, instance = '') {
   return `${instance ? '/' + instance : ''}/${owner}/${repo}/pull/${number}/changes`;
 }
 
-/** Is this a page's path with github.com left out (/owner/repo/pull/7, see pagePath)? Rico then writes its addresses that way too. */
-export function barePath(pathname) {
-  const at = pagePath(pathname);
-  return !!(at && at[4] && (parsePrPath(pathname) || parseCommitPath(pathname) || parseRepoPath(pathname)));
-}
 
 /** A link to lines of a file: ?lines=83 or ?lines=83-85 (beside ?file=). -> {from, to} | null */
 export function parseLinesParam(value) {
@@ -1050,8 +1046,8 @@ export function folderListing(paths, dir) {
   return { dirs: [...dirs].sort(byName), files: files.sort(byName), all };
 }
 
-/** Rico's address for a page of a branch read as a book: a folder (GitHub's /tree/) or a file (/blob/), as GitHub writes it. */
-export function bookPath({ owner, repo, branch }, { dir = '', file = '' } = {}, instance = 'github.com') {
+/** Rico's address for a page of a branch read as a book: a folder (GitHub's /tree/) or a file (/blob/), as GitHub writes it, without github.com. */
+export function bookPath({ owner, repo, branch }, { dir = '', file = '' } = {}, instance = '') {
   const enc = (x) => x.split('/').map(encodeURIComponent).join('/');
   return `${instance ? '/' + instance : ''}/${owner}/${repo}/${file ? 'blob' : 'tree'}/${enc(branch)}${file ? '/' + enc(file) : dir ? '/' + enc(dir) : ''}`;
 }

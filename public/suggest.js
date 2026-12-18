@@ -35,7 +35,7 @@ function rowHtml(p) {
     : `<span class="sg-ic sg-open">${icon('git-pull-request')}</span><span class="sg-main"><span class="sg-title">Open ${ref}</span></span>`;
 }
 
-const link = (p) => `<a href="/github.com/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/pull/${p.number}/changes">${rowHtml(p)}</a>`;
+const link = (p) => `<a href="/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/pull/${p.number}/changes">${rowHtml(p)}</a>`;
 
 /**
  * Fill the Explore page's list: the pull requests saved in the app (explore/index.js, written by `npm run explore:snapshot`),

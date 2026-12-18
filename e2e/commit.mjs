@@ -53,8 +53,8 @@ const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-m
     assert.match(meta, /Verified/);
     assert.match(await page.textContent('#commit-info .commit-body'), /^And drop the old subtitle\.$/);
     assert.match(await page.textContent('#commit-info .commit-trailers'), /Signed-off-by: Bob/);
-    assert.equal(await page.getAttribute('#commit-note .cn-prs a', 'href'), '/github.com/acme/docs/pull/7/changes'); // the PR it belongs to, to review there instead
-    assert.equal(new URL(page.url()).pathname, `/github.com/acme/docs/commit/${SHA}`);
+    assert.equal(await page.getAttribute('#commit-note .cn-prs a', 'href'), '/acme/docs/pull/7/changes'); // the PR it belongs to, to review there instead
+    assert.equal(new URL(page.url()).pathname, `/acme/docs/commit/${SHA}`); // (typed in the box: Rico writes it without github.com)
     const s = await S();
     assert.deepEqual(s.threads.find((t) => t.id === 701), { id: 701, end: 6, n: 2, local: false }); // 701 + its same-line follow-up
     assert.equal(s.left, 1);
@@ -142,7 +142,7 @@ const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-m
     assert.equal(await page.textContent('#others-label'), 'Documents');
     await page.click('.book-commit');
     await page.waitForFunction(() => window.__rico?.state.pr?.kind === 'commit' && !window.__rico.state.pr.book && window.__rico.views.get('docs/plan.md')?.loaded, null, { timeout: 8000 });
-    assert.equal(new URL(page.url()).pathname, `/github.com/acme/docs/commit/${SHA}`);
+    assert.equal(new URL(page.url()).pathname, `/acme/docs/commit/${SHA}`);
     assert.equal(new URL(page.url()).searchParams.get('branch'), 'feature/plan-v2'); // the commit still follows its branch
     assert.match(await page.textContent('#commit-note'), /latest commit on feature\/plan-v2, not the whole branch/);
   });
@@ -177,7 +177,7 @@ const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-m
       await card.waitFor({ timeout: 10000 });
       const badge = card.locator('a.badge.commit');
       assert.equal(await badge.innerText(), `commit ${SHA.slice(0, 7)}`);
-      assert.equal(await badge.getAttribute('href'), `/github.com/acme/docs/commit/${SHA}?file=docs%2Fplan.md&lines=9`);
+      assert.equal(await badge.getAttribute('href'), `/acme/docs/commit/${SHA}?file=docs%2Fplan.md&lines=9`);
       // "Outdated" in GitHub's own colour for it (its warning label), not the grey of the other badges
       const colours = await card.evaluate((c) => { const o = c.querySelector('.badge.is-outdated'); const plain = [...c.querySelectorAll('.badge')].find((b) => !b.classList.contains('is-outdated') && !b.classList.contains('commit')); const want = getComputedStyle(document.documentElement).getPropertyValue('--attention').trim(); const probe = document.createElement('i'); probe.style.color = want; document.body.append(probe); const rgb = getComputedStyle(probe).color; probe.remove(); return { text: o.textContent, colour: getComputedStyle(o).color, border: getComputedStyle(o).borderTopColor, want: rgb, plain: plain && getComputedStyle(plain).color }; });
       assert.match(colours.text, /^Outdated/);
@@ -210,13 +210,13 @@ const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-m
       assert.ok(at.lines.length >= 1 && at.lines.every((l) => { const [a, z] = l.split('-').map(Number); return a + 1 <= 9 && z + 1 >= 9; }), 'the block that holds line 9: ' + JSON.stringify(at.lines));
       assert.ok(at.top > 60 && at.bottom < at.vh, `on screen: ${at.top}..${at.bottom}`);
       assert.equal(at.tinted, true);
-      assert.equal(at.url, `/github.com/acme/docs/commit/${SHA}?file=docs%2Fplan.md&lines=9`, 'the address still names the lines, so it can be reloaded or shared');
+      assert.equal(at.url, `/acme/docs/commit/${SHA}?file=docs%2Fplan.md&lines=9`, 'the address still names the lines, so it can be reloaded or shared');
       await p2.screenshot({ path: path.join(root, 'e2e', 'outdated-at-commit.png') });
       // back in the pull request, the other thread: its commit did not change that file, which is shown anyway, as it was then
       await p2.goBack();
       const far = p2.locator('.rico-margin .thread a.badge.commit[href*="complex.md"]');
       await far.waitFor({ timeout: 10000 });
-      assert.equal(await far.getAttribute('href'), `/github.com/acme/docs/commit/${SHA}?file=docs%2Fcomplex.md&lines=10-12`);
+      assert.equal(await far.getAttribute('href'), `/acme/docs/commit/${SHA}?file=docs%2Fcomplex.md&lines=10-12`);
       await p2.goto(`http://127.0.0.1:${PORT}` + await far.getAttribute('href'));
       await p2.waitForFunction(() => document.querySelector('.file-card[data-path="docs/complex.md"] .rico-doc [data-l].linked'), null, { timeout: 10000 });
       const un = await p2.evaluate(() => { const c = document.querySelector('.file-card[data-path="docs/complex.md"]'); return { collapsed: c.classList.contains('collapsed'), stat: c.querySelector('.diffstat').innerText.trim(), linked: [...c.querySelectorAll('[data-l].linked')].map((e) => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 30)), inTree: !!document.querySelector('#files button[data-path="docs/complex.md"]'), others: [...document.querySelectorAll('.file-card')].map((x) => x.dataset.path) }; });
@@ -312,27 +312,27 @@ const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-m
     await page.goBack();
     await onPage('/github.com/acme/docs/tree/plan/docs', 1);
     await page.click('.bl-row:has-text("github.md")');
-    await onPage('/github.com/acme/docs/blob/plan/docs/github.md', 1);
+    await onPage('/acme/docs/blob/plan/docs/github.md', 1); // the page opened keeps its address; the ones Rico writes leave github.com out
     assert.equal(await page.isVisible('.book-list'), false, 'a file\'s page has no folder list');
     await page.goBack();
     await onPage('/github.com/acme/docs/tree/plan/docs', 1);
     await page.click('.file-card[data-path="docs/README.md"] a:has-text("the plan")'); // a link in a document: that document's page
-    await onPage('/github.com/acme/docs/blob/plan/docs/plan.md', 1);
+    await onPage('/acme/docs/blob/plan/docs/plan.md', 1);
     await page.click(".book-path a >> nth=1"); // (the folder; the first is the repository, also called docs) // the path: back up to the folder
-    await onPage('/github.com/acme/docs/tree/plan/docs', 1);
+    await onPage('/acme/docs/tree/plan/docs', 1);
     await page.click('#others-list .tree-file[data-path="docs/folded.md"]'); // the list beside it: a file's page too
-    await onPage('/github.com/acme/docs/blob/plan/docs/folded.md', 1);
+    await onPage('/acme/docs/blob/plan/docs/folded.md', 1);
     assert.equal(await page.getAttribute('#others-list .tree-file[data-path="docs/folded.md"]', 'aria-current'), 'true');
     // opened by itself, a page that is not drawn is shown, saying why
     await page.click('#others-list .tree-file[data-path="docs/shell.html"]');
-    await onPage('/github.com/acme/docs/blob/plan/docs/shell.html', 1);
+    await onPage('/acme/docs/blob/plan/docs/shell.html', 1);
     assert.match(await page.textContent('.file-card[data-path="docs/shell.html"]'), /not drawn: it is the page of an app/);
   });
 
   await step('a repository link is its default branch\'s book; a plain branch link asks nothing more; a link to no branch says so', async () => {
     await page.goto(`${base}/github.com/acme/docs`);
     await page.waitForFunction(() => window.__rico?.state.pr?.book && window.__rico.state.pr.branch === 'plan' && document.querySelector('.book-list'), null, { timeout: 10000 });
-    assert.equal(at().path, '/github.com/acme/docs/tree/plan');
+    assert.equal(at().path, '/github.com/acme/docs', 'the repository\'s address stays as it was opened');
     const n = fake.ops.filter((o) => o.op === 'matching-refs').length;
     await page.goto(`${base}/github.com/acme/docs/tree/feature/plan-v2`);
     await page.waitForFunction(() => window.__rico?.state.pr?.book && window.__rico.state.pr.branch === 'feature/plan-v2', null, { timeout: 10000 });
@@ -349,14 +349,14 @@ const nameDrift = () => page.evaluate(() => [...document.querySelectorAll('#pr-m
       await page.evaluate(() => { window.__rico.state.pr.branch = 'x'; });
       await go(text);
       await page.waitForFunction((b) => window.__rico?.state.pr?.book && window.__rico.state.pr.branch === b && document.querySelector('.book-list'), branch, { timeout: 10000 });
-      assert.equal(at().path, `/github.com/acme/docs/tree/${branch}`, text);
+      assert.equal(at().path, `/acme/docs/tree/${branch}`, text);
     }
     await go('https://github.com/acme/docs/blob/plan/docs/folded.md');
     await opened('docs/folded.md');
-    assert.equal(at().path, '/github.com/acme/docs/blob/plan/docs/folded.md');
+    assert.equal(at().path, '/acme/docs/blob/plan/docs/folded.md');
     await go('#7');
     await page.waitForFunction(() => window.__rico?.state.pr?.number === 7, null, { timeout: 10000 });
-    assert.equal(new URL(page.url()).pathname, '/github.com/acme/docs/pull/7/changes');
+    assert.equal(new URL(page.url()).pathname, '/acme/docs/pull/7/changes');
     await go('nonsense here');
     await page.waitForFunction(() => /does not look like a GitHub PR, commit, branch, repository or file/.test(document.querySelector('#status').textContent));
   });

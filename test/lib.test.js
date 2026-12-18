@@ -374,7 +374,7 @@ test('prPath / parsePrPath round-trip a linkable PR location; a commit is only e
   const { prPath, parsePrPath, pinnedSha } = await import('../public/lib.js');
   const pr = { owner: 'acme', repo: 'docs', number: 7 };
   // GitHub's own path behind the host, so the two links differ only by Rico's host
-  assert.equal(prPath(pr), '/github.com/acme/docs/pull/7/changes');
+  assert.equal(prPath(pr), '/acme/docs/pull/7/changes'); // github.com is implicit
   assert.equal(prPath(pr, 'ghe.corp.com'), '/ghe.corp.com/acme/docs/pull/7/changes');
   const at = (sha = '') => ({ instance: 'github.com', owner: 'acme', repo: 'docs', number: 7, sha });
   assert.deepEqual(parsePrPath(prPath(pr)), at());
@@ -426,10 +426,7 @@ test('a page path may leave github.com out (GitHub\'s link with Rico\'s host); a
   assert.deepEqual(parseRepoPath('/ghe.corp.com/acme/docs/tree/main/docs'), { instance: 'ghe.corp.com', owner: 'acme', repo: 'docs', kind: 'tree', rest: 'main/docs' });
   assert.deepEqual(parseRepoPath('/github.com/acme/docs'), { instance: 'github.com', owner: 'acme', repo: 'docs', kind: 'repo', rest: '' });
   for (const no of ['/acme/docs', '/acme/docs/', '/vendor/x.js', '/explore/blob/0818b39a321705d78515.bin']) assert.equal(parseRepoPath(no), null, no);
-  // Rico writes its own addresses in the same form: barePath says which, and '' as the instance leaves the host out
-  assert.equal(barePath('/acme/docs/pull/7/files'), true);
-  assert.equal(barePath('/acme/docs/blob/main/a.md'), true);
-  for (const no of ['/github.com/acme/docs/pull/7', '/ghe.corp.com/acme/docs/pull/7', '/', '/explore', '/vendor/x.js', '/acme/docs']) assert.equal(barePath(no), false, no);
+  // Rico writes its own addresses without github.com: it is implicit
   assert.equal(prPath({ owner: 'acme', repo: 'docs', number: 7 }, ''), '/acme/docs/pull/7/changes');
   assert.equal(commitPath({ owner: 'acme', repo: 'docs', sha: 'abc1234' }, ''), '/acme/docs/commit/abc1234');
   assert.equal(bookPath({ owner: 'acme', repo: 'docs', branch: 'main' }, { file: 'a b.md' }, ''), '/acme/docs/blob/main/a%20b.md');
@@ -759,7 +756,7 @@ test('parseCommitRef: commit urls and short forms; a commit inside a PR is the P
 
 test('commitPath round-trips through parseCommitPath, and is not a PR path', () => {
   const p = commitPath({ owner: 'acme', repo: 'docs', sha: 'abc1234def' });
-  assert.equal(p, '/github.com/acme/docs/commit/abc1234def');
+  assert.equal(p, '/acme/docs/commit/abc1234def');
   assert.deepEqual(parseCommitPath(p), { instance: 'github.com', owner: 'acme', repo: 'docs', sha: 'abc1234def' });
   assert.equal(parsePrPath(p), null);
   assert.equal(parseCommitPath('/github.com/acme/docs/7'), null);
@@ -1192,12 +1189,12 @@ test('folderListing: a folder\'s folders, then its documents, by name as GitHub 
   assert.deepEqual(folderListing(paths, ''), { dirs: ['docs', 'docsite'], files: ['README.md'], all: 6 });
   assert.deepEqual(folderListing(paths, 'none'), { dirs: [], files: [], all: 0 });
   const b = { owner: 'o', repo: 'r', branch: 'feat/x' };
-  assert.equal(bookPath(b), '/github.com/o/r/tree/feat/x');
-  assert.equal(bookPath(b, { dir: 'docs/my guide' }), '/github.com/o/r/tree/feat/x/docs/my%20guide');
-  assert.equal(bookPath(b, { file: 'docs/a#b.md' }), '/github.com/o/r/blob/feat/x/docs/a%23b.md');
+  assert.equal(bookPath(b), '/o/r/tree/feat/x');
+  assert.equal(bookPath(b, { dir: 'docs/my guide' }), '/o/r/tree/feat/x/docs/my%20guide');
+  assert.equal(bookPath(b, { file: 'docs/a#b.md' }), '/o/r/blob/feat/x/docs/a%23b.md');
 });
 
-import { parseRepoLink, parseRepoPath, repoLinkPath, folderEntry, barePath, prPath } from '../public/lib.js';
+import { parseRepoLink, parseRepoPath, repoLinkPath, folderEntry, prPath } from '../public/lib.js';
 test('parseRepoLink: a repository, folder, file or branch history, as github.com links them; the branch and path stay together', () => {
   assert.deepEqual(parseRepoLink('https://github.com/o/r/tree/main/docs'), { owner: 'o', repo: 'r', kind: 'tree', rest: 'main/docs', hash: '' });
   assert.deepEqual(parseRepoLink('https://github.com/o/r/blob/feat/x/a%20b.md?plain=1#L3-L5'), { owner: 'o', repo: 'r', kind: 'blob', rest: 'feat/x/a b.md', hash: '#L3-L5' });
@@ -1210,8 +1207,10 @@ test('parseRepoLink: a repository, folder, file or branch history, as github.com
   assert.deepEqual(parseRepoPath('/github.com/o/r/tree/feature/x/docs'), { instance: 'github.com', owner: 'o', repo: 'r', kind: 'tree', rest: 'feature/x/docs' });
   assert.equal(parseRepoPath('/github.com/o/r').kind, 'repo');
   for (const no of ['/github.com/o/r/pull/7', '/github.com/o/r/7', '/github.com/o/r/commit/abc1234', '/explore', '/vendor/x/y']) assert.equal(parseRepoPath(no), null, no);
-  assert.equal(repoLinkPath(parseRepoLink('https://github.com/o/r/blob/main/a%20b.md#x')), '/github.com/o/r/blob/main/a%20b.md#x');
-  assert.equal(repoLinkPath(parseRepoLink('o/r')), '/github.com/o/r');
+  assert.equal(repoLinkPath(parseRepoLink('https://github.com/o/r/blob/main/a%20b.md#x')), '/o/r/blob/main/a%20b.md#x');
+  assert.equal(repoLinkPath(parseRepoLink('o/r')), '/o/r');
+  assert.equal(parseRepoPath('/o/r'), null); // could be a file of the app's: only the page reads it, once served
+  assert.deepEqual(parseRepoPath('/o/r', true), { instance: 'github.com', owner: 'o', repo: 'r', kind: 'repo', rest: '' });
 });
 test('folderEntry: the readme, then the contents, then the home page, of that folder only', () => {
   assert.equal(folderEntry(['docs/a.md', 'docs/index.md', 'docs/README.md', 'docs/x/README.md'], 'docs'), 'docs/README.md');

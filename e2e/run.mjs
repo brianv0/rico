@@ -126,13 +126,13 @@ await page.goto(`http://localhost:${PORT}/`);
 await step('start page, signed in: the PRs that may need your review are listed (not the signed-out Sign in / Explore)', async () => {
   await page.waitForSelector('#needs-review li a', { timeout: 8000 });
   const review = page.locator('#needs-review [data-kind="review"]');
-  assert.deepEqual(await review.locator('li a').evaluateAll((as) => as.map((a) => a.getAttribute('href'))), ['/github.com/acme/docs/pull/7/changes']);
+  assert.deepEqual(await review.locator('li a').evaluateAll((as) => as.map((a) => a.getAttribute('href'))), ['/acme/docs/pull/7/changes']);
   assert.match(await review.locator('li a').textContent(), /Update the docs/);
   assert.equal(await review.locator('h3').textContent(), 'May need your review');
   // a review request does not hide the viewer's own work: one stale request was once all the start page showed
   const mine = page.locator('#needs-review [data-kind="mine"]');
   assert.equal(await mine.isVisible(), true, 'the viewer\'s own recent PRs are listed beside the review requests');
-  assert.deepEqual(await mine.locator('li a').evaluateAll((as) => as.map((a) => a.getAttribute('href'))), ['/github.com/acme/docs/pull/8/changes'], 'each PR once: 7 is not repeated under the viewer\'s own');
+  assert.deepEqual(await mine.locator('li a').evaluateAll((as) => as.map((a) => a.getAttribute('href'))), ['/acme/docs/pull/8/changes'], 'each PR once: 7 is not repeated under the viewer\'s own');
   assert.equal(await mine.locator('h3').textContent(), 'Your recent pull requests');
   await page.locator('#needs-review').screenshot({ path: path.join(root, 'e2e', 'start-lists.png') });
   assert.equal(await page.isVisible('.hero'), false);
@@ -144,7 +144,7 @@ await step('Explore is for signed-out visitors: their own page of public PRs; si
   await out.goto(`http://localhost:${PORT}/explore`);
   await out.waitForSelector('#explore-list li a');
   assert.equal(await out.locator('#explore-list li').count(), EXPLORE.length); // the pull requests saved in the app: e2e/explore.mjs opens them
-  assert.equal(await out.getAttribute('#explore-list li a', 'href'), `/github.com/${EXPLORE[0].owner}/${EXPLORE[0].repo}/pull/${EXPLORE[0].number}/changes`);
+  assert.equal(await out.getAttribute('#explore-list li a', 'href'), `/${EXPLORE[0].owner}/${EXPLORE[0].repo}/pull/${EXPLORE[0].number}/changes`);
   assert.equal(await out.title(), 'Explore · Rico');
   await out.goto(`http://localhost:${PORT}/`);
   await out.waitForSelector('.hero', { state: 'visible' });
@@ -990,7 +990,7 @@ await step('linkable URL: /github.com/org/repo/PR[@commit]?file= loads the PR, f
   await p4.waitForFunction(() => window.__rico?.state.file?.filename === 'docs/complex.md', null, { timeout: 15000 });
   assert.equal(await p4.inputValue('#pr'), 'acme/docs#7');
   assert.match(await p4.locator('#status').innerText(), /made at commit deadbee; the PR is now at/);
-  assert.equal(new URL(p4.url()).pathname, '/github.com/acme/docs/pull/7/changes', 'GitHub\'s own path for the changes');
+  assert.equal(new URL(p4.url()).pathname, '/acme/docs/pull/7/changes', 'an older form is replaced by GitHub\'s own path, without github.com');
   assert.equal(new URL(p4.url()).search, '?file=docs%2Fcomplex.md', 'the commit the link was made at is not carried on');
   await p4.locator('#files button[data-path="docs/plan.md"]').click();
   await p4.waitForFunction(() => location.search.includes('plan.md'));
@@ -1269,7 +1269,7 @@ await step('GitHub markdown: task lists, alerts, tables, anchors, details, relat
   // a relative link to a document opens it here (as it is at the PR's head: this PR leaves it alone; see e2e/anchors.mjs);
   // relative images load via the server
   const link = q('a:has-text("relative link")');
-  assert.equal(await link.getAttribute('href'), `/github.com/acme/docs/pull/7/changes?file=docs%2Fglossary.md#term`);
+  assert.equal(await link.getAttribute('href'), `/acme/docs/pull/7/changes?file=docs%2Fglossary.md#term`);
   assert.equal(await link.getAttribute('target'), null);
   assert.match(await q('img[alt="relative image"]').getAttribute('src'), /^\/api\/raw\?/);
   await page.waitForFunction(() => { const i = document.querySelector('#doc img[alt="relative image"]'); return i && i.complete && i.naturalWidth > 0; });
@@ -1463,7 +1463,7 @@ await step('signed out (preview): the text is kept and the way back in is offere
   await page.fill('#c-body', 'Needs sign-in first');
   await page.click('#c-add');
   assert.match(await page.locator('#c-err').innerText(), /Sign in with GitHub to comment[\s\S]*saved/);
-  assert.match(await page.locator('#c-err a').getAttribute('href'), /^\/auth\/login\?return=%2Fgithub\.com%2Facme%2Fdocs%2Fpull%2F7/);
+  assert.match(await page.locator('#c-err a').getAttribute('href'), /^\/auth\/login\?return=%2Facme%2Fdocs%2Fpull%2F7/);
   assert.equal(await page.locator('#composer').isHidden(), false, 'the box stays open');
   assert.equal(fake.ops.length, n);
   assert.equal(await page.locator('#margin .thread .macts').count(), 0, 'no edit, delete or reactions when signed out');
